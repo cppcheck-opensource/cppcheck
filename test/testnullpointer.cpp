@@ -4645,6 +4645,19 @@ private:
               "    std::free(q);\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:3:6]: (warning) If memory allocation fails, then there is a possible null pointer dereference: q [nullPointerOutOfMemory]\n", errout_str());
+        // Writing one argument must not discard the value of the other arguments
+        check("struct S { int x; };\n"
+              "void f(S *p, S *q) {\n"
+              "    q[0].x = 0;\n"
+              "    if (p->x == 0) {}\n"
+              "}\n"
+              "void g() {\n"
+              "    S *p = static_cast<S*>(malloc(sizeof(S)));\n"
+              "    S q[10];\n"
+              "    f(p, q);\n"
+              "    free(p);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:9]: (warning) If memory allocation fails, then there is a possible null pointer dereference: p [nullPointerOutOfMemory]\n", errout_str());
     }
 
     void functioncall() {    // #3443 - function calls

@@ -257,7 +257,7 @@ namespace {
                 analyzer->update(tok, action, Analyzer::Direction::Forward);
             if (action.isInconclusive() && !analyzer->lowerToInconclusive())
                 return Break(Analyzer::Terminate::Inconclusive);
-            if (action.isInvalid())
+            if (action.isInvalid() && !analyzer->dropInvalid(tok))
                 return Break(Analyzer::Terminate::Modified);
             if (action.isWrite() && !action.isRead())
                 // Analysis of this write will continue separately

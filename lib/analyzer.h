@@ -189,6 +189,11 @@ struct Analyzer {
     virtual void assume(const Token* tok, bool state, unsigned int flags = 0) = 0;
     /// Update the state of the program at the token
     virtual void updateState(const Token* tok) = 0;
+    /// The analyzed token was modified, so its value no longer applies. Return true when only part of the
+    /// analyzed state was invalidated and the traversal can continue with the rest.
+    virtual bool dropInvalid(const Token* /*tok*/) {
+        return false;
+    }
     /// Return analyzer for expression at token
     virtual ValuePtr<Analyzer> reanalyze(Token* tok, const std::string& msg = "") const = 0;
     virtual bool invalid() const {
