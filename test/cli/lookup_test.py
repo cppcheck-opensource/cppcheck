@@ -1136,17 +1136,29 @@ def test_lookup_path(tmpdir, type, file):
     with open(test_file, 'wt'):
         pass
 
-    cppcheck = 'cppcheck' # No path
-    path = os.path.dirname(__lookup_cppcheck_exe())
-    env = os.environ.copy()
-    env['PATH'] = path + (';' if sys.platform == 'win32' else ':') + env.get('PATH', '')
+    # Use a private copy of the executable: a transient cppcheck.cfg next to the
+    # shared binary would be seen by other tests running in parallel, which then
+    # fail when the file is removed between the existence check and the open.
+    cppcheck_exe = __lookup_cppcheck_exe()
+    bin_dir = os.path.dirname(cppcheck_exe)
+    exe_dir = os.path.join(str(tmpdir), 'bin')
+    os.mkdir(exe_dir)
+    exe = shutil.copy2(cppcheck_exe, exe_dir)
+    if sys.platform == 'win32':
+        shutil.copy2(os.path.join(bin_dir, 'cppcheck-core.dll'), exe_dir)
+    for subdir in ('cfg', 'addons', 'platforms'):
+        shutil.copytree(os.path.join(bin_dir, subdir), os.path.join(exe_dir, subdir))
+
+    path = exe_dir
+    # Invoke the private copy by its full path: as cppcheck derives the directories it
+    # looks in from its own location, the lookup results stay the same, while a bare
+    # name would be resolved by the parent environment and hit the shared binary.
     if type == 'config':
         with open(os.path.join(path, "cppcheck.cfg"), 'wt') as f:
             f.write('{}')
-        exitcode, stdout, stderr, _ = cppcheck_ex(args=[f'--debug-lookup={type}', test_file], cppcheck_exe=cppcheck, cwd=str(tmpdir), env=env)
-        os.remove(os.path.join(path, "cppcheck.cfg")) # clean up otherwise other tests may fail
+        exitcode, stdout, stderr, _ = cppcheck_ex(args=[f'--debug-lookup={type}', test_file], cppcheck_exe=exe, cwd=str(tmpdir))
     else:
-        exitcode, stdout, stderr, _ = cppcheck_ex(args=[f'--debug-lookup={type}', f'--{type}={file}', test_file], cppcheck_exe=cppcheck, cwd=str(tmpdir), env=env)
+        exitcode, stdout, stderr, _ = cppcheck_ex(args=[f'--debug-lookup={type}', f'--{type}={file}', test_file], cppcheck_exe=exe, cwd=str(tmpdir))
     assert exitcode == 0, stdout if stdout else stderr
     def format_path(p):
         return p.replace('\\', '/').replace('"', '\'')
