@@ -155,6 +155,7 @@ private:
         TEST_CASE(nullpointer114); // the else block changes the value
         TEST_CASE(nullpointer115); // a range condition overlapping the assumed one
         TEST_CASE(nullpointer116); // member template of a base class template instantiation
+        TEST_CASE(nullpointer117); // #14747
         TEST_CASE(nullpointer_addressOf); // address of
         TEST_CASE(nullpointerSwitch); // #2626
         TEST_CASE(nullpointer_cast); // #4692
@@ -3386,6 +3387,32 @@ private:
               "    void h() const { long* p = nullptr; put(p); }\n"
               "};\n");
         ASSERT_EQUALS("[test.cpp:2:47]: (warning) Possible null pointer dereference: p [nullPointer]\n", errout_str());
+    }
+
+    void nullpointer117() { // #14747
+        check("void f(double *d1, double *d2) {\n"
+              "    if (!d1 && !d2)\n"
+              "        return;\n"
+              "    double d3 = d1 ? *d1 : *d2;\n"
+              "    (void)d3;\n"
+              "}\n"
+              "void g() {\n"
+              "    double d = 0;\n"
+              "    f(&d, nullptr);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(double *d1, double *d2) {\n"
+              "    if (!d1 && !d2)\n"
+              "        return;\n"
+              "    double d3 = d1 ? *d2 : 0;\n"
+              "    (void)d3;\n"
+              "}\n"
+              "void g() {\n"
+              "    double d = 0;\n"
+              "    f(&d, nullptr);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:23]: (warning) Possible null pointer dereference: d2 [nullPointer]\n", errout_str());
     }
 
     void nullpointer_addressOf() { // address of
