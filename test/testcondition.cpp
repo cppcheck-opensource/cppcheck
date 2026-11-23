@@ -133,6 +133,7 @@ private:
         TEST_CASE(knownConditionFloating);
         TEST_CASE(knownConditionTemplateConstPointer); // "const T *" must deduce T without the const
         TEST_CASE(knownConditionRecordedComparison);
+        TEST_CASE(knownConditionFlagSetInNestedBranch);
     }
 
     struct CheckOptions
@@ -7022,6 +7023,27 @@ private:
               "}\n"
               "int g(const int* p, int n) { return sum(p, n); }\n");
         ASSERT_EQUALS("", errout_str());
+    }
+
+    void knownConditionFlagSetInNestedBranch() {
+        check("bool g();\n" // #15266
+              "bool h();\n"
+              "int send();\n"
+              "int f() {\n"
+              "    int x = 0;\n"
+              "    bool b = false;\n"
+              "    if (g()) {\n"
+              "        if (h())\n"
+              "            b = true;\n"
+              "    }\n"
+              "    if (b) {\n"
+              "        if (x == 0)\n"
+              "            x = send();\n"
+              "    }\n"
+              "    return x;\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:12:15]: (style) Condition 'x==0' is always true [knownConditionTrueFalse]\n",
+                      errout_str());
     }
 
     // TODO: a comparison of two expressions without values should decide the comparisons of the pair
