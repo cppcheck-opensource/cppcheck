@@ -247,6 +247,76 @@ def test_addon_no_artifacts(tmp_path, builddir):
     assert ' '.join(files) == 'whole1.c whole2.c'
 
 
+def test_addon_misra_2_5_fallback_definition(tmp_path):
+    (tmp_path / 'config.h').write_text('#define BUFSIZE 2\n')
+    (tmp_path / 'defaults.h').write_text('#ifndef BUFSIZE\n#define BUFSIZE 5\n#endif\n')
+    (tmp_path / 'a.c').write_text('#include "config.h"\n#include "defaults.h"\nint x = BUFSIZE;\n')
+    (tmp_path / 'b.c').write_text('#include "config.h"\nint b1(void);\n')
+    args = [
+        '--addon=misra',
+        '--enable=style',
+        '--template={id}',
+        'a.c',
+        'b.c']
+    _, _, stderr = cppcheck(args, cwd=str(tmp_path))
+    assert 'internalError' not in stderr
+    assert 'misra-c2012-2.5' not in stderr
+
+
+def test_addon_misra_2_5_header_path_spelling(tmp_path):
+    (tmp_path / 'inc').mkdir()
+    (tmp_path / 'src').mkdir()
+    (tmp_path / 'inc' / 'h.h').write_text('#define HM 3\n')
+    (tmp_path / 'src' / 'a.c').write_text('#include "h.h"\nint a1(void);\n')
+    (tmp_path / 'src' / 'b.c').write_text('#include "../inc/h.h"\nint b1 = HM;\n')
+    args = [
+        '--addon=misra',
+        '--enable=style',
+        '--template={id}',
+        '-I' + str(tmp_path / 'inc'),
+        'src/a.c',
+        'src/b.c']
+    _, _, stderr = cppcheck(args, cwd=str(tmp_path))
+    assert 'internalError' not in stderr
+    assert 'misra-c2012-2.5' not in stderr
+
+
+def test_addon_misra_2_5_header_relative_paths(tmp_path):
+    # The header paths of the dump are relative to the -rp directory, not to the current one
+    (tmp_path / 'inc').mkdir()
+    (tmp_path / 'src').mkdir()
+    (tmp_path / 'inc' / 'h.h').write_text('#define HM 3\n')
+    (tmp_path / 'src' / 'a.c').write_text('#include "h.h"\nint a1(void);\n')
+    (tmp_path / 'src' / 'b.c').write_text('#include "../inc/h.h"\nint b1 = HM;\n')
+    args = [
+        '--addon=misra',
+        '--enable=style',
+        '--template={id}',
+        '-I' + str(tmp_path / 'inc'),
+        '-rp=' + str(tmp_path),
+        'a.c',
+        'b.c']
+    _, _, stderr = cppcheck(args, cwd=str(tmp_path / 'src'))
+    assert 'internalError' not in stderr
+    assert 'misra-c2012-2.5' not in stderr
+
+
+def test_addon_misra_2_5_header_relative_paths_defined_again(tmp_path):
+    (tmp_path / 'inc').mkdir()
+    (tmp_path / 'src').mkdir()
+    (tmp_path / 'inc' / 'h.h').write_text('#define HM 1\n#undef HM\n#define HM 2\n')
+    (tmp_path / 'src' / 'a.c').write_text('#include "h.h"\nint a1(void);\n')
+    args = [
+        '--addon=misra',
+        '--enable=style',
+        '--template={line}:{id}',
+        '-I' + str(tmp_path / 'inc'),
+        '-rp=' + str(tmp_path),
+        'a.c']
+    _, _, stderr = cppcheck(args, cwd=str(tmp_path / 'src'))
+    assert [l for l in stderr.splitlines() if l.endswith('2.5')] == ['3:misra-c2012-2.5']
+
+
 def __test_checkclass(extra_args):
     args = [
         '-q',

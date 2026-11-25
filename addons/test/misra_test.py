@@ -7,6 +7,7 @@ import re
 import sys
 import os
 import json
+from types import SimpleNamespace
 
 from .util import dump_create, dump_remove, convert_json_output
 from addons.misra import C11_STDLIB_IDENTIFIERS, C99_STDLIB_IDENTIFIERS,C90_STDLIB_IDENTIFIERS, isStdLibId, isKeyword
@@ -205,6 +206,228 @@ def test_ctu_unused_declaration(checker, tmp_path, summary, rule, used_first):
     checker.analyse_ctu_info([str(ctu_info)])
     assert 'a.c-1-13-%d' % rule in checker.existing_violations
     assert 'b.c-1-13-%d' % rule not in checker.existing_violations
+
+@pytest.mark.parametrize('summary,rule', [('MisraTypedefInfo', 506), ('MisraTagName', 507)])
+def test_ctu_declaration_conflict_missing_ctu_info(checker, tmp_path, summary, rule):
+    # The same name declared in a.c and in b.c, then a ctu-info file that does not exist
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for path in ['a.c', 'b.c']:
+            data = [{'name': 'X', 'file': path, 'line': 1, 'column': 13, 'used': True}]
+            f.write(json.dumps({'summary': summary, 'data': data}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info), str(tmp_path / 'missing.ctu-info')])
+    assert checker.existing_violations == {'a.c-1-13-%d' % rule, 'b.c-1-13-%d' % rule}
+
+def test_ctu_declaration_symlink(checker, tmp_path):
+    # The same declaration in h.h, reached through a symbolic link
+    header = tmp_path / 'h.h'
+    header.write_text('')
+    try:
+        os.symlink(str(header), str(tmp_path / 'link.h'))
+    except (OSError, NotImplementedError):
+        pytest.skip('symbolic links are not available')
+    unused = {'name': 'X', 'file': str(header), 'line': 1, 'column': 13, 'used': False}
+    used = {'name': 'X', 'file': str(tmp_path / 'link.h'), 'line': 1, 'column': 13, 'used': True}
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for declaration in [unused, used]:
+            f.write(json.dumps({'summary': 'MisraMacro', 'data': [declaration]}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert not checker.existing_violations
+
+def test_ctu_macro_several_definitions(checker, tmp_path):
+    config_h = SimpleNamespace(str='#define BUFSIZE 2', file='config.h', linenr=1, column=1)
+    defaults_h = SimpleNamespace(str='#define BUFSIZE 5', file='defaults.h', linenr=2, column=1)
+    a = SimpleNamespace(macro_usage=[SimpleNamespace(name='BUFSIZE')], directives=[config_h, defaults_h], preprocessor_if_conditions=[])
+    b = SimpleNamespace(macro_usage=[], directives=[config_h], preprocessor_if_conditions=[])
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), a)
+    checker.misra_2_5(str(tmp_path / 'b.c.dump'), b)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info'), str(tmp_path / 'b.c.ctu-info')])
+    assert not checker.existing_violations
+
+def test_ctu_macro_unused(checker, tmp_path):
+    unused = SimpleNamespace(str='#define UNUSED 1', file='h.h', linenr=3, column=9)
+    cfg = SimpleNamespace(macro_usage=[], directives=[unused], preprocessor_if_conditions=[])
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'h.h-3-9-205'}
+
+@pytest.mark.parametrize('exists', [True, False])
+def test_ctu_macro_undef_counts_as_use(checker, tmp_path, monkeypatch, exists):
+    # The result is the same when h1.h and h2.h are not found from the current directory, for example with --relative-paths
+    if exists:
+        for name in ('h1.h', 'h2.h', 'a.c'):
+            (tmp_path / name).write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    defined_1 = SimpleNamespace(str='#define X 1', file='h1.h', linenr=1, column=9)
+    defined_2 = SimpleNamespace(str='#define X 2', file='h2.h', linenr=1, column=9)
+    undefined = SimpleNamespace(str='#undef X', file='a.c', linenr=3, column=8)
+    cfg = SimpleNamespace(macro_usage=[], directives=[defined_1, defined_2, undefined], preprocessor_if_conditions=[])
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert not checker.existing_violations
+
+@pytest.mark.parametrize('exists', [True, False])
+def test_ctu_macro_undef_before_define(checker, tmp_path, monkeypatch, exists):
+    # The directives of a.c can come before those of the headers it includes
+    if exists:
+        for name in ('a.c', 'h.h'):
+            (tmp_path / name).write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    undefined = SimpleNamespace(str='#undef X', file='a.c', linenr=2, column=8)
+    defined = SimpleNamespace(str='#define X 1', file='h.h', linenr=1, column=9)
+    cfg = SimpleNamespace(macro_usage=[], directives=[undefined, defined], preprocessor_if_conditions=[])
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert not checker.existing_violations
+
+@pytest.mark.parametrize('exists', [True, False])
+def test_ctu_macro_defined_again_after_undef(checker, tmp_path, monkeypatch, exists):
+    # h.h not found from the current directory, for example with --relative-paths, gives the same finding
+    if exists:
+        (tmp_path / 'h.h').write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    defined_1 = SimpleNamespace(str='#define X 1', file='h.h', linenr=1, column=9)
+    undefined_1 = SimpleNamespace(str='#undef X', file='h.h', linenr=2, column=8)
+    defined_2 = SimpleNamespace(str='#define X 2', file='h.h', linenr=3, column=9)
+    undefined_2 = SimpleNamespace(str='#undef X', file='h.h', linenr=4, column=8)
+    defined_3 = SimpleNamespace(str='#define X 3', file='h.h', linenr=5, column=9)
+    cfg = SimpleNamespace(macro_usage=[], directives=[defined_1, undefined_1, defined_2, undefined_2, defined_3], preprocessor_if_conditions=[])
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'h.h-5-9-205'}
+
+def test_ctu_macro_header_same_file_name_quote_and_angle(checker, tmp_path, monkeypatch):
+    # "config.h" next to a.c is included in the inactive branch, <config.h> in the active one, both are checked
+    (tmp_path / 'inc').mkdir()
+    (tmp_path / 'config.h').write_text('')
+    (tmp_path / 'inc' / 'config.h').write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    directives = [SimpleNamespace(str='#ifdef X', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#include "config.h"', file='a.c', linenr=2, column=1),
+                  SimpleNamespace(str='#else', file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='#include <config.h>', file='a.c', linenr=4, column=1),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=5, column=1),
+                  SimpleNamespace(str='#define M 1', file='config.h', linenr=1, column=9),
+                  SimpleNamespace(str='#define M 2', file=os.path.join('inc', 'config.h'), linenr=1, column=9)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=0)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert '%s-1-9-205' % os.path.join('inc', 'config.h') in checker.existing_violations
+
+@pytest.mark.parametrize('results', [[1, 0], [0, 1]])
+def test_ctu_macro_condition_evaluated_twice(checker, tmp_path, results):
+    # h.h included twice, its include guard is true then false, or false then true
+    directives = [SimpleNamespace(str='#ifndef H', file='h.h', linenr=1, column=1),
+                  SimpleNamespace(str='#define G 1', file='h.h', linenr=2, column=9),
+                  SimpleNamespace(str='#endif', file='h.h', linenr=3, column=1)]
+    conditions = [SimpleNamespace(file='h.h', linenr=1, result=result) for result in results]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'h.h-2-9-205'}
+
+def test_ctu_macro_source_file_name_in_inactive_include(checker, tmp_path):
+    # the source file is active even when an inactive #include names it
+    directives = [SimpleNamespace(str='#define M 1', file='a.c', linenr=1, column=9),
+                  SimpleNamespace(str='#if 0', file='a.c', linenr=2, column=1),
+                  SimpleNamespace(str='#include "a.c"', file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=4, column=1)]
+    conditions = [SimpleNamespace(file='a.c', linenr=2, result=0)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'a.c-1-9-205'}
+
+def test_ctu_macro_header_included_by_macro(checker, tmp_path):
+    # an #include that does not name its file can include any header
+    directives = [SimpleNamespace(str='#if 0', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#include "h.h"', file='a.c', linenr=2, column=1),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='#define HDR "h.h"', file='a.c', linenr=4, column=9),
+                  SimpleNamespace(str='#include HDR', file='a.c', linenr=5, column=1),
+                  SimpleNamespace(str='#define M 1', file='h.h', linenr=1, column=9)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=0)]
+    cfg = SimpleNamespace(macro_usage=[SimpleNamespace(name='HDR')], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'h.h-1-9-205'}
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='requires Windows')
+def test_ctu_macro_header_included_in_other_case(checker, tmp_path):
+    directives = [SimpleNamespace(str='#if 0', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#include "h.h"', file='a.c', linenr=2, column=1),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='#include "H.h"', file='a.c', linenr=4, column=1),
+                  SimpleNamespace(str='#define M 1', file='h.h', linenr=1, column=9)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=0)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'h.h-1-9-205'}
+
+def test_ctu_macro_header_included_in_branch_hard_link(checker, tmp_path, monkeypatch):
+    # h.h is included as h2.h, a hard link, in an inactive branch first, the dump names it after this inclusion
+    (tmp_path / 'h.h').write_text('')
+    os.link(str(tmp_path / 'h.h'), str(tmp_path / 'h2.h'))
+    monkeypatch.chdir(str(tmp_path))
+    directives = [SimpleNamespace(str='#ifdef X', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#include "h2.h"', file='a.c', linenr=2, column=1),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='#include "h.h"', file='a.c', linenr=4, column=1),
+                  SimpleNamespace(str='#define H 1', file='h2.h', linenr=1, column=9)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=0)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'h2.h-1-9-205'}
+
+def test_ctu_macro_header_included_in_branch_hard_link_in_subdirectory(checker, tmp_path, monkeypatch):
+    # x/h2.h is a hard link of x/h.h, which the dump names after the inactive inclusion
+    (tmp_path / 'x').mkdir()
+    (tmp_path / 'x' / 'h.h').write_text('')
+    os.link(str(tmp_path / 'x' / 'h.h'), str(tmp_path / 'x' / 'h2.h'))
+    monkeypatch.chdir(str(tmp_path))
+    directives = [SimpleNamespace(str='#ifdef X', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#include "x/h.h"', file='a.c', linenr=2, column=1),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='#include "x/h2.h"', file='a.c', linenr=4, column=1),
+                  SimpleNamespace(str='#define H 1', file=os.path.join('x', 'h.h'), linenr=1, column=9)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=0)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'%s-1-9-205' % os.path.join('x', 'h.h')}
+
+def test_ctu_macro_header_included_through_link(checker, tmp_path):
+    # y/config.h is first included in the inactive branch, then reached by the link l: no header has a path that ends like l/config.h
+    directives = [SimpleNamespace(str='#if 0', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#include "y/config.h"', file='a.c', linenr=2, column=1),
+                  SimpleNamespace(str='#include "x/config.h"', file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=4, column=1),
+                  SimpleNamespace(str='#include "l/config.h"', file='a.c', linenr=5, column=1),
+                  SimpleNamespace(str='#define M 1', file='x/config.h', linenr=1, column=9),
+                  SimpleNamespace(str='#define N 1', file='y/config.h', linenr=1, column=9)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=0)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert 'y/config.h-1-9-205' in checker.existing_violations
+
+def test_ctu_macro_header_included_from_parent_directory(checker, tmp_path):
+    # h.h next to a.c is included in an inactive branch, ../h.h in the active one
+    directives = [SimpleNamespace(str='#if 0', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#include "h.h"', file='a.c', linenr=2, column=1),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='#include "../h.h"', file='a.c', linenr=4, column=1),
+                  SimpleNamespace(str='#define M 1', file='h.h', linenr=1, column=9),
+                  SimpleNamespace(str='#define M 2', file=os.path.join('..', 'h.h'), linenr=1, column=9)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=0)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'%s-1-9-205' % os.path.join('..', 'h.h')}
 
 def test_platform(checker):
     test_file = os.path.join('addons','test','misra','misra-test.c')
