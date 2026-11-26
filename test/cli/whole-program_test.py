@@ -247,6 +247,32 @@ def test_addon_no_artifacts(tmp_path, builddir):
     assert ' '.join(files) == 'whole1.c whole2.c'
 
 
+@pytest.mark.parametrize('sources', [['a.c', 'b.c'], ['b.c', 'a.c']])
+def test_addon_misra_2_5_same_name_two_files(tmp_path, sources):
+    (tmp_path / 'a.c').write_text('#define M 1\nvoid fa(void);\n')
+    (tmp_path / 'b.c').write_text('#define M 2\nextern int gb[M];\n')
+    args = [
+        '--addon=misra',
+        '--enable=style',
+        '--template={file}:{line}:{id}'] + sources
+    _, _, stderr = cppcheck(args, cwd=str(tmp_path))
+    assert 'a.c:1:misra-c2012-2.5' in stderr.splitlines()
+    assert 'b.c:1:misra-c2012-2.5' not in stderr.splitlines()
+
+
+def test_addon_misra_2_5_source_and_header(tmp_path):
+    # a.c and the header it includes both define M, neither is used
+    (tmp_path / 'h.h').write_text('#define M 1\n')
+    (tmp_path / 'a.c').write_text('#include "h.h"\n#define M 1\nvoid fa(void);\n')
+    args = [
+        '--addon=misra',
+        '--enable=style',
+        '--template={file}:{line}:{id}',
+        'a.c']
+    _, _, stderr = cppcheck(args, cwd=str(tmp_path))
+    assert sorted(l for l in stderr.splitlines() if l.endswith('2.5')) == ['a.c:2:misra-c2012-2.5', 'h.h:1:misra-c2012-2.5']
+
+
 def test_addon_misra_2_5_fallback_definition(tmp_path):
     (tmp_path / 'config.h').write_text('#define BUFSIZE 2\n')
     (tmp_path / 'defaults.h').write_text('#ifndef BUFSIZE\n#define BUFSIZE 5\n#endif\n')
@@ -315,6 +341,172 @@ def test_addon_misra_2_5_header_relative_paths_defined_again(tmp_path):
         'a.c']
     _, _, stderr = cppcheck(args, cwd=str(tmp_path / 'src'))
     assert [l for l in stderr.splitlines() if l.endswith('2.5')] == ['3:misra-c2012-2.5']
+
+
+@pytest.mark.parametrize('suppression,reported', [
+    ([], True),
+    (['--suppress=misra-c2012-2.5:inc/h.h'], False),
+    (['--suppress=misra-c2012-2.5:l/h.h'], True)])
+@pytest.mark.parametrize('sources', [['src/a.c', 'src/b.c'], ['src/b.c', 'src/a.c']])
+def test_addon_misra_2_5_header_link_spelling(tmp_path, sources, suppression, reported):
+    # a.c reaches inc/h.h through the link l, b.c directly: the path through no link is reported, in any file order
+    (tmp_path / 'inc').mkdir()
+    (tmp_path / 'src').mkdir()
+    (tmp_path / 'inc' / 'h.h').write_text('#define M 1\n')
+    (tmp_path / 'src' / 'a.c').write_text('#include "../l/h.h"\nvoid fa(void);\n')
+    (tmp_path / 'src' / 'b.c').write_text('#include "../inc/h.h"\nvoid fb(void);\n')
+    try:
+        os.symlink('inc', str(tmp_path / 'l'), target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip('symbolic links are not available')
+    args = [
+        '--addon=misra',
+        '--enable=style',
+        '--template={file}:{line}:{id}',
+        '--error-exitcode=1'] + suppression + sources
+    ret, _, stderr = cppcheck(args, cwd=str(tmp_path))
+    assert [l for l in stderr.splitlines() if l.endswith('2.5')] == (['%s:1:misra-c2012-2.5' % os.path.join('inc', 'h.h')] if reported else [])
+    assert ret == (1 if reported else 0)
+
+
+@pytest.mark.parametrize('sources', [['a.c', 'b.c'], ['b.c', 'a.c']])
+def test_addon_misra_2_5_header_dotdot_spelling(tmp_path, sources):
+    # a.c reaches inc/h.h through the absolute -I, b.c through ../inc/h.h: the absolute path is reported, ../inc/h.h does not match it
+    (tmp_path / 'inc').mkdir()
+    (tmp_path / 'src').mkdir()
+    (tmp_path / 'inc' / 'h.h').write_text('#define HM 3\n')
+    (tmp_path / 'src' / 'a.c').write_text('#include "h.h"\nint a1(void);\n')
+    (tmp_path / 'src' / 'b.c').write_text('#include "../inc/h.h"\nint b1(void);\n')
+    args = [
+        '--addon=misra',
+        '--enable=style',
+        '--template={file}:{line}:{id}',
+        '-I' + str(tmp_path / 'inc'),
+        '--suppress=misra-c2012-2.5:../inc/h.h'] + sources
+    _, _, stderr = cppcheck(args, cwd=str(tmp_path / 'src'))
+    lines = [l for l in stderr.splitlines() if l.endswith('2.5')]
+    assert len(lines) == 1
+    assert os.path.isabs(lines[0])
+    assert lines[0].replace('\\', '/').endswith('/inc/h.h:1:misra-c2012-2.5')
+
+
+@pytest.mark.parametrize('sources', [['p/src/a.c', 'p/src/b.c'], ['p/src/b.c', 'p/src/a.c']])
+def test_addon_misra_2_5_header_link_spelling_relative_paths(tmp_path, sources):
+    # The header paths of the dump are relative to the -rp directory, not to the current one: no link is counted for them
+    (tmp_path / 'p' / 'inc').mkdir(parents=True)
+    (tmp_path / 'p' / 'src').mkdir()
+    (tmp_path / 'p' / 'inc' / 'h.h').write_text('#define M 1\n')
+    (tmp_path / 'p' / 'src' / 'a.c').write_text('#include "../l/h.h"\nvoid fa(void);\n')
+    (tmp_path / 'p' / 'src' / 'b.c').write_text('#include "../inc/h.h"\nvoid fb(void);\n')
+    try:
+        os.symlink('inc', str(tmp_path / 'p' / 'l'), target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip('symbolic links are not available')
+    args = [
+        '--addon=misra',
+        '--enable=style',
+        '--template={file}:{line}:{id}',
+        '-rp=p'] + sources
+    _, _, stderr = cppcheck(args, cwd=str(tmp_path))
+    assert [l for l in stderr.splitlines() if l.endswith('2.5')] == ['%s:1:misra-c2012-2.5' % os.path.join('l', 'h.h')]
+
+
+@pytest.mark.parametrize('sources', [['a.c', 'b.c'], ['b.c', 'a.c']])
+def test_addon_misra_2_5_header_relative_paths_first_path_smallest_line(tmp_path, sources):
+    # Two headers with the same name that define HM, unused. Their paths in the dump are relative to -rp,
+    # so they are not found from src: the first path is reported, not the smallest line
+    (tmp_path / 'a').mkdir()
+    (tmp_path / 'b').mkdir()
+    (tmp_path / 'src').mkdir()
+    (tmp_path / 'a' / 'h.h').write_text('\n\n\n\n#define HM 1\n')
+    (tmp_path / 'b' / 'h.h').write_text('#define HM 1\n')
+    (tmp_path / 'src' / 'a.c').write_text('#include "a/h.h"\nint a1(void);\n')
+    (tmp_path / 'src' / 'b.c').write_text('#include "b/h.h"\nint b1(void);\n')
+    args = [
+        '--addon=misra',
+        '--enable=style',
+        '--template={file}:{line}:{id}',
+        '-I' + str(tmp_path),
+        '-rp=' + str(tmp_path)] + sources
+    _, _, stderr = cppcheck(args, cwd=str(tmp_path / 'src'))
+    assert 'internalError' not in stderr
+    assert [l for l in stderr.splitlines() if l.endswith('2.5')] == ['%s:5:misra-c2012-2.5' % os.path.join('a', 'h.h')]
+
+
+@pytest.mark.parametrize('sources', [['src/a.c', 'src/b.c'], ['src/b.c', 'src/a.c']])
+def test_addon_misra_5_6_header_link_spelling(tmp_path, sources):
+    # T is used in a.c, b.c reaches the typedef through the link l
+    (tmp_path / 'inc').mkdir()
+    (tmp_path / 'src').mkdir()
+    (tmp_path / 'inc' / 'h.h').write_text('typedef int T;\n')
+    (tmp_path / 'src' / 'a.c').write_text('#include "../inc/h.h"\nextern T ta;\n')
+    (tmp_path / 'src' / 'b.c').write_text('#include "../l/h.h"\nvoid fb(void);\n')
+    try:
+        os.symlink('inc', str(tmp_path / 'l'), target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip('symbolic links are not available')
+    args = [
+        '--addon=misra',
+        '--enable=style',
+        '--template={file}:{line}:{id}',
+        '--error-exitcode=1'] + sources
+    ret, _, stderr = cppcheck(args, cwd=str(tmp_path))
+    assert [l for l in stderr.splitlines() if 'misra-c2012-' in l] == []
+    assert ret == 0
+
+
+@pytest.mark.parametrize('suppression,reported', [
+    ([], True),
+    (['--suppress=misra-c2012-5.7:inc/other.h', '--error-exitcode=1'], False)])
+@pytest.mark.parametrize('sources', [['src/a.c', 'src/b.c', 'src/c.c'], ['src/c.c', 'src/b.c', 'src/a.c']])
+def test_addon_misra_unmatched_suppression_header_link_spelling(tmp_path, sources, suppression, reported):
+    # The 5.7 of h.h is reported under inc/h.h only, so the inline suppression read through l/h.h matches nothing
+    (tmp_path / 'inc').mkdir()
+    (tmp_path / 'src').mkdir()
+    (tmp_path / 'inc' / 'h.h').write_text('// cppcheck-suppress misra-c2012-5.7\nstruct S { int x; };\n')
+    (tmp_path / 'inc' / 'other.h').write_text('struct S { long y; };\n')
+    (tmp_path / 'src' / 'a.c').write_text('#include "../inc/h.h"\nextern struct S a1;\n')
+    (tmp_path / 'src' / 'b.c').write_text('#include "../l/h.h"\nextern struct S b1;\n')
+    (tmp_path / 'src' / 'c.c').write_text('#include "../inc/other.h"\nextern struct S c1;\n')
+    try:
+        os.symlink('inc', str(tmp_path / 'l'), target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip('symbolic links are not available')
+    args = [
+        '--addon=misra',
+        '--enable=information,style',
+        '--inline-suppr',
+        '--suppress=checkersReport',
+        '--template={file}:{line}:{id}'] + suppression + sources
+    ret, _, stderr = cppcheck(args, cwd=str(tmp_path))
+    expected = ['%s:2:unmatchedSuppression' % os.path.join('l', 'h.h')]
+    if reported:
+        expected.insert(0, '%s:1:misra-c2012-5.7' % os.path.join('inc', 'other.h'))
+    assert stderr.splitlines() == expected
+    assert ret == (0 if reported else 1)
+
+
+@pytest.mark.parametrize('sources', [['src/a.c', 'src/b.c'], ['src/b.c', 'src/a.c']])
+def test_addon_misra_unmatched_suppression_link_spelling(tmp_path, sources):
+    # The two suppressions matched the false 2.3 and 5.6 of h.h under l/h.h, there is no finding left for them
+    (tmp_path / 'inc').mkdir()
+    (tmp_path / 'src').mkdir()
+    (tmp_path / 'inc' / 'h.h').write_text('typedef int T;\n')
+    (tmp_path / 'src' / 'a.c').write_text('#include "../inc/h.h"\nextern T ta;\n')
+    (tmp_path / 'src' / 'b.c').write_text('#include "../l/h.h"\nvoid fb(void);\n')
+    try:
+        os.symlink('inc', str(tmp_path / 'l'), target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip('symbolic links are not available')
+    args = [
+        '--addon=misra',
+        '--enable=information,style',
+        '--suppress=checkersReport',
+        '--suppress=misra-c2012-2.3',
+        '--suppress=misra-c2012-5.6',
+        '--template={file}:{line}:{id}'] + sources
+    _, _, stderr = cppcheck(args, cwd=str(tmp_path))
+    assert stderr.splitlines() == ['nofile:0:unmatchedSuppression']
 
 
 def __test_checkclass(extra_args):

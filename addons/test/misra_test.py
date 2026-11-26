@@ -7,6 +7,8 @@ import re
 import sys
 import os
 import json
+import subprocess
+import ctypes
 from types import SimpleNamespace
 
 from .util import dump_create, dump_remove, convert_json_output
@@ -193,10 +195,15 @@ def test_read_ctu_info_line(checker):
     ('MisraTypedefInfo', 203, False),
     ('MisraTypedefInfo', 203, True),
     ('MisraTagName', 204, False),
-    ('MisraTagName', 204, True)
+    ('MisraTagName', 204, True),
+    ('MisraMacro', 205, False),
+    ('MisraMacro', 205, True)
 ])
-def test_ctu_unused_declaration(checker, tmp_path, summary, rule, used_first):
+def test_ctu_unused_declaration(checker, tmp_path, monkeypatch, summary, rule, used_first):
     # The same name declared in two files, unused in a.c and used in b.c
+    (tmp_path / 'a.c').write_text('')
+    (tmp_path / 'b.c').write_text('')
+    monkeypatch.chdir(str(tmp_path))
     unused = {'name': 'X', 'file': 'a.c', 'line': 1, 'column': 13, 'used': False}
     used = {'name': 'X', 'file': 'b.c', 'line': 1, 'column': 13, 'used': True}
     ctu_info = tmp_path / 'test.ctu-info'
@@ -206,6 +213,197 @@ def test_ctu_unused_declaration(checker, tmp_path, summary, rule, used_first):
     checker.analyse_ctu_info([str(ctu_info)])
     assert 'a.c-1-13-%d' % rule in checker.existing_violations
     assert 'b.c-1-13-%d' % rule not in checker.existing_violations
+
+@pytest.mark.parametrize('summary', ['MisraTypedefInfo', 'MisraTagName', 'MisraMacro'])
+def test_ctu_declaration_path_spelling(checker, tmp_path, summary):
+    # The same declaration in h.h, reached through a relative and an absolute path
+    unused = {'name': 'X', 'file': 'h.h', 'line': 1, 'column': 13, 'used': False}
+    used = {'name': 'X', 'file': os.path.abspath('h.h'), 'line': 1, 'column': 13, 'used': True}
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for declaration in [unused, used]:
+            f.write(json.dumps({'summary': summary, 'data': [declaration]}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert not checker.existing_violations
+
+@pytest.mark.parametrize('summary,rule', [('MisraTypedefInfo', 203), ('MisraTagName', 204), ('MisraMacro', 205)])
+@pytest.mark.parametrize('relative_first', [True, False])
+def test_ctu_declaration_path_spelling_reported(checker, tmp_path, summary, rule, relative_first):
+    # The absolute spelling of h.h is reported, whatever the order of the ctu-info lines
+    paths = ['h.h', os.path.abspath('h.h')]
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for path in (paths if relative_first else reversed(paths)):
+            data = [{'name': 'X', 'file': path, 'line': 1, 'column': 13, 'used': False}]
+            f.write(json.dumps({'summary': summary, 'data': data}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == {'%s-1-13-%d' % (os.path.abspath('h.h'), rule)}
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='requires Windows')
+@pytest.mark.parametrize('relative_first', [True, False])
+def test_ctu_declaration_other_case_reported(checker, tmp_path, monkeypatch, relative_first):
+    # The absolute spelling of inc/h.h with another case is reported
+    (tmp_path / 'inc').mkdir()
+    monkeypatch.chdir(str(tmp_path))
+    paths = ['inc/h.h', str(tmp_path / 'INC' / 'h.h')]
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for p in (paths if relative_first else reversed(paths)):
+            data = [{'name': 'X', 'file': p, 'line': 1, 'column': 13, 'used': False}]
+            f.write(json.dumps({'summary': 'MisraMacro', 'data': data}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == {'%s-1-13-205' % paths[1]}
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='requires Windows')
+@pytest.mark.parametrize('real_name,other_name', [('h.h', 'H.h'), ('H.h', 'h.h')])
+@pytest.mark.parametrize('real_first', [True, False])
+def test_ctu_declaration_real_case_reported(checker, tmp_path, real_name, other_name, real_first):
+    # Two absolute spellings of a header that differ only by case, the real case is reported
+    (tmp_path / real_name).write_text('')
+    real = os.path.realpath(str(tmp_path / real_name))
+    paths = [real, os.path.join(os.path.dirname(real), other_name)]
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for p in (paths if real_first else reversed(paths)):
+            data = [{'name': 'X', 'file': p, 'line': 1, 'column': 13, 'used': False}]
+            f.write(json.dumps({'summary': 'MisraMacro', 'data': data}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == {'%s-1-13-205' % real}
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='requires Windows')
+@pytest.mark.parametrize('real_first', [True, False])
+def test_ctu_declaration_real_case_reported_relative(checker, tmp_path, monkeypatch, real_first):
+    # Two relative spellings of inc/h.h that differ only by case
+    (tmp_path / 'inc').mkdir()
+    (tmp_path / 'inc' / 'h.h').write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    paths = ['inc/h.h', 'INC/h.h']
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for p in (paths if real_first else reversed(paths)):
+            data = [{'name': 'X', 'file': p, 'line': 1, 'column': 13, 'used': False}]
+            f.write(json.dumps({'summary': 'MisraMacro', 'data': data}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == {'%s-1-13-205' % paths[0]}
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='requires Windows')
+@pytest.mark.parametrize('short_first', [True, False])
+def test_ctu_declaration_shortest_before_real_case_reported(checker, tmp_path, monkeypatch, short_first):
+    # Two relative spellings of inc/h.h, the shorter one in another case is reported before the longer one in the real case
+    (tmp_path / 'inc').mkdir()
+    (tmp_path / 'inc' / 'h.h').write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    paths = ['INC/h.h', './inc/h.h']
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for p in (paths if short_first else reversed(paths)):
+            data = [{'name': 'X', 'file': p, 'line': 1, 'column': 13, 'used': False}]
+            f.write(json.dumps({'summary': 'MisraMacro', 'data': data}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == {'%s-1-13-205' % paths[0]}
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='requires Windows')
+@pytest.mark.parametrize('real_first', [True, False])
+def test_ctu_declaration_real_case_reported_lower_case_drive_absolute(checker, tmp_path, real_first):
+    # Two absolute spellings of inc/h.h that differ only by case, the real one with a lower case drive letter
+    (tmp_path / 'inc').mkdir()
+    (tmp_path / 'inc' / 'h.h').write_text('')
+    d = os.path.realpath(str(tmp_path))
+    paths = [os.path.join(d[0].lower() + d[1:], 'inc', 'h.h'), os.path.join(d, 'INC', 'h.h')]
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for p in (paths if real_first else reversed(paths)):
+            data = [{'name': 'X', 'file': p, 'line': 1, 'column': 13, 'used': False}]
+            f.write(json.dumps({'summary': 'MisraMacro', 'data': data}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == {'%s-1-13-205' % paths[0]}
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='requires Windows')
+@pytest.mark.parametrize('real_first', [True, False])
+def test_ctu_declaration_real_case_reported_through_junction(checker, tmp_path, real_first):
+    # Two spellings of inc/h.h through the same junction that differ only by case
+    (tmp_path / 'real' / 'inc').mkdir(parents=True)
+    (tmp_path / 'real' / 'inc' / 'h.h').write_text('')
+    (tmp_path / 'sub').mkdir()
+    subprocess.run(['cmd', '/c', 'mklink', '/J', str(tmp_path / 'sub' / 'j'), str(tmp_path / 'real')], check=True, stdout=subprocess.DEVNULL)
+    paths = [str(tmp_path / 'sub' / 'j' / 'inc' / 'h.h'), str(tmp_path / 'sub' / 'j' / 'INC' / 'h.h')]
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for p in (paths if real_first else reversed(paths)):
+            data = [{'name': 'X', 'file': p, 'line': 1, 'column': 13, 'used': False}]
+            f.write(json.dumps({'summary': 'MisraMacro', 'data': data}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == {'%s-1-13-205' % paths[0]}
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='requires Windows')
+@pytest.mark.parametrize('real_first', [True, False])
+def test_ctu_declaration_real_case_reported_through_junction_parent_case(checker, tmp_path, real_first):
+    # The directory of the junction and the one of its target differ only by case
+    (tmp_path / 'Src' / 'lib' / 'inc').mkdir(parents=True)
+    (tmp_path / 'Src' / 'lib' / 'inc' / 'h.h').write_text('')
+    (tmp_path / 'w' / 'SRC').mkdir(parents=True)
+    subprocess.run(['cmd', '/c', 'mklink', '/J', str(tmp_path / 'w' / 'SRC' / 'lib'), str(tmp_path / 'Src' / 'lib')], check=True, stdout=subprocess.DEVNULL)
+    paths = [str(tmp_path / 'w' / 'SRC' / 'lib' / 'inc' / 'h.h'), str(tmp_path / 'w' / 'SRC' / 'lib' / 'INC' / 'h.h')]
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for p in (paths if real_first else reversed(paths)):
+            data = [{'name': 'X', 'file': p, 'line': 1, 'column': 13, 'used': False}]
+            f.write(json.dumps({'summary': 'MisraMacro', 'data': data}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == {'%s-1-13-205' % paths[0]}
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='requires Windows')
+@pytest.mark.parametrize('junction,target', [('l', 'inc'), (os.path.join('w', 'k'), os.path.join('deep', 'x', 'inc'))])
+@pytest.mark.parametrize('real_first', [True, False])
+def test_ctu_declaration_real_case_reported_junction_name(checker, tmp_path, junction, target, real_first):
+    # Two spellings of h.h through a junction that differ only by the case of their first component
+    (tmp_path / target).mkdir(parents=True)
+    (tmp_path / target / 'h.h').write_text('')
+    (tmp_path / junction).parent.mkdir(exist_ok=True)
+    subprocess.run(['cmd', '/c', 'mklink', '/J', str(tmp_path / junction), str(tmp_path / target)], check=True, stdout=subprocess.DEVNULL)
+    paths = [str(tmp_path / junction / 'h.h'), str(tmp_path / (junction[0].upper() + junction[1:]) / 'h.h')]
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for p in (paths if real_first else reversed(paths)):
+            data = [{'name': 'X', 'file': p, 'line': 1, 'column': 13, 'used': False}]
+            f.write(json.dumps({'summary': 'MisraMacro', 'data': data}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == {'%s-1-13-205' % paths[0]}
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='requires Windows')
+@pytest.mark.parametrize('component', ['directory', 'file'])
+@pytest.mark.parametrize('short_first', [True, False])
+def test_ctu_declaration_8dot3_spelling_reported(checker, tmp_path, component, short_first):
+    # The same header through a Windows 8.3 name (directory or file) and through its long name, the long name is reported
+    (tmp_path / 'include_directory').mkdir()
+    (tmp_path / 'include_directory' / 'long_header_name.h').write_text('')
+    real = os.path.join(os.path.realpath(str(tmp_path)), 'include_directory', 'long_header_name.h')
+    long_name = os.path.dirname(real) if component == 'directory' else real
+    buf = ctypes.create_unicode_buffer(32768)
+    ctypes.windll.kernel32.GetShortPathNameW(long_name, buf, len(buf))
+    if not os.path.exists(buf.value) or buf.value.lower() == long_name.lower():
+        pytest.skip('8.3 names are not available')
+    short = os.path.join(buf.value, 'long_header_name.h') if component == 'directory' else buf.value
+    paths = [short, real]
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for p in (paths if short_first else reversed(paths)):
+            data = [{'name': 'X', 'file': p, 'line': 1, 'column': 13, 'used': False}]
+            f.write(json.dumps({'summary': 'MisraMacro', 'data': data}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == {'%s-1-13-205' % real}
+
+@pytest.mark.parametrize('order', [(0, 1, 2), (1, 2, 0), (2, 0, 1)])
+def test_ctu_declaration_conflict_path_spelling(checker, tmp_path, order):
+    # A typedef declared in h.h, reached through two spellings, and in other.h
+    paths = ['h.h', os.path.abspath('h.h'), 'other.h']
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for i in order:
+            data = [{'name': 'X', 'file': paths[i], 'line': 1, 'column': 13, 'used': True}]
+            f.write(json.dumps({'summary': 'MisraTypedefInfo', 'data': data}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == {'%s-1-13-506' % os.path.abspath('h.h'), 'other.h-1-13-506'}
 
 @pytest.mark.parametrize('summary,rule', [('MisraTypedefInfo', 506), ('MisraTagName', 507)])
 def test_ctu_declaration_conflict_missing_ctu_info(checker, tmp_path, summary, rule):
@@ -235,6 +433,112 @@ def test_ctu_declaration_symlink(checker, tmp_path):
     checker.analyse_ctu_info([str(ctu_info)])
     assert not checker.existing_violations
 
+@pytest.mark.parametrize('summary', ['MisraTypedefInfo', 'MisraTagName', 'MisraMacro'])
+def test_ctu_declaration_link_spelling(checker, tmp_path, monkeypatch, summary):
+    # h.h reached through inc and through the link l, used through inc only
+    real = str(tmp_path / 'inc' / 'h.h')
+    link = str(tmp_path / 'l' / 'h.h')
+    monkeypatch.setattr(os.path, 'realpath', lambda path: real if path == link else path)
+    used = {'name': 'X', 'file': real, 'line': 1, 'column': 13, 'used': True}
+    unused = {'name': 'X', 'file': link, 'line': 1, 'column': 13, 'used': False}
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for declaration in [used, unused]:
+            f.write(json.dumps({'summary': summary, 'data': [declaration]}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert not checker.existing_violations
+
+@pytest.mark.parametrize('summary,rule', [('MisraTypedefInfo', 203), ('MisraTagName', 204), ('MisraMacro', 205)])
+@pytest.mark.parametrize('link_first', [True, False])
+def test_ctu_declaration_link_spelling_reported(checker, tmp_path, monkeypatch, summary, rule, link_first):
+    # h.h reached through a link shorter than its real path, the real path is reported
+    real = str(tmp_path / 'inc' / 'h.h')
+    link = str(tmp_path / 'l' / 'h.h')
+    monkeypatch.setattr(os.path, 'realpath', lambda path: real if path == link else path)
+    paths = [link, real]
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for path in (paths if link_first else reversed(paths)):
+            data = [{'name': 'X', 'file': path, 'line': 1, 'column': 13, 'used': False}]
+            f.write(json.dumps({'summary': summary, 'data': data}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == {'%s-1-13-%d' % (real, rule)}
+
+@pytest.mark.parametrize('short_first', [True, False])
+def test_ctu_declaration_shortest_spelling_reported(checker, tmp_path, short_first):
+    # Two relative spellings of h.h, the shortest is reported
+    paths = ['h.h', os.path.join('a', '..', 'h.h')]
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for path in (paths if short_first else reversed(paths)):
+            data = [{'name': 'X', 'file': path, 'line': 1, 'column': 13, 'used': False}]
+            f.write(json.dumps({'summary': 'MisraMacro', 'data': data}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == {'h.h-1-13-205'}
+
+@pytest.mark.parametrize('a_first', [True, False])
+def test_ctu_declaration_same_length_spelling_reported(checker, tmp_path, a_first):
+    # Two relative spellings of h.h of the same length, the same one is reported whatever their order
+    paths = [os.path.join('a', '..', 'h.h'), os.path.join('b', '..', 'h.h')]
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for path in (paths if a_first else reversed(paths)):
+            data = [{'name': 'X', 'file': path, 'line': 1, 'column': 13, 'used': False}]
+            f.write(json.dumps({'summary': 'MisraMacro', 'data': data}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == {'%s-1-13-205' % paths[0]}
+
+@pytest.mark.parametrize('link_first', [True, False])
+def test_ctu_declaration_relative_real_spelling_reported(checker, tmp_path, monkeypatch, link_first):
+    # h.h reached through an absolute link and a relative spelling of its real path, the relative one is reported
+    link = str(tmp_path / 'l' / 'h.h')
+    monkeypatch.setattr(os.path, 'realpath', lambda path: os.path.abspath('h.h') if path in (link, 'h.h') else path)
+    paths = [link, 'h.h']
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for path in (paths if link_first else reversed(paths)):
+            data = [{'name': 'X', 'file': path, 'line': 1, 'column': 13, 'used': False}]
+            f.write(json.dumps({'summary': 'MisraMacro', 'data': data}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == {'h.h-1-13-205'}
+
+@pytest.mark.parametrize('link_first', [True, False])
+def test_ctu_declaration_link_spelling_reported_linked_directory(checker, tmp_path, monkeypatch, link_first):
+    # h.h reached through top/inc and through the shorter top/l, where top and l are links, top/inc/h.h is reported
+    top = str(tmp_path / 'top')
+    real = str(tmp_path)
+    def fake_realpath(path):
+        if path.startswith(top):
+            path = real + path[len(top):]
+        return path.replace(os.path.join(real, 'l'), os.path.join(real, 'inc'))
+    monkeypatch.setattr(os.path, 'realpath', fake_realpath)
+    paths = [os.path.join(top, 'l', 'h.h'), os.path.join(top, 'inc', 'h.h')]
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for path in (paths if link_first else reversed(paths)):
+            data = [{'name': 'X', 'file': path, 'line': 1, 'column': 13, 'used': False}]
+            f.write(json.dumps({'summary': 'MisraMacro', 'data': data}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == {'%s-1-13-205' % paths[1]}
+
+def test_ctu_realpath_called_once_per_path(checker, tmp_path, monkeypatch):
+    # The same macros in h.h reached from 20 translation units
+    (tmp_path / 'h.h').write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    calls = []
+    def counting_realpath(path):
+        calls.append(path)
+        return path
+    monkeypatch.setattr(os.path, 'realpath', counting_realpath)
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for _ in range(20):
+            data = [{'name': 'M%d' % i, 'file': 'h.h', 'line': i + 1, 'column': 9, 'used': False} for i in range(10)]
+            f.write(json.dumps({'summary': 'MisraMacro', 'data': data}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert len(checker.existing_violations) == 10
+    assert calls == ['h.h']
+
 def test_ctu_macro_several_definitions(checker, tmp_path):
     config_h = SimpleNamespace(str='#define BUFSIZE 2', file='config.h', linenr=1, column=1)
     defaults_h = SimpleNamespace(str='#define BUFSIZE 5', file='defaults.h', linenr=2, column=1)
@@ -251,6 +555,18 @@ def test_ctu_macro_unused(checker, tmp_path):
     checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
     checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
     assert checker.existing_violations == {'h.h-3-9-205'}
+
+def test_ctu_macro_same_name_source_and_header(checker, tmp_path, monkeypatch):
+    # a.c defines M and includes h.h, which defines M too, the directives of a.c come first
+    (tmp_path / 'a.c').write_text('')
+    (tmp_path / 'h.h').write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    defined_a = SimpleNamespace(str='#define M 1', file='a.c', linenr=2, column=9)
+    defined_h = SimpleNamespace(str='#define M 1', file='h.h', linenr=1, column=9)
+    cfg = SimpleNamespace(macro_usage=[], directives=[defined_a, defined_h], preprocessor_if_conditions=[])
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'a.c-2-9-205', 'h.h-1-9-205'}
 
 @pytest.mark.parametrize('exists', [True, False])
 def test_ctu_macro_undef_counts_as_use(checker, tmp_path, monkeypatch, exists):
@@ -315,6 +631,27 @@ def test_ctu_macro_header_same_file_name_quote_and_angle(checker, tmp_path, monk
     checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
     checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
     assert '%s-1-9-205' % os.path.join('inc', 'config.h') in checker.existing_violations
+
+@pytest.mark.parametrize('kind,lines', [('if', [2, 4]), ('elif', [2, 4, 6])])
+def test_ctu_macro_header_condition_not_evaluated(checker, tmp_path, monkeypatch, kind, lines):
+    # y/config.h is not included, but its path ends like the path of <config.h>: the dump has no result for its conditions
+    for name in ('x', 'y'):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / 'config.h').write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    y = {'if': ['#ifdef Z', '#define M 1', '#else', '#define M 2', '#endif'],
+         'elif': ['#ifdef Z', '#define M 1', '#elif defined(V)', '#define M 2', '#else', '#define M 3', '#endif']}[kind]
+    directives = [SimpleNamespace(str='#ifdef Y', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#include <y/config.h>', file='a.c', linenr=2, column=1),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='#include <config.h>', file='a.c', linenr=4, column=1),
+                  SimpleNamespace(str='#define N 1', file='x/config.h', linenr=1, column=9)]
+    directives += [SimpleNamespace(str=s, file='y/config.h', linenr=i + 1, column=9) for i, s in enumerate(y)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=0)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'x/config.h-1-9-205'} | {'y/config.h-%d-9-205' % line for line in lines}
 
 @pytest.mark.parametrize('results', [[1, 0], [0, 1]])
 def test_ctu_macro_condition_evaluated_twice(checker, tmp_path, results):
@@ -428,6 +765,58 @@ def test_ctu_macro_header_included_from_parent_directory(checker, tmp_path):
     checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
     checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
     assert checker.existing_violations == {'%s-1-9-205' % os.path.join('..', 'h.h')}
+
+@pytest.mark.parametrize('exists,reported', [(True, {'h.h-1-9-205', 'h.h-5-9-205'}), (False, {'h.h-1-9-205'})])
+def test_ctu_macro_same_name_same_file_two_lines(checker, tmp_path, monkeypatch, exists, reported):
+    # h.h not found from the current directory, for example with --relative-paths: the smallest line is reported
+    if exists:
+        (tmp_path / 'h.h').write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for line in (5, 1):
+            declaration = {'name': 'X', 'file': 'h.h', 'line': line, 'column': 9, 'used': False}
+            f.write(json.dumps({'summary': 'MisraMacro', 'data': [declaration]}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == reported
+
+@pytest.mark.parametrize('used,reported', [(True, set()), (False, {'%s-1-9-205' % os.path.join('l', 'h.h')})])
+@pytest.mark.parametrize('inc_first', [True, False])
+def test_ctu_macro_path_not_found(checker, tmp_path, monkeypatch, used, reported, inc_first):
+    # Two spellings of h.h that cannot be found from the current directory, for example with --relative-paths
+    monkeypatch.chdir(str(tmp_path))
+    ctu_info = tmp_path / 'test.ctu-info'
+    spellings = [(os.path.join('inc', 'h.h'), used), (os.path.join('l', 'h.h'), False)]
+    with open(ctu_info, 'wt') as f:
+        for path, path_used in (spellings if inc_first else reversed(spellings)):
+            declaration = {'name': 'X', 'file': path, 'line': 1, 'column': 9, 'used': path_used}
+            f.write(json.dumps({'summary': 'MisraMacro', 'data': [declaration]}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == reported
+
+@pytest.mark.parametrize('a_first', [True, False])
+def test_ctu_macro_path_not_found_first_path_then_smallest_line(checker, tmp_path, monkeypatch, a_first):
+    # Two headers that cannot be found from the current directory: the first path is reported, not the smallest line
+    monkeypatch.chdir(str(tmp_path))
+    ctu_info = tmp_path / 'test.ctu-info'
+    definitions = [(os.path.join('a', 'h.h'), 5), (os.path.join('b', 'h.h'), 1)]
+    with open(ctu_info, 'wt') as f:
+        for path, line in (definitions if a_first else reversed(definitions)):
+            declaration = {'name': 'X', 'file': path, 'line': line, 'column': 9, 'used': False}
+            f.write(json.dumps({'summary': 'MisraMacro', 'data': [declaration]}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == {'%s-5-9-205' % os.path.join('a', 'h.h')}
+
+def test_ctu_macro_path_not_found_undef_in_other_summary(checker, tmp_path, monkeypatch):
+    # h.h:3 is the last definition of X in the first summary, in the second one g.h #undef's it and defines X again
+    monkeypatch.chdir(str(tmp_path))
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for summary in ([('h.h', 3, False)], [('h.h', 3, True), ('g.h', 2, False)]):
+            data = [{'name': 'X', 'file': path, 'line': line, 'column': 9, 'used': used} for path, line, used in summary]
+            f.write(json.dumps({'summary': 'MisraMacro', 'data': data}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == {'g.h-2-9-205'}
 
 def test_platform(checker):
     test_file = os.path.join('addons','test','misra','misra-test.c')
