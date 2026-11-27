@@ -273,6 +273,54 @@ def test_addon_misra_2_5_source_and_header(tmp_path):
     assert sorted(l for l in stderr.splitlines() if l.endswith('2.5')) == ['a.c:2:misra-c2012-2.5', 'h.h:1:misra-c2012-2.5']
 
 
+@pytest.mark.parametrize('option,line', [('-DX', 2), ('-UX', 4)])
+def test_addon_misra_2_5_inactive_branch(tmp_path, option, line):
+    (tmp_path / 'a.c').write_text('#ifdef X\n#define M 1\n#else\n#define M 2\n#endif\nint f(void);\n')
+    args = [
+        '--addon=misra',
+        '--enable=style',
+        '--template={file}:{line}:{id}',
+        option,
+        'a.c']
+    _, _, stderr = cppcheck(args, cwd=str(tmp_path))
+    assert [l for l in stderr.splitlines() if l.endswith('2.5')] == ['a.c:%d:misra-c2012-2.5' % line]
+
+
+def test_addon_misra_2_5_undef_in_inactive_branch(tmp_path):
+    (tmp_path / 'a.c').write_text('#define M 1\n#if 0\n#undef M\n#endif\nvoid fa(void);\n')
+    args = [
+        '--addon=misra',
+        '--enable=style',
+        '--suppress=misra-c2012-20.5',
+        '--template={file}:{line}:{id}',
+        'a.c']
+    _, _, stderr = cppcheck(args, cwd=str(tmp_path))
+    assert [l for l in stderr.splitlines() if l.endswith('2.5')] == ['a.c:1:misra-c2012-2.5']
+
+
+def test_addon_misra_2_5_used_in_other_configuration(tmp_path):
+    (tmp_path / 'a.c').write_text('#ifdef X\n#define M 1\nextern int ga[M];\n#endif\n#ifndef X\n#define M 2\n#endif\nvoid fa(void);\n')
+    args = [
+        '--addon=misra',
+        '--enable=style',
+        '--template={file}:{line}:{id}',
+        'a.c']
+    _, _, stderr = cppcheck(args, cwd=str(tmp_path))
+    assert [l for l in stderr.splitlines() if l.endswith('2.5')] == ['a.c:6:misra-c2012-2.5']
+
+
+def test_addon_misra_2_5_header_in_inactive_branch(tmp_path):
+    (tmp_path / 'h.h').write_text('#define M 1\n')
+    (tmp_path / 'a.c').write_text('#if 0\n#include "h.h"\n#endif\nvoid fa(void);\n')
+    args = [
+        '--addon=misra',
+        '--enable=style',
+        '--template={file}:{line}:{id}',
+        'a.c']
+    _, _, stderr = cppcheck(args, cwd=str(tmp_path))
+    assert [l for l in stderr.splitlines() if l.endswith('2.5')] == []
+
+
 def test_addon_misra_2_5_fallback_definition(tmp_path):
     (tmp_path / 'config.h').write_text('#define BUFSIZE 2\n')
     (tmp_path / 'defaults.h').write_text('#ifndef BUFSIZE\n#define BUFSIZE 5\n#endif\n')
@@ -431,6 +479,24 @@ def test_addon_misra_2_5_header_relative_paths_first_path_smallest_line(tmp_path
     _, _, stderr = cppcheck(args, cwd=str(tmp_path / 'src'))
     assert 'internalError' not in stderr
     assert [l for l in stderr.splitlines() if l.endswith('2.5')] == ['%s:5:misra-c2012-2.5' % os.path.join('a', 'h.h')]
+
+
+def test_addon_misra_2_5_header_rp_shorter_than_include(tmp_path):
+    # -rp strips inc/sub: the dump names the active header config.h while the #include writes sub/config.h
+    (tmp_path / 'inc' / 'sub').mkdir(parents=True)
+    (tmp_path / 'other').mkdir()
+    (tmp_path / 'inc' / 'sub' / 'config.h').write_text('#define N1 1\n')
+    (tmp_path / 'other' / 'config.h').write_text('#define N2 1\n')
+    (tmp_path / 'a.c').write_text('#if 0\n#include "other/config.h"\n#endif\n#include <sub/config.h>\nint f(void);\n')
+    args = [
+        '--addon=misra',
+        '--enable=style',
+        '--template={file}:{line}:{id}',
+        '-Iinc',
+        '-rp=inc/sub',
+        'a.c']
+    _, _, stderr = cppcheck(args, cwd=str(tmp_path))
+    assert [l for l in stderr.splitlines() if l.endswith('2.5')] == ['config.h:1:misra-c2012-2.5']
 
 
 @pytest.mark.parametrize('sources', [['src/a.c', 'src/b.c'], ['src/b.c', 'src/a.c']])

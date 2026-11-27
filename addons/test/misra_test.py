@@ -10,6 +10,7 @@ import json
 import subprocess
 import ctypes
 from types import SimpleNamespace
+from unittest import mock
 
 from .util import dump_create, dump_remove, convert_json_output
 from addons.misra import C11_STDLIB_IDENTIFIERS, C99_STDLIB_IDENTIFIERS,C90_STDLIB_IDENTIFIERS, isStdLibId, isKeyword
@@ -539,10 +540,58 @@ def test_ctu_realpath_called_once_per_path(checker, tmp_path, monkeypatch):
     assert len(checker.existing_violations) == 10
     assert calls == ['h.h']
 
+def test_ctu_macro_header_name_looked_up_once(checker, tmp_path, monkeypatch):
+    # 100 headers include <stdint.h>, which exists but is not in the dump
+    (tmp_path / 'stdint.h').write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    n = 100
+    directives = [SimpleNamespace(file='a.c', linenr=i + 1, column=1, str='#include "h%d.h"' % i) for i in range(n)]
+    for i in range(n):
+        directives.append(SimpleNamespace(file='h%d.h' % i, linenr=1, column=1, str='#include <stdint.h>'))
+        directives.append(SimpleNamespace(file='h%d.h' % i, linenr=2, column=1, str='#define H%d 1' % i))
+    samefile = mock.Mock(wraps=os.path.samefile)
+    monkeypatch.setattr(os.path, 'samefile', samefile)
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=[])
+    active = checker._get_active_directives(cfg)
+    assert len([d for d in active if d.str.startswith('#define')]) == n
+    assert samefile.call_count <= 2 * n
+
+def test_ctu_macro_absent_header_names_looked_up_once(checker, tmp_path, monkeypatch):
+    # 100 headers of one directory, each including a header of its own that is not in the dump
+    monkeypatch.chdir(str(tmp_path))
+    n = 100
+    directives = [SimpleNamespace(file='a.c', linenr=i + 1, column=1, str='#include "h%d.h"' % i) for i in range(n)]
+    for i in range(n):
+        directives.append(SimpleNamespace(file='h%d.h' % i, linenr=1, column=1, str='#include <s%d.h>' % i))
+        directives.append(SimpleNamespace(file='h%d.h' % i, linenr=2, column=1, str='#define H%d 1' % i))
+    join = mock.Mock(wraps=os.path.join)
+    monkeypatch.setattr(os.path, 'join', join)
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=[])
+    active = checker._get_active_directives(cfg)
+    assert len([d for d in active if d.str.startswith('#define')]) == n
+    assert join.call_count <= 3 * n
+
+def test_ctu_macro_absent_header_names_many_directories(checker, tmp_path, monkeypatch):
+    # 100 headers in as many directories, each including a header of its own that is not in the dump
+    monkeypatch.chdir(str(tmp_path))
+    n = 100
+    directives = [SimpleNamespace(file='a.c', linenr=i + 1, column=1, str='#include "d%d/h%d.h"' % (i, i)) for i in range(n)]
+    for i in range(n):
+        (tmp_path / ('d%d' % i)).mkdir()
+        (tmp_path / ('d%d' % i) / ('h%d.h' % i)).write_text('')
+        directives.append(SimpleNamespace(file='d%d/h%d.h' % (i, i), linenr=1, column=1, str='#include <s%d.h>' % i))
+        directives.append(SimpleNamespace(file='d%d/h%d.h' % (i, i), linenr=2, column=1, str='#define H%d 1' % i))
+    exists = mock.Mock(wraps=os.path.exists)
+    monkeypatch.setattr(os.path, 'exists', exists)
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=[])
+    active = checker._get_active_directives(cfg)
+    assert len([d for d in active if d.str.startswith('#define')]) == n
+    assert exists.call_count <= 3 * n
+
 def test_ctu_macro_several_definitions(checker, tmp_path):
     config_h = SimpleNamespace(str='#define BUFSIZE 2', file='config.h', linenr=1, column=1)
     defaults_h = SimpleNamespace(str='#define BUFSIZE 5', file='defaults.h', linenr=2, column=1)
-    a = SimpleNamespace(macro_usage=[SimpleNamespace(name='BUFSIZE')], directives=[config_h, defaults_h], preprocessor_if_conditions=[])
+    a = SimpleNamespace(macro_usage=[SimpleNamespace(name='BUFSIZE', file='config.h')], directives=[config_h, defaults_h], preprocessor_if_conditions=[])
     b = SimpleNamespace(macro_usage=[], directives=[config_h], preprocessor_if_conditions=[])
     checker.misra_2_5(str(tmp_path / 'a.c.dump'), a)
     checker.misra_2_5(str(tmp_path / 'b.c.dump'), b)
@@ -613,6 +662,175 @@ def test_ctu_macro_defined_again_after_undef(checker, tmp_path, monkeypatch, exi
     checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
     assert checker.existing_violations == {'h.h-5-9-205'}
 
+@pytest.mark.parametrize('result,line', [(1, 2), (0, 4)])
+def test_ctu_macro_inactive_branch(checker, tmp_path, monkeypatch, result, line):
+    (tmp_path / 'a.c').write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    directives = [SimpleNamespace(str='#ifdef X', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#define M 1', file='a.c', linenr=2, column=9),
+                  SimpleNamespace(str='#else', file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='#define M 2', file='a.c', linenr=4, column=9),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=5, column=1)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=result)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'a.c-%d-9-205' % line}
+
+@pytest.mark.parametrize('nested', [
+    ['#if 1', '#define M 1', '#endif'],
+    ['#if 1', '#endif', '#define M 1'],
+    ['#if 1', '#else', '#define M 1', '#endif']])
+def test_ctu_macro_nested_in_inactive_branch(checker, tmp_path, nested):
+    # the condition of a nested #if in an inactive branch is not evaluated, its #endif and #else do not make the branch active
+    lines = ['#if 0'] + nested + ['#endif']
+    directives = [SimpleNamespace(str=line, file='a.c', linenr=i + 1, column=9) for i, line in enumerate(lines)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=0)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert not checker.existing_violations
+
+def test_ctu_macro_else_nested_in_inactive_branch(checker, tmp_path):
+    # #if 0 / #ifdef A / #define N1 / #else / #define N2 / #endif / #else / #define N3 / #endif: only N3 is active
+    directives = [SimpleNamespace(str='#if 0', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#ifdef A', file='a.c', linenr=2, column=1),
+                  SimpleNamespace(str='#define N1 1', file='a.c', linenr=3, column=9),
+                  SimpleNamespace(str='#else', file='a.c', linenr=4, column=1),
+                  SimpleNamespace(str='#define N2 1', file='a.c', linenr=5, column=9),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=6, column=1),
+                  SimpleNamespace(str='#else', file='a.c', linenr=7, column=1),
+                  SimpleNamespace(str='#define N3 1', file='a.c', linenr=8, column=9),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=9, column=1)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=0)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'a.c-8-9-205'}
+
+def test_ctu_macro_after_nested_endif_in_inactive_branch(checker, tmp_path):
+    # #if 0 / #ifdef A / #endif / #define N1 / #endif / #define N2: N1 is still inactive after the nested #endif
+    directives = [SimpleNamespace(str='#if 0', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#ifdef A', file='a.c', linenr=2, column=1),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='#define N1 1', file='a.c', linenr=4, column=9),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=5, column=1),
+                  SimpleNamespace(str='#define N2 1', file='a.c', linenr=6, column=9)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=0)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'a.c-6-9-205'}
+
+@pytest.mark.parametrize('results,line', [([1], 2), ([0, 1], 4), ([0, 0, 1], 6), ([0, 0, 0], 8)])
+def test_ctu_macro_elifdef_branch(checker, tmp_path, results, line):
+    # the dump has no result for the conditions after the first one that is true
+    directives = [SimpleNamespace(str='#ifdef A', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#define M 1', file='a.c', linenr=2, column=9),
+                  SimpleNamespace(str='#elifdef B', file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='#define M 2', file='a.c', linenr=4, column=9),
+                  SimpleNamespace(str='#elifndef C', file='a.c', linenr=5, column=1),
+                  SimpleNamespace(str='#define M 3', file='a.c', linenr=6, column=9),
+                  SimpleNamespace(str='#else', file='a.c', linenr=7, column=1),
+                  SimpleNamespace(str='#define M 4', file='a.c', linenr=8, column=9),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=9, column=1)]
+    conditions = [SimpleNamespace(file='a.c', linenr=linenr, result=result) for linenr, result in zip([1, 3, 5], results)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'a.c-%d-9-205' % line}
+
+def test_ctu_macro_spaced_directives(checker, tmp_path):
+    # the dump keeps the space of '# if' and '# include'
+    directives = [SimpleNamespace(str='# if 0', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#define M 1', file='a.c', linenr=2, column=9),
+                  SimpleNamespace(str='# include "h.h"', file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='# endif', file='a.c', linenr=4, column=1),
+                  SimpleNamespace(str='#define H 1', file='h.h', linenr=1, column=9)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=0)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert not checker.existing_violations
+
+@pytest.mark.parametrize('result', [1, 0])
+def test_ctu_macro_header_included_in_branch(checker, tmp_path, result):
+    directives = [SimpleNamespace(str='#ifdef X', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#include "h.h"', file='a.c', linenr=2, column=1),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='#define H 1', file='h.h', linenr=1, column=9)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=result)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == ({'h.h-1-9-205'} if result else set())
+
+@pytest.mark.parametrize('result,reported', [(1, {'x/config.h-1-9-205'}), (0, {'y/config.h-1-9-205'})])
+def test_ctu_macro_header_same_file_name_in_branch(checker, tmp_path, monkeypatch, result, reported):
+    # x/config.h is included in the #ifdef X branch, y/config.h in the #else branch
+    for name in ('x', 'y'):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / 'config.h').write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    directives = [SimpleNamespace(str='#ifdef X', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#include "x/config.h"', file='a.c', linenr=2, column=1),
+                  SimpleNamespace(str='#else', file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='#include "y/config.h"', file='a.c', linenr=4, column=1),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=5, column=1),
+                  SimpleNamespace(str='#define M 1', file='x/config.h', linenr=1, column=9),
+                  SimpleNamespace(str='#define M 2', file='y/config.h', linenr=1, column=9)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=result)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == reported
+
+@pytest.mark.parametrize('result,reported', [(1, {'x/cfg.h-1-9-205'}), (0, {'y/cfg.h-1-9-205'})])
+def test_ctu_macro_nested_header_same_file_name_in_branch(checker, tmp_path, monkeypatch, result, reported):
+    # x/inc.h and y/inc.h both include "cfg.h", next to them
+    for name in ('x', 'y'):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / 'inc.h').write_text('')
+        (tmp_path / name / 'cfg.h').write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    directives = [SimpleNamespace(str='#ifdef X', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#include "x/inc.h"', file='a.c', linenr=2, column=1),
+                  SimpleNamespace(str='#else', file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='#include "y/inc.h"', file='a.c', linenr=4, column=1),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=5, column=1),
+                  SimpleNamespace(str='#include "cfg.h"', file='x/inc.h', linenr=1, column=1),
+                  SimpleNamespace(str='#define M 1', file='x/cfg.h', linenr=1, column=9),
+                  SimpleNamespace(str='#include "cfg.h"', file='y/inc.h', linenr=1, column=1),
+                  SimpleNamespace(str='#define M 2', file='y/cfg.h', linenr=1, column=9)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=result)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == reported
+
+@pytest.mark.parametrize('include,path,source', [('x/config.h', os.path.join('inc', 'x'), 'a.c'),
+                                                ('../x/config.h', os.path.join('p', 'x'), os.path.join('p', 'src', 'a.c'))])
+@pytest.mark.parametrize('result', [1, 0])
+def test_ctu_macro_header_same_file_name_in_branch_include_dir(checker, tmp_path, monkeypatch, include, path, source, result):
+    # <x/config.h> and <y/config.h> are found through an include directory
+    y = os.path.join(os.path.dirname(path), 'y')
+    for name in (path, y):
+        (tmp_path / name).mkdir(parents=True)
+        (tmp_path / name / 'config.h').write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    directives = [SimpleNamespace(str='#ifdef X', file=source, linenr=1, column=1),
+                  SimpleNamespace(str='#include <%s>' % include, file=source, linenr=2, column=1),
+                  SimpleNamespace(str='#else', file=source, linenr=3, column=1),
+                  SimpleNamespace(str='#include <%s>' % include.replace('x/', 'y/'), file=source, linenr=4, column=1),
+                  SimpleNamespace(str='#endif', file=source, linenr=5, column=1),
+                  SimpleNamespace(str='#define M 1', file=os.path.join(path, 'config.h'), linenr=1, column=9),
+                  SimpleNamespace(str='#define M 2', file=os.path.join(y, 'config.h'), linenr=1, column=9)]
+    conditions = [SimpleNamespace(file=source, linenr=1, result=result)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'%s-1-9-205' % os.path.join(path if result else y, 'config.h')}
+
 def test_ctu_macro_header_same_file_name_quote_and_angle(checker, tmp_path, monkeypatch):
     # "config.h" next to a.c is included in the inactive branch, <config.h> in the active one, both are checked
     (tmp_path / 'inc').mkdir()
@@ -665,6 +883,24 @@ def test_ctu_macro_condition_evaluated_twice(checker, tmp_path, results):
     checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
     assert checker.existing_violations == {'h.h-2-9-205'}
 
+@pytest.mark.parametrize('first,second', [('if A', 'elif B'), ('ifdef A', 'elifdef B'), ('ifndef A', 'elifndef B')])
+@pytest.mark.parametrize('results,line', [([1], 2), ([0, 1], 4), ([0, 0], 6)])
+def test_ctu_macro_elif_branch(checker, tmp_path, monkeypatch, first, second, results, line):
+    (tmp_path / 'a.c').write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    directives = [SimpleNamespace(str='#' + first, file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#define M 1', file='a.c', linenr=2, column=9),
+                  SimpleNamespace(str='#' + second, file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='#define M 2', file='a.c', linenr=4, column=9),
+                  SimpleNamespace(str='#else', file='a.c', linenr=5, column=1),
+                  SimpleNamespace(str='#define M 3', file='a.c', linenr=6, column=9),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=7, column=1)]
+    conditions = [SimpleNamespace(file='a.c', linenr=linenr, result=result) for linenr, result in zip([1, 3], results)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'a.c-%d-9-205' % line}
+
 def test_ctu_macro_source_file_name_in_inactive_include(checker, tmp_path):
     # the source file is active even when an inactive #include names it
     directives = [SimpleNamespace(str='#define M 1', file='a.c', linenr=1, column=9),
@@ -677,6 +913,81 @@ def test_ctu_macro_source_file_name_in_inactive_include(checker, tmp_path):
     checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
     assert checker.existing_violations == {'a.c-1-9-205'}
 
+@pytest.mark.parametrize('used,reported', [(True, set()), (False, {'inc/config.h-1-9-205'})])
+def test_ctu_macro_forced_header_same_name_as_included_header(checker, tmp_path, used, reported):
+    # inc/config.h is forced with --include, src/a.c includes src/config.h: the macro of inc/config.h is used in a.c and not in b.c
+    a_directives = [SimpleNamespace(str='#include "config.h"', file='src/a.c', linenr=1, column=1),
+                    SimpleNamespace(str='#define LOCAL 1', file='src/config.h', linenr=1, column=9),
+                    SimpleNamespace(str='#define BUFSIZE 8', file='inc/config.h', linenr=1, column=9)]
+    b_directives = [SimpleNamespace(str='#include "../inc/config.h"', file='src/b.c', linenr=1, column=1),
+                    SimpleNamespace(str='#define BUFSIZE 8', file='inc/config.h', linenr=1, column=9)]
+    macro_usage = [SimpleNamespace(name='LOCAL', file='src/config.h')]
+    if used:
+        macro_usage.append(SimpleNamespace(name='BUFSIZE', file='inc/config.h'))
+    a = SimpleNamespace(macro_usage=macro_usage, directives=a_directives, preprocessor_if_conditions=[])
+    b = SimpleNamespace(macro_usage=[], directives=b_directives, preprocessor_if_conditions=[])
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), a)
+    checker.misra_2_5(str(tmp_path / 'b.c.dump'), b)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info'), str(tmp_path / 'b.c.ctu-info')])
+    assert checker.existing_violations == reported
+
+def test_ctu_macro_forced_header_included_in_inactive_branch(checker, tmp_path):
+    # h.h is forced with --include and only included in an inactive branch of a.c, which uses its macro
+    a_directives = [SimpleNamespace(str='#if 0', file='a.c', linenr=1, column=1),
+                    SimpleNamespace(str='#include "h.h"', file='a.c', linenr=2, column=1),
+                    SimpleNamespace(str='#endif', file='a.c', linenr=3, column=1),
+                    SimpleNamespace(str='#define OWN 1', file='a.c', linenr=4, column=9),
+                    SimpleNamespace(str='#define M 1', file='h.h', linenr=1, column=9)]
+    b_directives = [SimpleNamespace(str='#include "h.h"', file='b.c', linenr=1, column=1),
+                    SimpleNamespace(str='#define M 1', file='h.h', linenr=1, column=9)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=0)]
+    macro_usage = [SimpleNamespace(name='OWN', file='a.c'), SimpleNamespace(name='M', file='h.h')]
+    a = SimpleNamespace(macro_usage=macro_usage, directives=a_directives, preprocessor_if_conditions=conditions)
+    b = SimpleNamespace(macro_usage=[], directives=b_directives, preprocessor_if_conditions=[])
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), a)
+    checker.misra_2_5(str(tmp_path / 'b.c.dump'), b)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info'), str(tmp_path / 'b.c.ctu-info')])
+    assert not checker.existing_violations
+
+def test_ctu_macro_forced_header_undefined(checker, tmp_path, monkeypatch):
+    # h.h is forced with --include and only included in an inactive branch of a.c, which #undefs its macro
+    for name in ('a.c', 'b.c', 'h.h'):
+        (tmp_path / name).write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    a_directives = [SimpleNamespace(str='#if 0', file='a.c', linenr=1, column=1),
+                    SimpleNamespace(str='#include "h.h"', file='a.c', linenr=2, column=1),
+                    SimpleNamespace(str='#endif', file='a.c', linenr=3, column=1),
+                    SimpleNamespace(str='#undef M', file='a.c', linenr=4, column=8),
+                    SimpleNamespace(str='#define M 1', file='h.h', linenr=1, column=9)]
+    b_directives = [SimpleNamespace(str='#include "h.h"', file='b.c', linenr=1, column=1),
+                    SimpleNamespace(str='#define M 1', file='h.h', linenr=1, column=9)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=0)]
+    a = SimpleNamespace(macro_usage=[], directives=a_directives, preprocessor_if_conditions=conditions)
+    b = SimpleNamespace(macro_usage=[], directives=b_directives, preprocessor_if_conditions=[])
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), a)
+    checker.misra_2_5(str(tmp_path / 'b.c.dump'), b)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info'), str(tmp_path / 'b.c.ctu-info')])
+    assert not checker.existing_violations
+
+def test_ctu_macro_forced_header_undefined_same_name_as_included_header(checker, tmp_path, monkeypatch):
+    # inc/config.h is forced with --include, src/a.c includes src/config.h and #undefs the macro of inc/config.h
+    for name in ('src/a.c', 'src/b.c', 'src/config.h', 'inc/config.h'):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    a_directives = [SimpleNamespace(str='#include "config.h"', file='src/a.c', linenr=1, column=1),
+                    SimpleNamespace(str='#undef BUFSIZE', file='src/a.c', linenr=2, column=8),
+                    SimpleNamespace(str='#define LOCAL 1', file='src/config.h', linenr=1, column=9),
+                    SimpleNamespace(str='#define BUFSIZE 8', file='inc/config.h', linenr=1, column=9)]
+    b_directives = [SimpleNamespace(str='#include "../inc/config.h"', file='src/b.c', linenr=1, column=1),
+                    SimpleNamespace(str='#define BUFSIZE 8', file='inc/config.h', linenr=1, column=9)]
+    a = SimpleNamespace(macro_usage=[SimpleNamespace(name='LOCAL', file='src/config.h')], directives=a_directives, preprocessor_if_conditions=[])
+    b = SimpleNamespace(macro_usage=[], directives=b_directives, preprocessor_if_conditions=[])
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), a)
+    checker.misra_2_5(str(tmp_path / 'b.c.dump'), b)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info'), str(tmp_path / 'b.c.ctu-info')])
+    assert not checker.existing_violations
+
 def test_ctu_macro_header_included_by_macro(checker, tmp_path):
     # an #include that does not name its file can include any header
     directives = [SimpleNamespace(str='#if 0', file='a.c', linenr=1, column=1),
@@ -686,7 +997,7 @@ def test_ctu_macro_header_included_by_macro(checker, tmp_path):
                   SimpleNamespace(str='#include HDR', file='a.c', linenr=5, column=1),
                   SimpleNamespace(str='#define M 1', file='h.h', linenr=1, column=9)]
     conditions = [SimpleNamespace(file='a.c', linenr=1, result=0)]
-    cfg = SimpleNamespace(macro_usage=[SimpleNamespace(name='HDR')], directives=directives, preprocessor_if_conditions=conditions)
+    cfg = SimpleNamespace(macro_usage=[SimpleNamespace(name='HDR', file='a.c')], directives=directives, preprocessor_if_conditions=conditions)
     checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
     checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
     assert checker.existing_violations == {'h.h-1-9-205'}
@@ -765,6 +1076,99 @@ def test_ctu_macro_header_included_from_parent_directory(checker, tmp_path):
     checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
     checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
     assert checker.existing_violations == {'%s-1-9-205' % os.path.join('..', 'h.h')}
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='requires Windows')
+def test_ctu_macro_header_same_file_name_other_case(checker, tmp_path, monkeypatch):
+    # x/config.h is included as "x/config.h" and "x/Config.h", y/config.h in an inactive branch
+    for name in ('x', 'y'):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / 'config.h').write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    directives = [SimpleNamespace(str='#ifdef Y', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#include "y/config.h"', file='a.c', linenr=2, column=1),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='#include "x/config.h"', file='a.c', linenr=4, column=1),
+                  SimpleNamespace(str='#include "x/Config.h"', file='a.c', linenr=5, column=1),
+                  SimpleNamespace(str='#define M 1', file='x/config.h', linenr=1, column=9),
+                  SimpleNamespace(str='#define N 1', file='y/config.h', linenr=1, column=9)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=0)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'x/config.h-1-9-205'}
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='requires Windows')
+def test_ctu_macro_header_same_file_name_in_other_directory_case(checker, tmp_path):
+    # X/config.h is x/config.h, y/config.h is included in the inactive branch only
+    directives = [SimpleNamespace(str='#if 0', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#include "x/config.h"', file='a.c', linenr=2, column=1),
+                  SimpleNamespace(str='#include "y/config.h"', file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=4, column=1),
+                  SimpleNamespace(str='#include "X/config.h"', file='a.c', linenr=5, column=1),
+                  SimpleNamespace(str='#define M 1', file='x/config.h', linenr=1, column=9),
+                  SimpleNamespace(str='#define M 2', file='y/config.h', linenr=1, column=9)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=0)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'x/config.h-1-9-205'}
+
+def test_ctu_macro_header_included_in_branch_other_file(checker, tmp_path, monkeypatch):
+    # h.h, without directives, is next to g.h, which is included in an inactive branch only
+    (tmp_path / 'h.h').write_text('')
+    (tmp_path / 'g.h').write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    directives = [SimpleNamespace(str='#ifdef X', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#include "g.h"', file='a.c', linenr=2, column=1),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='#include "h.h"', file='a.c', linenr=4, column=1),
+                  SimpleNamespace(str='#define G 1', file='g.h', linenr=1, column=9)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=0)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert not checker.existing_violations
+
+def test_ctu_macro_undef_in_inactive_branch(checker, tmp_path):
+    directives = [SimpleNamespace(str='#define M 1', file='a.c', linenr=1, column=9),
+                  SimpleNamespace(str='#if 0', file='a.c', linenr=2, column=1),
+                  SimpleNamespace(str='#undef M', file='a.c', linenr=3, column=8),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=4, column=1)]
+    conditions = [SimpleNamespace(file='a.c', linenr=2, result=0)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'a.c-1-9-205'}
+
+def test_ctu_macro_undef_after_inactive_define(checker, tmp_path):
+    # the #undef follows only an inactive #define, so it comes before every #define and M 2 counts as used
+    directives = [SimpleNamespace(str='#if 0', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#define M 1', file='a.c', linenr=2, column=9),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=3, column=1),
+                  SimpleNamespace(str='#undef M', file='a.c', linenr=4, column=8),
+                  SimpleNamespace(str='#define M 2', file='a.c', linenr=5, column=9)]
+    conditions = [SimpleNamespace(file='a.c', linenr=1, result=0)]
+    cfg = SimpleNamespace(macro_usage=[], directives=directives, preprocessor_if_conditions=conditions)
+    checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert not checker.existing_violations
+
+def test_ctu_macro_used_in_other_configuration(checker, tmp_path, monkeypatch):
+    # M 2 is unused in the configuration where it is defined
+    (tmp_path / 'a.c').write_text('')
+    monkeypatch.chdir(str(tmp_path))
+    directives = [SimpleNamespace(str='#ifdef X', file='a.c', linenr=1, column=1),
+                  SimpleNamespace(str='#define M 1', file='a.c', linenr=2, column=9),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=4, column=1),
+                  SimpleNamespace(str='#ifndef X', file='a.c', linenr=5, column=1),
+                  SimpleNamespace(str='#define M 2', file='a.c', linenr=6, column=9),
+                  SimpleNamespace(str='#endif', file='a.c', linenr=7, column=1)]
+    for result, macro_usage in ((1, [SimpleNamespace(name='M', file='a.c')]), (0, [])):
+        conditions = [SimpleNamespace(file='a.c', linenr=1, result=result), SimpleNamespace(file='a.c', linenr=5, result=1 - result)]
+        cfg = SimpleNamespace(macro_usage=macro_usage, directives=directives, preprocessor_if_conditions=conditions)
+        checker.misra_2_5(str(tmp_path / 'a.c.dump'), cfg)
+    checker.analyse_ctu_info([str(tmp_path / 'a.c.ctu-info')])
+    assert checker.existing_violations == {'a.c-6-9-205'}
 
 @pytest.mark.parametrize('exists,reported', [(True, {'h.h-1-9-205', 'h.h-5-9-205'}), (False, {'h.h-1-9-205'})])
 def test_ctu_macro_same_name_same_file_two_lines(checker, tmp_path, monkeypatch, exists, reported):

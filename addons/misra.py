@@ -1765,12 +1765,141 @@ class MisraChecker:
     def misra_2_4(self, dumpfile, cfg):
         self._save_ctu_summary_tagnames(dumpfile, cfg)
 
+    @staticmethod
+    def _get_active_directives(cfg):
+        # a condition evaluated in several inclusions of a file can have both results
+        results = {}
+        for cond in cfg.preprocessor_if_conditions:
+            results.setdefault((cond.file, cond.linenr), set()).add(cond.result != 0)
+
+        directives_of_file = {}
+        for directive in cfg.directives:
+            directives_of_file.setdefault(directive.file, []).append(directive)
+
+        in_active_branch = set()
+        for directives in directives_of_file.values():
+            stack = []
+            active = True
+            for directive in directives:
+                res = re.match(r'#\s*([a-z]*)', directive.str)
+                kind = res.group(1) if res else ''
+                if kind in ('if', 'ifdef', 'ifndef'):
+                    values = results.get((directive.file, directive.linenr), {False, True})
+                    stack.append([active, active and False in values])
+                    active = active and True in values
+                elif kind in ('elif', 'elifdef', 'elifndef', 'else') and stack:
+                    fallthrough = stack[-1][1]
+                    values = {True} if kind == 'else' else results.get((directive.file, directive.linenr), {False, True})
+                    active = fallthrough and True in values
+                    stack[-1][1] = fallthrough and False in values
+                elif kind == 'endif' and stack:
+                    active = stack.pop()[0]
+                elif active:
+                    in_active_branch.add(id(directive))
+
+        def file_name(path):
+            return os.path.normcase(os.path.basename(path))
+
+        def included_path(directive):
+            # '' for an #include that does not name its file (#include MACRO)
+            res = re.match(r'#\s*include\b\s*(?:["<]([^">]+)[">])?', directive.str)
+            if not res:
+                return None
+            return res.group(1) or ''
+
+        def included_name(directive):
+            path = included_path(directive)
+            return file_name(path) if path else path
+
+        def components(path):
+            return os.path.normcase(os.path.normpath(path)).replace('\\', '/').split('/')
+
+        def same_end(file, path):
+            # the path of the dump and the path of the #include end with the same components ('..' excluded)
+            a = components(file)
+            b = [part for part in components(path) if part != '..']
+            n = min(len(a), len(b))
+            return a[-n:] == b[-n:]
+
+        found_paths = {}
+
+        def is_named(file, name):
+            # the dump names a header after its first inclusion, another name can reach it (hard link)
+            path = os.path.join(os.path.dirname(file), name)
+            if path not in found_paths:
+                found_paths[path] = os.path.exists(path)
+            try:
+                return found_paths[path] and os.path.samefile(path, file)
+            except OSError:
+                return False
+
+        dirs_of_entry = {}
+
+        def dirs_having(name):
+            if not dirs_of_entry:
+                for directory in files_of_dir:
+                    try:
+                        for entry in os.listdir(directory or '.'):
+                            dirs_of_entry.setdefault(os.path.normcase(entry), []).append(directory)
+                    except OSError:
+                        pass
+            return dirs_of_entry.get(name, [])
+
+        files_of_name = {}
+        files_named = {}
+        files_of_dir = {}
+        for file in directives_of_file:
+            files_of_name.setdefault(file_name(file), []).append(file)
+            files_of_dir.setdefault(os.path.dirname(file), []).append(file)
+        included_names = set(filter(None, (included_name(directive) for directive in cfg.directives)))
+        active_files = set(file for file in directives_of_file if file_name(file) not in included_names)
+        # the directives of the source file come first
+        active_files.update(directive.file for directive in cfg.directives[:1])
+        # a file that defines an expanded macro was read, also when no #include reaches it (--include)
+        active_files.update(m.file for m in cfg.macro_usage if m.file in directives_of_file)
+        # so is a file that defines a name that an active #undef names
+        defining_files = {}
+        for directive in cfg.directives:
+            res = re.match(r'#\s*define\s+([a-zA-Z_][a-zA-Z_0-9]*)', directive.str) if id(directive) in in_active_branch else None
+            if res:
+                defining_files.setdefault(res.group(1), set()).add(directive.file)
+        pending = list(active_files)
+        while pending:
+            for directive in directives_of_file[pending.pop()]:
+                name = included_name(directive) if id(directive) in in_active_branch else None
+                if name == '':
+                    files = list(directives_of_file)
+                elif name:
+                    files = files_of_name.get(name)
+                    if not files:
+                        # a name that no file of the dump has: look once per name, in the directories of the dump only
+                        if name not in files_named:
+                            files_named[name] = [file for directory in dirs_having(name)
+                                                 for file in files_of_dir[directory] if is_named(file, name)]
+                        files = files_named[name]
+                    if len(files) > 1:
+                        # several headers of this file name: the one next to the including file for #include "...",
+                        # else those whose path ends like the path of the #include
+                        path = included_path(directive)
+                        here = components(os.path.join(os.path.dirname(directive.file), path))
+                        files = ([file for file in files if '"' in directive.str and components(file) == here] or
+                                 [file for file in files if same_end(file, path)] or files)
+                else:
+                    res = re.match(r'#\s*undef\s+([a-zA-Z_][a-zA-Z_0-9]*)', directive.str) if id(directive) in in_active_branch else None
+                    files = defining_files.get(res.group(1), ()) if res else ()
+                for file in files:
+                    if file not in active_files:
+                        active_files.add(file)
+                        pending.append(file)
+
+        return [directive for directive in cfg.directives if directive.file in active_files and id(directive) in in_active_branch]
+
     def misra_2_5(self, dumpfile, cfg):
         used_macros = []
         unused_macro = {}
         for m in cfg.macro_usage:
             used_macros.append(m.name)
-        for directive in cfg.directives:
+        for directive in self._get_active_directives(cfg):
             res_define = re.match(r'#define[ \t]+([a-zA-Z_][a-zA-Z_0-9]*).*', directive.str)
             res_undef = re.match(r'#undef[ \t]+([a-zA-Z_][a-zA-Z_0-9]*).*', directive.str)
             if res_define:
