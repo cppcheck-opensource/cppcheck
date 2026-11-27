@@ -3389,6 +3389,27 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
+        check("void f(const char *s1, const char *s2) {\n"
+              "    if (!s1 && !s2)\n"
+              "        return;\n"
+              "    char c = s1 ? *s1 : *s2;\n"
+              "    (void)c;\n"
+              "}\n"
+              "void g1() {\n"
+              "    char c = 0;\n"
+              "    char *p = &c;\n"
+              "    f(p, nullptr);\n"
+              "}\n"
+              "void g2() {\n"
+              "    char a[2] = {0};\n"
+              "    char *p = a;\n"
+              "    f(p, nullptr);\n"
+              "}\n"
+              "void g3() {\n"
+              "    f(\"x\", nullptr);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
         check("void f(double *d1, double *d2) {\n"
               "    if (!d1 && !d2)\n"
               "        return;\n"
