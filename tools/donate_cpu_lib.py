@@ -552,6 +552,7 @@ def scan_package(cppcheck_path, source_path, libraries, capture_callstack=True, 
         # make sure we have the actual error code set
         if has_sig:
             returncode = -sig_num
+        # assertion failures from the first run, used if there is no stack trace from gdb
         assertion_failures = get_assertion_failures(stderr)
         stacktrace = ''
         if capture_callstack:
@@ -562,11 +563,11 @@ def scan_package(cppcheck_path, source_path, libraries, capture_callstack=True, 
             else:
                 cmd += dir_to_scan
             _, st_stdout, st_stderr, _ = __run_command(cmd)
-            for msg in get_assertion_failures(st_stderr):
-                if msg not in assertion_failures:
-                    assertion_failures.append(msg)
             gdb_pos = st_stdout.find(" received signal")
             if gdb_pos != -1:
+                # with -jN the first run can have assertion failures from several crashes, gdb only re-runs one file
+                # => only use the assertion failures from the gdb run
+                assertion_failures = get_assertion_failures(st_stderr)
                 last_check_pos = st_stdout.rfind('Checking ', 0, gdb_pos)
                 if last_check_pos == -1:
                     stacktrace = st_stdout[gdb_pos:]
