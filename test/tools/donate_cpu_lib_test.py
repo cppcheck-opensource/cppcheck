@@ -71,9 +71,11 @@ def test_get_assertion_failures():
     assert get_assertion_failures('') == []
     assert get_assertion_failures('Checking file.cpp ...\n') == []
     glibc_msg = "cppcheck: build/symboldatabase.cpp:6760: bool Variable::arrayDimensions(const Settings&, bool&): Assertion `dimension_.tok->values().size() == 1' failed."
-    assert get_assertion_failures('Checking file.cpp ...\n' + glibc_msg + '\n') == [glibc_msg]
+    # the program name is removed
+    msg = "build/symboldatabase.cpp:6760: bool Variable::arrayDimensions(const Settings&, bool&): Assertion `dimension_.tok->values().size() == 1' failed."
+    assert get_assertion_failures('Checking file.cpp ...\n' + glibc_msg + '\n') == [msg]
     # same message twice => reported once
-    assert get_assertion_failures(glibc_msg + '\n' + glibc_msg + '\n') == [glibc_msg]
+    assert get_assertion_failures(glibc_msg + '\n' + glibc_msg + '\n') == [msg]
     # not an assertion failure message
     assert get_assertion_failures("Assertion `x' failed.\n") == []
     assert get_assertion_failures("file.cpp:1:2: style: Assertion `x' failed. [id]\n") == []

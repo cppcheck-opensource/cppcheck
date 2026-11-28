@@ -439,15 +439,17 @@ def __run_command(cmd, print_cmd=True):
 
 # glibc assertion failure message: "<program>: <file>:<line>: <function>: Assertion `<expression>' failed."
 # Example: cppcheck: lib/token.cpp:123: void Token::foo(): Assertion `x' failed.
-__assertion_failure_re = re.compile(r"^\S+: [^:\s]+:\d+: .+: Assertion `.+' failed\.$")
+__assertion_failure_re = re.compile(r"^\S+: (?P<message>[^:\s]+:\d+: .+: Assertion `.+' failed\.)$")
 
 
 def get_assertion_failures(text):
+    # The program name is removed from the messages. The servers treat lines that start with "cppcheck: " as
+    # the version line.
     messages = []
     for line in text.split('\n'):
-        line = line.strip()
-        if __assertion_failure_re.match(line) and line not in messages:
-            messages.append(line)
+        m = __assertion_failure_re.match(line.strip())
+        if m and m.group('message') not in messages:
+            messages.append(m.group('message'))
     return messages
 
 
