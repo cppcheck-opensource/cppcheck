@@ -2708,6 +2708,19 @@ private:
               "    }\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:4:14]: (error) Array 'a[10]' accessed at index 9998, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+
+        check("int f() {\n"
+              "    const char s[] = \"abc\";\n"
+              "    int n = 0;\n"
+              "    for (int i = 0, done = 0; done == 0; i++) {\n"
+              "        if (s[i] == '\\0')\n"
+              "            done = 1;\n"
+              "        else\n"
+              "            n++;\n"
+              "    }\n"
+              "    return n;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 
     void array_index_for_neq() {
