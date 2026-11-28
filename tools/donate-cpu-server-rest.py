@@ -1417,7 +1417,13 @@ def create_app(work_path: str, rescan_interval: float = DEFAULT_RESCAN_INTERVAL)
             if r.get('head_assert'):
                 return 'Assert failed'
             return 'Crash' if r['head_crash'] else ''
-        rows = [[package_link(r['package']), r['date'], 'Crash' if r['old_crash'] else '', head_text(r)]
+
+        def old_text(r: Dict[str, Any]) -> str:
+            if not r['old_crash']:
+                return ''
+            # there is no stack trace for the old version, it might be the same assertion failure as in head
+            return 'Crash/Assertion failure' if r.get('head_assert') else 'Crash'
+        rows = [[package_link(r['package']), r['date'], old_text(r), head_text(r)]
                 for r in data['packages']]
         blocks = []
         for n, g in enumerate(data['stack_traces'], 1):

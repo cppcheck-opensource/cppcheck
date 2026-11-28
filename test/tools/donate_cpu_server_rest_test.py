@@ -152,6 +152,16 @@ def test_crash_report_assertion(client):
     assert [(p['package'], p['head_assert']) for p in crash['packages']] == [('aaa', False), ('bbb', True)]
     page = client.get('/crash.html').text
     assert page.count('>Assert failed<') == 1
+    assert '>Crash/Assertion failure<' not in page
+
+
+def test_crash_report_old_crash_assertion(client):
+    # old version crashed too => it might be the same assertion failure
+    result = RESULT_CRASH_ASSERTION.replace('count: Crash! 5', 'count: Crash! Crash!')
+    assert client.post('/api/v1/results', content=result).status_code == 201
+    page = client.get('/crash.html').text
+    assert page.count('>Assert failed<') == 1
+    assert page.count('>Crash/Assertion failure<') == 1
     assert "Variable::arrayDimensions(const Settings&amp;, bool&amp;): Assertion `x == 1&#39; failed." in page
 
 
