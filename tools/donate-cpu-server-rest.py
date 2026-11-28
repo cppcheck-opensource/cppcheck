@@ -617,8 +617,10 @@ def crash_report(entries: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
         head_crash, old_crash = head == 'Crash!', old == 'Crash!'
         if not head_crash and not old_crash:
             continue
-        rows.append(dict(package_row(package, entry), head_crash=head_crash, old_crash=old_crash))
         crash = entry.get('crash')
+        # only the stack trace of head is uploaded, so it is only known for head if it is an assertion failure
+        head_assert = head_crash and bool(crash and crash.get('assertions'))
+        rows.append(dict(package_row(package, entry), head_crash=head_crash, old_crash=old_crash, head_assert=head_assert))
         if head_crash and crash:
             key = '\n'.join(crash.get('assertions', []) + crash['stack_trace'])
             group = stack_traces.get(key)
@@ -1411,7 +1413,11 @@ def create_app(work_path: str, rescan_interval: float = DEFAULT_RESCAN_INTERVAL)
         data = get_crash()
         if is_pkgs(pkgs):
             return packages_text([r for r in data['packages'] if r['head_crash']])
-        rows = [[package_link(r['package']), r['date'], 'Crash' if r['old_crash'] else '', 'Crash' if r['head_crash'] else '']
+        def head_text(r: Dict[str, Any]) -> str:
+            if r.get('head_assert'):
+                return 'Assert failed'
+            return 'Crash' if r['head_crash'] else ''
+        rows = [[package_link(r['package']), r['date'], 'Crash' if r['old_crash'] else '', head_text(r)]
                 for r in data['packages']]
         blocks = []
         for n, g in enumerate(data['stack_traces'], 1):
