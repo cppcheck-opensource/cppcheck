@@ -1253,6 +1253,9 @@ const Token* CheckUninitVarImpl::isVariableUsage(const Token *vartok, const Libr
             return nullptr;
         if (Token::simpleMatch(valueExpr->astParent(), "return"))
             return nullptr;
+        // deallocating the memory does not read the data
+        if (!derefValue && Token::simpleMatch(valueExpr->astParent(), "delete"))
+            return nullptr;
     }
 
     // Passing variable to function..

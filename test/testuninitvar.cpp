@@ -1941,6 +1941,13 @@ private:
 
     // alloc..
     void uninitvar_alloc() {
+        checkUninitVar("void f()\n" // #11023
+                       "{\n"
+                       "    char * c = new char[12];\n"
+                       "    delete [] c;\n"
+                       "}\n");
+        ASSERT_EQUALS("", errout_str());
+
         checkUninitVar("void f() {\n"
                        "    char *s = (char *)malloc(100);\n"
                        "    strcat(s, \"abc\");\n"
