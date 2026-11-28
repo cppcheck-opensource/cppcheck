@@ -256,6 +256,16 @@ def test_html_name_pages(client):
     assert 'please configure it' in client.get('/unknown_macro-FOO').text
 
 
+def test_html_name_pages_packages_link(client):
+    # the "packages.txt" link must give the same name as the page
+    info = INFO + 'aaa/x.c:5:1: information: --check-library: There is no matching configuration for function operator+() [checkLibraryFunction]\n'
+    assert client.post('/api/v1/info', content=info).status_code == 201
+    for path in ['/check_library-operator%2B%28%29', '/check_library-unsigned+int']:
+        page = client.get(path).text
+        assert 'href="{}?pkgs=1"'.format(path) in page, path
+        assert client.get(path + '?pkgs=1').text == PKG_A + '\n', path
+
+
 def test_safe_path(tmp_path):
     directory = str(tmp_path)
     assert server.safe_path(directory, 'pkg') == str(tmp_path / 'pkg')

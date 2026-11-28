@@ -982,7 +982,11 @@ def packages_text(rows: List[Dict[str, Any]]) -> PlainTextResponse:
 def with_query(request: Request, **params: str) -> str:
     query = dict(request.query_params)
     query.update(params)
-    return request.url.path + '?' + urllib.parse.urlencode(query)
+    # use the undecoded path: request.url.path is decoded, and the name pages decode the path
+    # again ('+' is a space), so a decoded '%2B' would become a space
+    raw = request.scope.get('raw_path')
+    path = raw.decode('latin-1') if raw else urllib.parse.quote(request.url.path)
+    return path + '?' + urllib.parse.urlencode(query)
 
 
 OVERVIEW_GROUPS = [
