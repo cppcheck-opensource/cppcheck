@@ -56,7 +56,7 @@ MAX_INFO_SIZE = 7 * 1024 * 1024
 MAX_LATEST = 20
 
 # Bump this when the parsing changes, so that all persisted summaries are regenerated.
-PARSER_VERSION = 1
+PARSER_VERSION = 2
 
 # A cached report is reused as long as no new data arrived. When new data has arrived, the
 # cached report is still reused if it is younger than this (in seconds).
@@ -112,6 +112,21 @@ _STACK_FRAME_PATTERNS = [
 ]
 
 
+# Assertion failure message that donate-cpu puts before the ' received signal ' line (glibc format without the
+# program name): build/token.cpp:123: void Token::foo(): Assertion `x' failed.
+_ASSERTION_FAILURE_RE = re.compile(r"^[^:\s]+:\d+: .+: Assertion `.+' failed\.$")
+
+
+def _parse_assertion_failures(lines: List[str], i: int) -> List[str]:
+    """Assertion failure messages just before lines[i] (the ' received signal ' line)."""
+    assertions: List[str] = []
+    j = i - 1
+    while j >= 0 and _ASSERTION_FAILURE_RE.match(lines[j].strip()):
+        assertions.insert(0, lines[j].strip())
+        j -= 1
+    return assertions
+
+
 def _parse_stack_frame(line: str) -> Optional[str]:
     for pattern, sep in _STACK_FRAME_PATTERNS:
         m = pattern.search(line)
@@ -122,6 +137,7 @@ def _parse_stack_frame(line: str) -> Optional[str]:
 
 def _parse_crash(lines: List[str], i: int) -> Tuple[Dict[str, Any], int]:
     """lines[i] is the line after the ' received signal ' line."""
+    assertions = _parse_assertion_failures(lines, i - 1)
     crash_line = lines[i].strip() if i < len(lines) else ''
     i += 1
     code_line = ''
@@ -138,7 +154,7 @@ def _parse_crash(lines: List[str], i: int) -> Tuple[Dict[str, Any], int]:
         if frame is None:
             break
         stack.append(frame)
-    return {'crash_line': crash_line, 'code_line': code_line, 'stack_trace': stack}, i
+    return {'assertions': assertions, 'crash_line': crash_line, 'code_line': code_line, 'stack_trace': stack}, i
 
 
 def message_id_of(line: str) -> Optional[str]:
@@ -604,7 +620,7 @@ def crash_report(entries: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
         rows.append(dict(package_row(package, entry), head_crash=head_crash, old_crash=old_crash))
         crash = entry.get('crash')
         if head_crash and crash:
-            key = '\n'.join(crash['stack_trace'])
+            key = '\n'.join(crash.get('assertions', []) + crash['stack_trace'])
             group = stack_traces.get(key)
             if group is None:
                 stack_traces[key] = dict(crash, packages=[package])
@@ -1402,7 +1418,7 @@ def create_app(work_path: str, rescan_interval: float = DEFAULT_RESCAN_INTERVAL)
             blocks.append({
                 'heading': '#{}: {} package{}'.format(n, len(g['packages']), '' if len(g['packages']) == 1 else 's'),
                 'links': [(p, package_href(p)) for p in g['packages']],
-                'text': '\n'.join([g['crash_line'], g['code_line']] + g['stack_trace']),
+                'text': '\n'.join(g.get('assertions', []) + [g['crash_line'], g['code_line']] + g['stack_trace']),
             })
         sections = [
             {'columns': ['Package', 'Date', OLD_VERSION, 'Head'], 'rows': rows},

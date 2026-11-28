@@ -42,6 +42,25 @@ aaa/x.c:1:1: error: <script>alert(1)</script> [syntaxError]
 diff:
 '''.format(url=PKG_A, old=server.OLD_VERSION)
 
+# crash with an assertion failure message before the ' received signal ' line (donate-cpu 1.4.2)
+ASSERTION = "build/symboldatabase.cpp:6760: bool Variable::arrayDimensions(const Settings&, bool&): Assertion `x == 1' failed."
+RESULT_CRASH_ASSERTION = '''{url}
+cppcheck: head {old}
+count: Crash! 5
+elapsed-time: -6.0 3.0
+head results:
+Checking bbb/x.cpp ...
+
+{assertion}
+Program received signal SIGABRT, Aborted.
+0x00007fdd4b3b569c in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#0  0x00007fdd4b3b569c in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007fdd4b349420 in abort () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x0000562c2c38806f in Variable::arrayDimensions (this=0x562c53552490) at build/symboldatabase.cpp:6760
+
+diff:
+'''.format(url=PKG_B, old=server.OLD_VERSION, assertion=ASSERTION)
+
 INFO = '''{url}
 cppcheck: head {old}
 info messages:
@@ -102,11 +121,36 @@ def test_parse_result():
 def test_parse_crash():
     entry = server.parse_result('2026-11-27 10:00\n' + RESULT_CRASH)
     assert entry['crash'] == {
+        'assertions': [],
         'crash_line': '0x000055 in Foo::bar (this=0x0) at lib/foo.cpp:12',
         'code_line': '12\t  return x->y;',
         'stack_trace': ['#0 Foo::bar(...) at lib/foo.cpp:12', '#1 main(...) at cli/main.cpp:3'],
     }
     assert entry['head_ids'] == {'syntaxError': 1}
+
+
+def test_parse_crash_assertion():
+    entry = server.parse_result('2026-11-27 10:00\n' + RESULT_CRASH_ASSERTION)
+    assert entry['crash'] == {
+        'assertions': [ASSERTION],
+        'crash_line': '0x00007fdd4b3b569c in ?? () from /lib/x86_64-linux-gnu/libc.so.6',
+        'code_line': '',
+        'stack_trace': ['#0 ?? (...) from /lib/x86_64-linux-gnu/libc.so.6',
+                        '#1 abort (...) from /lib/x86_64-linux-gnu/libc.so.6',
+                        '#2 Variable::arrayDimensions(...) at build/symboldatabase.cpp:6760'],
+    }
+    # the "Checking" line is not an assertion failure
+    entry = server.parse_result('2026-11-27 10:00\n' + RESULT_CRASH_ASSERTION.replace(ASSERTION + '\n', ''))
+    assert entry['crash']['assertions'] == []
+
+
+def test_crash_report_assertion(client):
+    assert client.post('/api/v1/results', content=RESULT_CRASH).status_code == 201
+    assert client.post('/api/v1/results', content=RESULT_CRASH_ASSERTION).status_code == 201
+    crash = client.get('/api/v1/reports/crash').json()
+    assert [g['assertions'] for g in crash['stack_traces']] == [[], [ASSERTION]]
+    page = client.get('/crash.html').text
+    assert "Variable::arrayDimensions(const Settings&amp;, bool&amp;): Assertion `x == 1&#39; failed." in page
 
 
 def test_parse_info():
