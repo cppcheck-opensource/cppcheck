@@ -505,7 +505,7 @@ namespace {
             actions = Analyzer::Action::None;
             Outcome outer = std::move(parted);
             parted = Outcome{};
-            const Progress p = updateRange(endBlock->link(), endBlock, depth);
+            const Progress p = updateRange(endBlock->link(), endBlock, false, depth);
             const Outcome paths = outcome(p);
             outer.add(parted, false);
             parted = std::move(outer);
@@ -578,7 +578,7 @@ namespace {
         }
 
         // Walk a block on a fork of this traversal, on which the condition holds
-        Branch updateForkedBranch(ForwardTraversal& ft, const Token* condTok, Token* endBlock, int depth, bool split)
+        Branch updateForkedBranch(ForwardTraversal& ft, const Token* condTok, Token* endBlock, bool split, int depth)
         {
             ft.actions = actions;
             if (split) {
@@ -606,7 +606,7 @@ namespace {
 
         // Neither outcome of the condition is known: the then block is walked on a fork, the else
         // block on this traversal.
-        Progress updateIfBranches(const Token* condTok, Token* thenEnd, Token* elseEnd, const Token* end, int depth, bool split)
+        Progress updateIfBranches(const Token* condTok, Token* thenEnd, Token* elseEnd, const Token* end, bool split, int depth)
         {
             const bool conditional = stopOnCondition(condTok);
             Token* ifEnd = elseEnd ? elseEnd : thenEnd;
@@ -614,7 +614,7 @@ namespace {
             // or correlated condition (e.g. 'if (f(x))') it does not, so the fork is analyze-only: the
             // block's effect is still tracked but nothing is reported in it.
             ForwardTraversal ft = fork(!analyzer->updateScope(thenEnd, false));
-            const Branch thenBranch = updateForkedBranch(ft, condTok, thenEnd, depth - 1, split);
+            const Branch thenBranch = updateForkedBranch(ft, condTok, thenEnd, split, depth - 1);
 
             // The condition is an assumption on this path if the then path drops the value. If the
             // then path goes on past the if, the value is the same with and without it. Otherwise
@@ -642,13 +642,13 @@ namespace {
                 analyzer->updateState(ifEnd->next());
             }
             elseBranch.traversal = this;
-            return continueAfterBranches({thenBranch, elseBranch}, conditional, ifEnd->next(), end, depth, split);
+            return continueAfterBranches({thenBranch, elseBranch}, conditional, ifEnd->next(), end, split, depth);
         }
 
         // The blocks of a branching statement were walked, each on a fork or on this traversal.
         // Decide which of the paths go on past the statement. split: every path goes on to the end
         // of the range on its own. Otherwise one path goes on for all of them.
-        Progress continueAfterBranches(const std::vector<Branch>& branches, bool conditional, Token* next, const Token* end, int depth, bool split)
+        Progress continueAfterBranches(const std::vector<Branch>& branches, bool conditional, Token* next, const Token* end, bool split, int depth)
         {
             const Analyzer::Action action =
                 std::accumulate(branches.cbegin(), branches.cend(), Analyzer::Action{}, [](Analyzer::Action a, const Branch& branch) {
@@ -865,7 +865,7 @@ namespace {
             if (!endBlock)
                 return Break();
             updateScopeState(endBlock);
-            return updateRange(endBlock->link(), endBlock, depth);
+            return updateRange(endBlock->link(), endBlock, false, depth);
         }
 
         Progress updateAllScopePaths(Token* endBlock, int depth = 20)
@@ -879,7 +879,7 @@ namespace {
         // Walk this path and every path that parts from it to the end of the range
         Outcome updatePaths(Token* start, const Token* end, int depth)
         {
-            return outcome(updateRange(start, end, depth, true));
+            return outcome(updateRange(start, end, true, depth));
         }
 
         // As updatePaths(), and this traversal gets the joint result of the paths. It must not go on
@@ -901,7 +901,7 @@ namespace {
          *        range on this traversal. Otherwise one path has to stand for all of them at its end.
          * @throws InternalError thrown on cyclic analysis
          */
-        Progress updateRange(Token* start, const Token* end, int depth = 20, bool split = false) {
+        Progress updateRange(Token* start, const Token* end, bool split, int depth = 20) {
             if (depth < 0)
                 return Break(Analyzer::Terminate::Bail);
             std::size_t i = 0;
@@ -1069,7 +1069,7 @@ namespace {
                         } else if (checkElse) {
                             if (updateSingleIfBranch(elseEnd, endBlock, condTok, tok, depth) == Progress::Break)
                                 return Break();
-                        } else if (updateIfBranches(condTok, endBlock, elseEnd, end, depth, split && canFork()) == Progress::Break) {
+                        } else if (updateIfBranches(condTok, endBlock, elseEnd, end, split && canFork(), depth) == Progress::Break) {
                             return Break();
                         }
                     }
@@ -1124,7 +1124,7 @@ namespace {
                         return Break();
                     // Since the call could be an unknown macro, traverse the tokens as a range instead of recursively
                     if (!Token::simpleMatch(callTok, "( )") &&
-                        updateRange(callTok->next(), callTok->link(), depth - 1) == Progress::Break)
+                        updateRange(callTok->next(), callTok->link(), false, depth - 1) == Progress::Break)
                         return Break();
                     if (updateTok(callTok) == Progress::Break)
                         return Break();
