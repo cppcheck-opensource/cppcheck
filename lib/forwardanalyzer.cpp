@@ -156,9 +156,9 @@ namespace {
             bool escapeUnknown = false;
             // The path that walked the block is at its end
             bool reachesEnd = true;
-            // The fork that walked the block, and the condition that holds on it. Without a fork
-            // this traversal walked the block.
-            std::shared_ptr<ForwardTraversal> path;
+            // The traversal that walked the block
+            ForwardTraversal* traversal = nullptr;
+            // The condition that holds on it, if it is a fork
             const Token* condTok = nullptr;
             bool isEscape() const {
                 return escape || escapeUnknown;
@@ -590,24 +590,23 @@ namespace {
             // The value only flows into the then block when the condition can split it; for an opaque
             // or correlated condition (e.g. 'if (f(x))') it does not, so the fork is analyze-only: the
             // block's effect is still tracked but nothing is reported in it.
-            const std::shared_ptr<ForwardTraversal> ft =
-                std::make_shared<ForwardTraversal>(fork(!analyzer->updateScope(thenEnd, false)));
-            ft->actions = actions;
+            ForwardTraversal ft = fork(!analyzer->updateScope(thenEnd, false));
+            ft.actions = actions;
             if (split) {
                 ++(*forkBudget);
-                ++ft->forkDepth;
+                ++ft.forkDepth;
             }
-            ft->analyzer->assume(condTok, true, Analyzer::Assume::Pending);
-            Branch thenBranch = ft->updateBranch(thenEnd, depth - 1);
-            thenBranch.path = ft;
+            ft.analyzer->assume(condTok, true, Analyzer::Assume::Pending);
+            Branch thenBranch = ft.updateBranch(thenEnd, depth - 1);
+            thenBranch.traversal = &ft;
             thenBranch.condTok = condTok;
             // The branch limit counts the branches on the way past the if, as it does for this path
-            ft->branchCount = branchCount;
+            ft.branchCount = branchCount;
             // A path that stopped in the then block is covered if this path goes on for it
-            Outcome thenStops = std::move(ft->parted);
-            ft->parted = Outcome{};
+            Outcome thenStops = std::move(ft.parted);
+            ft.parted = Outcome{};
             if (!thenBranch.reachesEnd)
-                thenStops.stop(ft->actions, ft->terminate);
+                thenStops.stop(ft.actions, ft.terminate);
             parted.add(thenStops, !split);
 
             // The condition is an assumption on this path if the then path drops the value. If the
@@ -619,7 +618,7 @@ namespace {
             bool assumed = true;
             if (thenBranch.isDead())
                 analyzer->assume(condTok, false, Analyzer::Assume::None | pending);
-            else if (thenBranch.reachesEnd && (split || ft->isConditionFalse(condTok, thenEnd->previous())))
+            else if (thenBranch.reachesEnd && (split || ft.isConditionFalse(condTok, thenEnd->previous())))
                 analyzer->assume(condTok, false, Analyzer::Assume::Quiet | Analyzer::Assume::Absolute | pending);
             else
                 assumed = false;
@@ -635,10 +634,11 @@ namespace {
                 // at an earlier token, and every condition evaluated later looks for changes from there.
                 analyzer->updateState(ifEnd->next());
             }
+            elseBranch.traversal = this;
             return updatePastBranches({thenBranch, elseBranch}, conditional, ifEnd->next(), end, depth, split);
         }
 
-        // The blocks of a branching statement were walked, each on its fork or on this traversal.
+        // The blocks of a branching statement were walked, each on a fork or on this traversal.
         // split: every path goes on to the end of the range on its own. Otherwise one path goes on
         // past the statement for all of them.
         Progress updatePastBranches(const std::vector<Branch>& branches, bool conditional, Token* next, const Token* end, int depth, bool split)
@@ -649,8 +649,8 @@ namespace {
             });
             actions |= action;
             const bool jumps = std::any_of(branches.cbegin(), branches.cend(), std::mem_fn(&Branch::hasGoto));
-            const bool reachesEnd = std::all_of(branches.cbegin(), branches.cend(), [](const Branch& branch) {
-                return branch.path || branch.reachesEnd;
+            const bool reachesEnd = std::all_of(branches.cbegin(), branches.cend(), [this](const Branch& branch) {
+                return branch.traversal != this || branch.reachesEnd;
             });
             Progress progress = reachesEnd ? Progress::Continue : Progress::Break;
             if (reachesEnd) {
@@ -663,9 +663,9 @@ namespace {
             const bool forksGoOn = split || progress == Progress::Break;
             std::vector<ForwardTraversal*> successors;
             for (const Branch& branch : branches) {
-                if (!branch.path || !branch.reachesEnd)
+                if (branch.traversal == this || !branch.reachesEnd)
                     continue;
-                ForwardTraversal& ft = *branch.path;
+                ForwardTraversal& ft = *branch.traversal;
                 ft.actions |= action;
                 if (jumps) {
                     stopFork(ft, Analyzer::Terminate::Bail);
