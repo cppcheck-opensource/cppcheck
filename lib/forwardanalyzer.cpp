@@ -534,8 +534,8 @@ namespace {
             return branch;
         }
 
-        // Walk the block that the evaluated condition takes
-        Progress updateTakenBranch(Token* endBlock, const Token* skippedBlock, const Token* condTok, const Token* ifEnd, int depth)
+        // The condition was evaluated: walk the one block of the if that it selects
+        Progress updateSingleIfBranch(Token* endBlock, const Token* skippedBlock, const Token* condTok, const Token* ifEnd, int depth)
         {
             // The condition is only "known" because of an earlier assumption, so the
             // skipped block could still modify the value -> lower to possible
@@ -602,7 +602,7 @@ namespace {
 
         // Neither outcome of the condition is known: the then block is walked on a fork, the else
         // block on this traversal.
-        Progress updateBothBranches(const Token* condTok, Token* thenEnd, Token* elseEnd, const Token* end, int depth, bool split)
+        Progress updateIfBranches(const Token* condTok, Token* thenEnd, Token* elseEnd, const Token* end, int depth, bool split)
         {
             const bool conditional = stopOnCondition(condTok);
             Token* ifEnd = elseEnd ? elseEnd : thenEnd;
@@ -1060,12 +1060,12 @@ namespace {
                         Token* elseEnd = Token::simpleMatch(endBlock, "} else {") ? endBlock->linkAt(2) : nullptr;
                         tok = elseEnd ? elseEnd : endBlock;
                         if (checkThen) {
-                            if (updateTakenBranch(endBlock, elseEnd, condTok, tok, depth) == Progress::Break)
+                            if (updateSingleIfBranch(endBlock, elseEnd, condTok, tok, depth) == Progress::Break)
                                 return Break();
                         } else if (checkElse) {
-                            if (updateTakenBranch(elseEnd, endBlock, condTok, tok, depth) == Progress::Break)
+                            if (updateSingleIfBranch(elseEnd, endBlock, condTok, tok, depth) == Progress::Break)
                                 return Break();
-                        } else if (updateBothBranches(condTok, endBlock, elseEnd, end, depth, split && canFork()) == Progress::Break) {
+                        } else if (updateIfBranches(condTok, endBlock, elseEnd, end, depth, split && canFork()) == Progress::Break) {
                             return Break();
                         }
                     }
