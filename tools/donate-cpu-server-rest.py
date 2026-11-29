@@ -979,14 +979,20 @@ def packages_text(rows: List[Dict[str, Any]]) -> PlainTextResponse:
     return PlainTextResponse(''.join(r['url'] + '\n' for r in rows if r.get('url')))
 
 
+def raw_path(request: Request) -> str:
+    """The undecoded path, without the query string (some ASGI servers include it in 'raw_path')."""
+    raw = request.scope.get('raw_path')
+    if not raw:
+        return urllib.parse.quote(request.url.path)
+    return raw.decode('latin-1').split('?', 1)[0]
+
+
 def with_query(request: Request, **params: str) -> str:
     query = dict(request.query_params)
     query.update(params)
     # use the undecoded path: request.url.path is decoded, and the name pages decode the path
     # again ('+' is a space), so a decoded '%2B' would become a space
-    raw = request.scope.get('raw_path')
-    path = raw.decode('latin-1') if raw else urllib.parse.quote(request.url.path)
-    return path + '?' + urllib.parse.urlencode(query)
+    return raw_path(request) + '?' + urllib.parse.urlencode(query)
 
 
 OVERVIEW_GROUPS = [
@@ -1099,8 +1105,7 @@ def _check_versions(data: str) -> None:
 def _raw_suffix(request: Request, prefix: str) -> str:
     """The part of the undecoded path after 'prefix', decoded like donate-cpu-server.py does it
     ('+' is a space), so that links from the old server keep working."""
-    raw = request.scope.get('raw_path') or request.url.path.encode()
-    return urllib.parse.unquote_plus(raw.decode('latin-1')[len(prefix):])
+    return urllib.parse.unquote_plus(raw_path(request)[len(prefix):])
 
 
 def create_app(work_path: str, rescan_interval: float = DEFAULT_RESCAN_INTERVAL) -> FastAPI:
