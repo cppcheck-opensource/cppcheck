@@ -160,6 +160,8 @@ namespace {
             ForwardTraversal* traversal = nullptr;
             // The condition that holds on it, if it is a fork
             const Token* condTok = nullptr;
+            // The paths that stopped in the block, if it was walked on a fork
+            Outcome stoppedPaths;
             bool isEscape() const {
                 return escape || escapeUnknown;
             }
@@ -578,7 +580,7 @@ namespace {
         }
 
         // Walk a block on a fork of this traversal, on which the condition holds
-        Branch updateForkedBranch(ForwardTraversal& ft, const Token* condTok, Token* endBlock, bool split, int depth)
+        Branch updateForkedBranch(ForwardTraversal& ft, const Token* condTok, Token* endBlock, bool split, int depth) const
         {
             ft.actions = actions;
             if (split) {
@@ -595,12 +597,10 @@ namespace {
             // left for the forks that walk to the end of the range, which are the expensive ones.
             if (!split && branch.reachesEnd && canFork())
                 ++(*forkBudget);
-            // A path that stopped in the block is covered if this path goes on for it
-            Outcome stops = std::move(ft.parted);
+            branch.stoppedPaths = std::move(ft.parted);
             ft.parted = Outcome{};
             if (!branch.reachesEnd)
-                stops.stop(ft.actions, ft.terminate);
-            parted.add(stops, !split);
+                branch.stoppedPaths.stop(ft.actions, ft.terminate);
             return branch;
         }
 
@@ -689,7 +689,13 @@ namespace {
                 }
             }
             // Each fork holds its own condition, so one of several cannot go on for the others
-            if (successors.size() == 1) {
+            const bool replaced = successors.size() == 1;
+            // A path that stopped in a block is covered only if a path goes on for it past the
+            // statement. Otherwise nothing walks the code that follows on its way.
+            const bool covered = !split && (replaced || progress == Progress::Continue);
+            for (const Branch& branch : branches)
+                parted.add(branch.stoppedPaths, covered);
+            if (replaced) {
                 replaceWith(std::move(*successors.front()));
                 return Progress::Continue;
             }

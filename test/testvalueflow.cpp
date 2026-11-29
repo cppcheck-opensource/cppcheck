@@ -4811,6 +4811,29 @@ private:
                "    if (w) { int a = x; }\n"
                "}\n";
         ASSERT_EQUALS(true, testValueOfX(code, 6U, 1, &s));
+
+        // the path through 'if (c)' stops at the branch limit and the other path returns, so no
+        // path walks 'x = 5'
+        const Settings normal = settingsBuilder(settings).checkLevel(Settings::CheckLevel::normal).build();
+        code = "void use();\n"
+               "void f(bool o, bool c, bool d1, bool d2, bool d3, bool d4) {\n"
+               "    int x = 0;\n"
+               "    if (o) {\n"
+               "        if (c) {\n"
+               "            if (d1) { use(); }\n"
+               "            if (d2) { use(); }\n"
+               "            if (d3) { use(); }\n"
+               "            if (d4) { use(); }\n"
+               "        } else {\n"
+               "            return;\n"
+               "        }\n"
+               "        x = 5;\n"
+               "    }\n"
+               "    if (x == 0) {}\n"
+               "}\n";
+        const ValueFlow::Value value = valueOfTok(code, "x ==", &normal);
+        ASSERT_EQUALS(0, value.intvalue);
+        ASSERT(value.isPossible());
     }
 
     void valueFlowForwardAfterCondition()
