@@ -886,7 +886,8 @@ std::list<SuppressionList::Suppression> polyspace::Parser::parse(const std::stri
             if (rangeValue > 0) {
                 suppr.type = SuppressionList::Type::block;
                 suppr.lineBegin = line;
-                suppr.lineEnd = static_cast<int>(std::min<long long>(std::numeric_limits<int>::max(), static_cast<long long>(line) + rangeValue));
+                // line can be negative, so limit the lhs; rangeValue > 0 keeps the sum <= INT_MAX
+                suppr.lineEnd = std::min(line, std::numeric_limits<int>::max() - rangeValue) + rangeValue;
             }
             else if (polyspaceKind == polyspace::CommentKind::Regular)
                 suppr.type = SuppressionList::Type::unique;
