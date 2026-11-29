@@ -325,6 +325,7 @@ private:
         TEST_CASE(templateTypeDeductionArray);       // array arguments: only the decayed dimension is a pointer
         TEST_CASE(templateTypeDeductionConstPointer); // "const T *": the parameter provides the pointee const
         TEST_CASE(templateTypeDeductionFunctionPointer); // pointers to functions and to members are not deduced
+        TEST_CASE(templateTypeDeductionPointerToArray); // a pointer to an array is not a pointer to a pointer
         TEST_CASE(templateTypeDeductionMemberCall);  // "obj . f ( x )": lookup in the class of the object, not at the call site
 
         TEST_CASE(simplifyTemplateArgs1);
@@ -7939,6 +7940,39 @@ private:
                            "f ( cb ) ; f ( rf ) ; f ( * pcb ) ; f ( cbs [ 0 ] ) ; f ( pm ) ; f ( & S :: a ) ; f ( s . cb ) ; f ( apm ) ; return f<int*> ( p ) ; "
                            "} "
                            "int f<int*> ( int * x ) { return 0 ; }";
+        ASSERT_EQUALS(exp, tok(code));
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void templateTypeDeductionPointerToArray()
+    { // the ValueType of a pointer to an array ("int ( * p ) [ 3 ]") is "int * *", the same
+      // as for a pointer to a pointer, and pointer arithmetic decays only the outermost
+      // dimension of an array
+        const char code[] = "template<class T> void f(T x) {}\n"
+                            "template<class T> void h(T* x) {}\n"
+                            "template<class T> void r(T& x) {}\n"
+                            "struct S { int (*pa)[3]; int* ap[2]; };\n"
+                            "void test(S s, bool c) {\n"
+                            "    int a[3]; int b[2][3]; int* q[2]; int (*p)[3] = &a;\n"
+                            "    f(p); h(p); r(*p); f(s.pa); f(b + 1); f(p++); f(c ? p : p); f(&*p);\n"
+                            "    f(*p); r((*p)[0]); f(a + 1); h(b[0] + 1); f(q + 1); f(s.ap); f(*(b + 1));\n"
+                            "}";
+        // the generic definitions stay because of the calls that are not deduced
+        const char exp[] = "void f<int*> ( int * x ) ; void f<int**> ( int * * x ) ; "
+                           "template < class T > void f ( T x ) { } "
+                           "void h<int> ( int * x ) ; "
+                           "template < class T > void h ( T * x ) { } "
+                           "void r<int> ( int & x ) ; "
+                           "template < class T > void r ( T & x ) { } "
+                           "struct S { int ( * pa ) [ 3 ] ; int * ap [ 2 ] ; } ; "
+                           "void test ( S s , bool c ) { "
+                           "int a [ 3 ] ; int b [ 2 ] [ 3 ] ; int * q [ 2 ] ; int ( * p ) [ 3 ] = & a ; "
+                           "f ( p ) ; h ( p ) ; r ( * p ) ; f ( s . pa ) ; f ( b + 1 ) ; f ( p ++ ) ; f ( c ? p : p ) ; f ( & * p ) ; "
+                           "f<int*> ( * p ) ; r<int> ( ( * p ) [ 0 ] ) ; f<int*> ( a + 1 ) ; h<int> ( b [ 0 ] + 1 ) ; f<int**> ( q + 1 ) ; f<int**> ( s . ap ) ; f<int*> ( * ( b + 1 ) ) ; "
+                           "} "
+                           "void r<int> ( int & x ) { } "
+                           "void h<int> ( int * x ) { } "
+                           "void f<int*> ( int * x ) { } void f<int**> ( int * * x ) { }";
         ASSERT_EQUALS(exp, tok(code));
         ASSERT_EQUALS("", errout_str());
     }

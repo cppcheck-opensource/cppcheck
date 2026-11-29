@@ -899,8 +899,14 @@ static bool isUndecayedArray(const Token* tok, bool decay, std::size_t consumed 
 {
     if (!tok)
         return false;
-    if (tok->variable()) {
-        const std::size_t dimensions = tok->variable()->dimensions().size();
+    if (const Variable* var = tok->variable()) {
+        const std::size_t dimensions = var->dimensions().size();
+        if (var->isPointer() && dimensions > 0) {
+            // pointer to an array, "int ( * p ) [ 3 ]": the first "[" or "*" gives the array
+            if (consumed == 0)
+                return true;
+            --consumed;
+        }
         if (dimensions <= consumed)
             return false;
         return !decay || dimensions - consumed >= 2;
@@ -911,6 +917,11 @@ static bool isUndecayedArray(const Token* tok, bool decay, std::size_t consumed 
         return isUndecayedArray(tok->astOperand1(), false, consumed);
     if (Token::Match(tok, ".|::|?"))
         return isUndecayedArray(tok->astOperand2(), decay, consumed);
+    if (Token::Match(tok, "+|-|++|--|=|+=|-=")) { // pointer arithmetic decays an array operand
+        const bool decayed = decay || consumed == 0;
+        return isUndecayedArray(tok->astOperand1(), decayed, consumed) ||
+               isUndecayedArray(tok->astOperand2(), decayed, consumed);
+    }
     if (tok->str() == ":")
         return isUndecayedArray(tok->astOperand1(), decay, consumed) ||
                isUndecayedArray(tok->astOperand2(), decay, consumed);
