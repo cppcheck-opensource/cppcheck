@@ -38,10 +38,8 @@
 #include <cstdio>
 #include <cstdint>
 #include <functional>
-#include <iterator>
 #include <list>
 #include <memory>
-#include <numeric>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -49,42 +47,13 @@
 #include <vector>
 
 namespace {
-    // One way through the code: the tracked value with the state assumed on the way. The traversal
-    // walks one path at a time; the others are kept aside and swapped in.
-    struct Path {
-        explicit Path(const ValuePtr<Analyzer>& analyzer) : analyzer(analyzer) {}
-        ValuePtr<Analyzer> analyzer;
-        Analyzer::Action actions;
-        bool analyzeOnly{};
-        bool analyzeTerminate{};
-        Analyzer::Terminate terminate = Analyzer::Terminate::None;
-        int branchCount = 0;
-        // Nested condition-fork depth of this path; bounds the fan-out.
-        int forkDepth = 0;
-    };
-
-    struct ForwardTraversal : Path {
-        // Forked: the path was replaced by the paths of a fork, which are counted in the range
-        enum class Progress : std::uint8_t { Continue, Break, Skip, Forked };
+    // A traversal walks one path through the code: the tracked value with the state assumed on the
+    // way. Where the paths part, another path is walked on a fork().
+    struct ForwardTraversal {
+        enum class Progress : std::uint8_t { Continue, Break, Skip };
         ForwardTraversal(const ValuePtr<Analyzer>& analyzer, const TokenList& tokenList, ErrorLogger& errorLogger, const Settings& settings)
-            : Path(analyzer), tokenList(tokenList), errorLogger(errorLogger), settings(settings)
+            : analyzer(analyzer), tokenList(tokenList), errorLogger(errorLogger), settings(settings)
         {}
-        RefThunk<const TokenList> tokenList;
-        RefThunk<ErrorLogger> errorLogger;
-        RefThunk<const Settings> settings;
-        std::vector<Token*> loopEnds;
-        // Total forks of the traversal (shared via the fork() copy); backstop past the depth bound.
-        std::shared_ptr<int> forkBudget = std::make_shared<int>(0);
-
-        Path& path() {
-            return *this;
-        }
-
-        Progress Break(Analyzer::Terminate t = Analyzer::Terminate::None) {
-            if ((!analyzeOnly || analyzeTerminate) && t != Analyzer::Terminate::None)
-                terminate = t;
-            return Progress::Break;
-        }
 
         // What became of the paths through a range
         struct Outcome {
@@ -110,6 +79,11 @@ namespace {
                         t = Analyzer::Terminate::None;
                     stops.push_back(t);
                 }
+            }
+            // Paths that were followed to the end of the same range
+            void join(const Outcome& paths) {
+                add(paths, false);
+                reached += paths.reached;
             }
             bool hasEscape() const {
                 return std::find(stops.cbegin(), stops.cend(), Analyzer::Terminate::Escape) != stops.cend();
@@ -149,22 +123,38 @@ namespace {
             }
         };
 
-        // One way through a statement that forks, e.g. the then block of an if
+        ValuePtr<Analyzer> analyzer;
+        RefThunk<const TokenList> tokenList;
+        RefThunk<ErrorLogger> errorLogger;
+        RefThunk<const Settings> settings;
+        Analyzer::Action actions;
+        bool analyzeOnly{};
+        bool analyzeTerminate{};
+        Analyzer::Terminate terminate = Analyzer::Terminate::None;
+        std::vector<Token*> loopEnds;
+        int branchCount = 0;
+        // Nested condition-fork depth on this lineage (copied by fork()); bounds the fan-out.
+        int forkDepth = 0;
+        // Total forks of the traversal (shared via the fork() copy); backstop past the depth bound.
+        std::shared_ptr<int> forkBudget = std::make_shared<int>(0);
+        // The paths that parted from this one in the range being walked and do not go on with it
+        Outcome parted;
+
+        Progress Break(Analyzer::Terminate t = Analyzer::Terminate::None) {
+            if ((!analyzeOnly || analyzeTerminate) && t != Analyzer::Terminate::None)
+                terminate = t;
+            return Progress::Break;
+        }
+
         struct Branch {
             explicit Branch(Token* tok = nullptr) : endBlock(tok) {}
             // nullptr if there is nothing to walk, e.g. an if without else
             Token* endBlock = nullptr;
-            // The condition that holds on the way in. nullptr for the rest of a fork, where no
-            // condition of its alternatives holds.
-            const Token* condTok = nullptr;
             Analyzer::Action action = Analyzer::Action::None;
             bool escape = false;
             bool escapeUnknown = false;
+            // The path that walked the block is at its end
             bool reachesEnd = true;
-            // The condition is false at the end of the block on every path (e.g. 'if (x > 5) x = 5;')
-            bool falseAtEnd = false;
-            // The paths at the end of the block
-            std::vector<Path> paths;
             bool isEscape() const {
                 return escape || escapeUnknown;
             }
@@ -185,30 +175,6 @@ namespace {
             }
         };
 
-        // A statement where the paths part, e.g. an if whose condition is undecided. Each alternative
-        // is walked with walkAlternative(), what is left of the incoming path with walkRest(), and
-        // joinFork() lets the paths go on.
-        struct ForkPoint {
-            // The paths of the alternatives go on past the statement. Otherwise they stop at the end
-            // of their block and the rest stands for every alternative.
-            bool split = false;
-            bool conditional = false;
-            int branchCount = 0;
-        };
-
-        // The paths of the range being walked, apart from the one in the traversal
-        struct Range {
-            // Whether the paths may part for good at a fork. They may not if the traversal goes on
-            // after the range: then one path has to stand for all of them at its end.
-            bool canSplit = false;
-            // Paths that go on from a token, last one first
-            std::vector<std::pair<Path, Token*>> waiting;
-            // Paths at the end of the range
-            std::vector<Path> reached;
-            Outcome outcome;
-        };
-        Range range;
-
         bool stopUpdates() {
             analyzeOnly = true;
             return actions.isModified();
@@ -224,13 +190,9 @@ namespace {
         }
 
         std::pair<bool, bool> evalCond(const Token* tok, const Token* ctx = nullptr) const {
-            return evalCond(*analyzer, tok, ctx);
-        }
-
-        static std::pair<bool, bool> evalCond(const Analyzer& a, const Token* tok, const Token* ctx) {
             if (!tok)
                 return std::make_pair(false, false);
-            std::vector<MathLib::bigint> result = a.evaluate(tok, ctx);
+            std::vector<MathLib::bigint> result = analyzer->evaluate(tok, ctx);
             // TODO: We should convert to bool
             const bool checkThen = std::any_of(result.cbegin(), result.cend(), [](MathLib::bigint x) {
                 return x != 0;
@@ -243,6 +205,11 @@ namespace {
 
         bool isConditionTrue(const Token* tok, const Token* ctx = nullptr) const {
             return evalCond(tok, ctx).first;
+        }
+
+        bool isConditionFalse(const Token* tok, const Token* ctx = nullptr) const {
+            const std::pair<bool, bool> check = evalCond(tok, ctx);
+            return !check.first && check.second;
         }
 
         template<class T, class F, REQUIRES("T must be a Token class", std::is_convertible<T*, const Token*> )>
@@ -427,13 +394,9 @@ namespace {
         }
 
         Analyzer::Action analyzeRange(const Token* start, const Token* end) const {
-            return analyzeRange(*analyzer, start, end);
-        }
-
-        static Analyzer::Action analyzeRange(const Analyzer& a, const Token* start, const Token* end) {
             Analyzer::Action result = Analyzer::Action::None;
             for (const Token* tok = start; tok && tok != end; tok = tok->next()) {
-                Analyzer::Action action = a.analyze(tok, Analyzer::Direction::Forward);
+                Analyzer::Action action = analyzer->analyze(tok, Analyzer::Direction::Forward);
                 if (action.isModified() || action.isInconclusive())
                     return action;
                 result |= action;
@@ -442,15 +405,13 @@ namespace {
         }
 
         ForwardTraversal fork(bool analyze = false) const {
-            ForwardTraversal ft{analyzer, tokenList, errorLogger, settings};
-            ft.path() = *this;
-            ft.loopEnds = loopEnds;
-            ft.forkBudget = forkBudget;
+            ForwardTraversal ft = *this;
             if (analyze) {
                 ft.analyzeOnly = true;
                 ft.analyzeTerminate = true;
             }
             ft.actions = Analyzer::Action::None;
+            ft.parted = Outcome{};
             return ft;
         }
 
@@ -465,10 +426,10 @@ namespace {
 
         // A value changed in either branch is only possible past the if, on both paths. False if
         // it cannot be lowered.
-        static bool lowerAfterBranches(Analyzer& a, const std::vector<const Branch*>& branches) {
-            if (std::any_of(branches.cbegin(), branches.cend(), std::mem_fn(&Branch::isModified)) && !a.lowerToPossible())
+        static bool lowerAfterBranches(Analyzer& a, const Branch& thenBranch, const Branch& elseBranch) {
+            if ((thenBranch.isModified() || elseBranch.isModified()) && !a.lowerToPossible())
                 return false;
-            if (std::any_of(branches.cbegin(), branches.cend(), std::mem_fn(&Branch::isInconclusive)) && !a.lowerToInconclusive())
+            if ((thenBranch.isInconclusive() || elseBranch.isInconclusive()) && !a.lowerToInconclusive())
                 return false;
             return true;
         }
@@ -519,25 +480,34 @@ namespace {
             return a;
         }
 
-        // Walk a block on the path in the traversal. The paths do not part for good inside it: each
-        // one would have to be followed past the block to the end of the range, which costs too much.
-        // A path that stops in the block has stopped in the range; covered: another path goes on for
-        // it past the block.
-        Branch walkBranch(Token* endBlock, int depth, bool covered)
+        // What became of this path and of the paths that parted from it
+        Outcome outcome(Progress p) const
+        {
+            Outcome paths = parted;
+            if (p == Progress::Break)
+                paths.stop(actions, terminate);
+            else
+                paths.reach(actions);
+            return paths;
+        }
+
+        // Walk a block on this traversal. The paths do not part for good inside it: each one would
+        // have to be followed past the block to the end of the range, which costs too much.
+        Branch updateBranch(Token* endBlock, int depth)
         {
             const Analyzer::Action outerActions = actions;
             actions = Analyzer::Action::None;
-            Range block = walkPaths(endBlock->link(), endBlock, depth, false);
-            range.outcome.add(block.outcome, covered);
-            // The path walked last is no longer in the traversal if it is at the end of the block
-            Branch branch = resolve(endBlock, block.outcome, analyzer ? *analyzer : *block.reached.back().analyzer);
-            branch.paths = std::move(block.reached);
-            for (Path& p : branch.paths)
-                p.actions |= outerActions;
+            Outcome outer = std::move(parted);
+            parted = Outcome{};
+            const Progress p = updateRange(endBlock->link(), endBlock, depth);
+            const Branch branch = resolve(endBlock, outcome(p));
+            outer.add(parted, false);
+            parted = std::move(outer);
+            actions |= outerActions;
             return branch;
         }
 
-        Branch resolve(Token* endBlock, const Outcome& paths, const Analyzer& a) const
+        Branch resolve(Token* endBlock, const Outcome& paths) const
         {
             Branch branch{endBlock};
             branch.action = paths.action;
@@ -551,34 +521,19 @@ namespace {
                 const bool structuralEscape = isEscapeScope(endBlock, structuralUnknown);
                 branch.escapeUnknown = !structuralEscape || structuralUnknown;
                 if (branch.escapeUnknown)
-                    branch.action |= analyzeRange(a, endBlock->link(), endBlock);
+                    branch.action |= analyzeScope(endBlock);
                 return branch;
             }
             // Detect an escape the paths did not flag (e.g. an unknown noreturn call);
             // escapeUnknown reports a possible (unknown) escape.
             branch.escape = isEscapeScope(endBlock, branch.escapeUnknown);
             if (paths.unwalked())
-                branch.action |= analyzeRange(a, endBlock->link(), endBlock);
+                branch.action |= analyzeScope(endBlock);
             return branch;
         }
 
-        // The path in the traversal stops before the end of the range
-        void stopPath(Analyzer::Terminate t = Analyzer::Terminate::None)
-        {
-            Break(t);
-            range.outcome.stop(actions, terminate);
-        }
-
-        // The paths go on after tok, the first one first
-        Progress resume(std::vector<Path> paths, Token* tok)
-        {
-            for (auto it = paths.rbegin(); it != paths.rend(); ++it)
-                range.waiting.emplace_back(std::move(*it), tok->next());
-            return Progress::Forked;
-        }
-
         // Walk the block that the evaluated condition takes
-        Progress updateTakenBranch(Token* endBlock, const Token* skippedBlock, const Token* condTok, Token* ifEnd, int depth)
+        Progress updateTakenBranch(Token* endBlock, const Token* skippedBlock, const Token* condTok, const Token* ifEnd, int depth)
         {
             // The condition is only "known" because of an earlier assumption, so the
             // skipped block could still modify the value -> lower to possible
@@ -593,162 +548,119 @@ namespace {
                 return Progress::Continue;
             }
             updateScopeState(endBlock);
-            Branch branch = walkBranch(endBlock, depth - 1, false);
-            std::vector<Path> paths;
-            for (Path& p : branch.paths) {
-                path() = std::move(p);
-                // The branch was entered because of the tracked value; if it might not
-                // return (it ends in a call to an unknown, possibly noreturn function)
-                // then the value might not flow past the branch.
-                if (!condTok->hasKnownIntValue() && !branch.escape && branch.escapeUnknown && !analyzer->lowerToInconclusive())
-                    stopPath(Analyzer::Terminate::Bail);
-                else
-                    paths.push_back(std::move(path()));
-            }
-            return resume(std::move(paths), ifEnd);
+            const Branch branch = updateBranch(endBlock, depth - 1);
+            if (!branch.reachesEnd)
+                return Progress::Break;
+            // The branch was entered because of the tracked value; if it might not
+            // return (it ends in a call to an unknown, possibly noreturn function)
+            // then the value might not flow past the branch.
+            if (!condTok->hasKnownIntValue() && !branch.escape && branch.escapeUnknown && !analyzer->lowerToInconclusive())
+                return Break(Analyzer::Terminate::Bail);
+            return Progress::Continue;
         }
 
-        // The paths part at the path in the traversal
-        ForkPoint startFork(const Token* condTok) const
+        // A path that parted from this one stops
+        void stopFork(ForwardTraversal& ft, Analyzer::Terminate t = Analyzer::Terminate::None)
         {
-            ForkPoint point;
-            point.split = range.canSplit && canFork();
-            point.conditional = stopOnCondition(condTok);
-            point.branchCount = branchCount;
-            return point;
+            ft.Break(t);
+            parted.stop(ft.actions, ft.terminate);
         }
 
-        // Walk a block on a copy of the incoming path, where condTok holds
-        Branch walkAlternative(const ForkPoint& point, const Path& incoming, const Token* condTok, Token* endBlock, int depth)
+        // This path stopped; the path of a fork goes on in its place
+        void replaceWith(ForwardTraversal ft)
         {
-            path() = incoming;
-            // The value only flows into the block when the condition can split it; for an opaque or
-            // correlated condition (e.g. 'if (f(x))') it does not, so the path is analyze-only: the
+            Outcome paths = std::move(parted);
+            paths.stop(actions, terminate);
+            *this = std::move(ft);
+            parted = std::move(paths);
+        }
+
+        // Neither outcome of the condition is known: the then block is walked on a fork, the else
+        // block on this traversal. split: the then path goes on to the end of the range on its own.
+        // Otherwise one path goes on past the if for both.
+        Progress updateBothBranches(const Token* condTok, Token* thenEnd, Token* elseEnd, const Token* end, int depth, bool split)
+        {
+            const bool conditional = stopOnCondition(condTok);
+            const int outerBranchCount = branchCount;
+            Token* ifEnd = elseEnd ? elseEnd : thenEnd;
+            // The value only flows into the then block when the condition can split it; for an opaque
+            // or correlated condition (e.g. 'if (f(x))') it does not, so the fork is analyze-only: the
             // block's effect is still tracked but nothing is reported in it.
-            if (!analyzer->updateScope(endBlock, false)) {
-                analyzeOnly = true;
-                analyzeTerminate = true;
-            }
-            if (point.split) {
+            ForwardTraversal ft = fork(!analyzer->updateScope(thenEnd, false));
+            ft.actions = actions;
+            if (split) {
                 ++(*forkBudget);
-                ++forkDepth;
+                ++ft.forkDepth;
             }
-            analyzer->assume(condTok, true, Analyzer::Assume::Pending);
-            Branch branch = walkBranch(endBlock, depth, !point.split);
-            branch.condTok = condTok;
-            branch.falseAtEnd = !point.split && std::all_of(branch.paths.cbegin(), branch.paths.cend(), [&](const Path& p) {
-                const std::pair<bool, bool> check = evalCond(*p.analyzer, condTok, endBlock->previous());
-                return !check.first && check.second;
-            });
-            return branch;
-        }
+            ft.analyzer->assume(condTok, true, Analyzer::Assume::Pending);
+            const Branch thenBranch = ft.updateBranch(thenEnd, depth - 1);
+            actions |= thenBranch.action;
+            // A path that stopped in the then block is covered if this path goes on for it
+            Outcome thenStops = std::move(ft.parted);
+            ft.parted = Outcome{};
+            if (!thenBranch.reachesEnd)
+                thenStops.stop(ft.actions, ft.terminate);
+            parted.add(thenStops, !split);
 
-        // Walk the incoming path where no condition of the alternatives holds. endBlock is the block
-        // for that, if any. The path goes on after forkEnd.
-        Branch walkRest(const ForkPoint& point,
-                        Path incoming,
-                        const std::vector<Branch>& alternatives,
-                        Token* endBlock,
-                        const Token* forkEnd,
-                        int depth)
-        {
-            path() = std::move(incoming);
-            const unsigned int pending = endBlock ? Analyzer::Assume::Pending : Analyzer::Assume::None;
-            bool assumed = false;
-            for (const Branch& alt : alternatives) {
-                actions |= alt.action;
-                // The condition is an assumption on this path if the alternative drops the value. If
-                // its paths go on past the fork the value is the same with and without it. Otherwise
-                // this path stands for the alternative as well and records that the condition is
-                // false only if that holds on both. With a block the state is recorded after it.
-                if (alt.isDead())
-                    analyzer->assume(alt.condTok, false, Analyzer::Assume::None | pending);
-                else if (alt.reachesEnd && (point.split || alt.falseAtEnd))
-                    analyzer->assume(alt.condTok, false, Analyzer::Assume::Quiet | Analyzer::Assume::Absolute | pending);
-                else
-                    continue;
-                assumed = true;
+            // The condition is an assumption on this path if the then path drops the value. If the
+            // then path goes on past the if, the value is the same with and without it. Otherwise
+            // this path stands for the then path as well and records that the condition is false
+            // only if that holds on both (e.g. 'if (x > 5) x = 5;'). With an else block the state is
+            // recorded after it.
+            const unsigned int pending = elseEnd ? Analyzer::Assume::Pending : Analyzer::Assume::None;
+            bool assumed = true;
+            if (thenBranch.isDead())
+                analyzer->assume(condTok, false, Analyzer::Assume::None | pending);
+            else if (thenBranch.reachesEnd && (split || ft.isConditionFalse(condTok, thenEnd->previous())))
+                analyzer->assume(condTok, false, Analyzer::Assume::Quiet | Analyzer::Assume::Absolute | pending);
+            else
+                assumed = false;
+            Branch elseBranch;
+            if (elseEnd) {
+                if (!assumed)
+                    updateScopeState(elseEnd);
+                elseBranch = updateBranch(elseEnd, depth - 1);
+                if (elseBranch.reachesEnd)
+                    analyzer->updateState(elseEnd->previous());
+            } else if (!assumed && ifEnd->next()) {
+                // An assumption records the state where the path goes on. Without one the state stays
+                // at an earlier token, and every condition evaluated later looks for changes from there.
+                analyzer->updateState(ifEnd->next());
             }
-            // An assumption records the state where the path goes on. Without one the state stays
-            // at an earlier token, and every condition evaluated later looks for changes from there.
-            if (!endBlock) {
-                if (!assumed && forkEnd->next())
-                    analyzer->updateState(forkEnd->next());
-                Branch rest;
-                rest.paths.push_back(std::move(path()));
-                return rest;
-            }
-            if (!assumed)
-                updateScopeState(endBlock);
-            Branch rest = walkBranch(endBlock, depth, false);
-            for (Path& p : rest.paths)
-                p.analyzer->updateState(endBlock->previous());
-            return rest;
-        }
 
-        // Let the paths at the end of the branches go on after tok
-        Progress joinFork(const ForkPoint& point, std::vector<Branch> alternatives, Branch rest, Token* tok)
-        {
-            std::vector<const Branch*> branches{&rest};
-            std::transform(alternatives.cbegin(), alternatives.cend(), std::back_inserter(branches), [](const Branch& alt) {
-                return &alt;
-            });
-            const Analyzer::Action action =
-                std::accumulate(branches.cbegin(), branches.cend(), Analyzer::Action{Analyzer::Action::None}, [](Analyzer::Action a, const Branch* branch) {
-                return a | branch->action;
-            });
-            const bool dead = std::any_of(branches.cbegin(), branches.cend(), std::mem_fn(&Branch::isDead));
-            const bool jumps = std::any_of(branches.cbegin(), branches.cend(), std::mem_fn(&Branch::hasGoto));
-            std::vector<Path> paths;
-            for (Branch& alt : alternatives) {
-                for (Path& p : alt.paths) {
-                    path() = std::move(p);
-                    actions |= action;
-                    if (jumps) {
-                        stopPath(Analyzer::Terminate::Bail);
-                    } else if (alt.isEscape()) {
-                        stopPath(Analyzer::Terminate::Escape);
-                    } else if (!point.split) {
-                        // The rest goes on for this path. If the rest stopped, nothing does.
-                        if (!rest.reachesEnd)
-                            stopPath();
-                    } else if (!lowerAfterBranches(*analyzer, branches)) {
-                        stopPath();
-                    } else {
-                        // The branch limit counts the branches on the way past the fork, as it does
-                        // for the rest
-                        branchCount = point.branchCount;
-                        // Anchor the state (and the block's assignments) at the block end
-                        analyzer->assume(alt.condTok, true, Analyzer::Assume::Quiet | Analyzer::Assume::Absolute);
-                        paths.push_back(std::move(path()));
-                    }
+            const bool jumps = thenBranch.hasGoto() || elseBranch.hasGoto();
+            Progress progress = elseBranch.reachesEnd ? Progress::Continue : Progress::Break;
+            if (progress != Progress::Break) {
+                if ((thenBranch.isDead() || elseBranch.isDead()) && conditional && stopUpdates())
+                    progress = Break(Analyzer::Terminate::Conditional);
+                else if (!lowerAfterBranches(*analyzer, thenBranch, elseBranch) || jumps)
+                    progress = Break(Analyzer::Terminate::Bail);
+            }
+            if (!thenBranch.reachesEnd)
+                return progress;
+            // Without a split this path goes on for the then path. If it stopped, the then path
+            // goes on in its place.
+            const bool thenGoesOn = split || progress == Progress::Break;
+            ft.actions |= elseBranch.action;
+            if (jumps) {
+                stopFork(ft, Analyzer::Terminate::Bail);
+            } else if (thenBranch.isEscape()) {
+                stopFork(ft, Analyzer::Terminate::Escape);
+            } else if (thenGoesOn && !lowerAfterBranches(*ft.analyzer, thenBranch, elseBranch)) {
+                stopFork(ft);
+            } else if (thenGoesOn) {
+                // The branch limit counts the branches on the way past the if, as it does for this path
+                ft.branchCount = outerBranchCount;
+                // Anchor the state (and the block's assignments) at the block end
+                ft.analyzer->assume(condTok, true, Analyzer::Assume::Quiet | Analyzer::Assume::Absolute);
+                if (split) {
+                    parted.join(ft.updatePaths(ifEnd->next(), end, depth - 1));
+                } else {
+                    replaceWith(std::move(ft));
+                    progress = Progress::Continue;
                 }
             }
-            for (Path& p : rest.paths) {
-                path() = std::move(p);
-                actions |= action;
-                if (dead && point.conditional && stopUpdates())
-                    stopPath(Analyzer::Terminate::Conditional);
-                else if (!lowerAfterBranches(*analyzer, branches))
-                    stopPath(Analyzer::Terminate::Bail);
-                else if (jumps)
-                    stopPath(Analyzer::Terminate::Bail);
-                else
-                    paths.push_back(std::move(path()));
-            }
-            return resume(std::move(paths), tok);
-        }
-
-        // Neither outcome of the condition is known: walk each on its own paths
-        Progress forkIf(const Token* condTok, Token* thenEnd, Token* elseEnd, int depth)
-        {
-            const ForkPoint point = startFork(condTok);
-            Token* ifEnd = elseEnd ? elseEnd : thenEnd;
-            Path incoming = std::move(path());
-            std::vector<Branch> alternatives;
-            alternatives.push_back(walkAlternative(point, incoming, condTok, thenEnd, depth - 1));
-            Branch rest = walkRest(point, std::move(incoming), alternatives, elseEnd, ifEnd, depth - 1);
-            return joinFork(point, std::move(alternatives), std::move(rest), ifEnd);
+            return progress;
         }
 
         bool reentersLoop(Token* endBlock, const Token* condTok, const Token* stepTok) const {
@@ -928,65 +840,32 @@ namespace {
             return updateAllPaths(endBlock->link(), endBlock, depth);
         }
 
-        // This traversal goes on after the range, so the paths do not part for good in it: at a fork
-        // one path stands for every alternative.
-        Progress updateRange(Token* start, const Token* end, int depth = 20) {
-            Range walked = walkPaths(start, end, depth, false);
-            setResult(walked.outcome, end);
-            if (walked.reached.empty())
-                return Progress::Break;
-            path() = std::move(walked.reached.front());
-            return Progress::Continue;
+        // Walk this path and every path that parts from it to the end of the range
+        Outcome updatePaths(Token* start, const Token* end, int depth)
+        {
+            return outcome(updateRange(start, end, depth, true));
         }
 
-        // Follow every path to the end of the range. This traversal gets their joint result and must
-        // not go on after the range.
+        // As updatePaths(), and this traversal gets the joint result of the paths. It must not go on
+        // after the range.
         Progress updateAllPaths(Token* start, const Token* end, int depth = 20) {
-            const Range walked = walkPaths(start, end, depth, true);
-            setResult(walked.outcome, end);
-            return walked.reached.empty() ? Progress::Break : Progress::Continue;
-        }
-
-        void setResult(const Outcome& outcome, const Token* end) {
+            const Outcome paths = updatePaths(start, end, depth);
             // A path that stopped without an escape was not followed to one, but the code can show
             // that there is no way to the end of the range
-            const bool escapes = outcome.allEscape() ||
-                                 (outcome.reached == 0 && outcome.hasEscape() && isReturnScope(end, settings().library));
-            actions = outcome.action;
-            terminate = escapes ? Analyzer::Terminate::Escape : outcome.worst();
-        }
-
-        // Walk the path in the traversal and the paths that fork off it from start to end. No path is
-        // left in the traversal: the ones that go on are in the result.
-        Range walkPaths(Token* start, const Token* end, int depth, bool split) {
-            Range outer = std::move(range);
-            range = Range{};
-            range.canSplit = split;
-            Token* tok = start;
-            for (;;) {
-                const Progress p = walkRange(tok, end, depth);
-                if (p == Progress::Continue) {
-                    range.outcome.reach(actions);
-                    range.reached.push_back(std::move(path()));
-                } else if (p == Progress::Break) {
-                    range.outcome.stop(actions, terminate);
-                }
-                if (range.waiting.empty())
-                    break;
-                path() = std::move(range.waiting.back().first);
-                tok = range.waiting.back().second;
-                range.waiting.pop_back();
-            }
-            Range walked = std::move(range);
-            range = std::move(outer);
-            return walked;
+            const bool escapes = paths.allEscape() ||
+                                 (paths.reached == 0 && paths.hasEscape() && isReturnScope(end, settings().library));
+            actions = paths.action;
+            terminate = escapes ? Analyzer::Terminate::Escape : paths.worst();
+            return paths.reached == 0 ? Progress::Break : Progress::Continue;
         }
 
         /**
-         * Walk the path in the traversal until it stops, reaches the end of the range or forks
+         * Walk this path from start to end.
+         * @param split the paths may part for good at an undecided if: nothing goes on after the
+         *        range on this traversal. Otherwise one path has to stand for all of them at its end.
          * @throws InternalError thrown on cyclic analysis
          */
-        Progress walkRange(Token* start, const Token* end, int depth) {
+        Progress updateRange(Token* start, const Token* end, int depth = 20, bool split = false) {
             if (depth < 0)
                 return Break(Analyzer::Terminate::Bail);
             std::size_t i = 0;
@@ -1148,12 +1027,15 @@ namespace {
                             return Break(Analyzer::Terminate::Conditional);
                         Token* elseEnd = Token::simpleMatch(endBlock, "} else {") ? endBlock->linkAt(2) : nullptr;
                         tok = elseEnd ? elseEnd : endBlock;
-                        if (!checkThen && !checkElse)
-                            return forkIf(condTok, endBlock, elseEnd, depth);
-                        const Progress p =
-                            updateTakenBranch(checkThen ? endBlock : elseEnd, checkThen ? elseEnd : endBlock, condTok, tok, depth);
-                        if (p != Progress::Continue)
-                            return p;
+                        if (checkThen) {
+                            if (updateTakenBranch(endBlock, elseEnd, condTok, tok, depth) == Progress::Break)
+                                return Break();
+                        } else if (checkElse) {
+                            if (updateTakenBranch(elseEnd, endBlock, condTok, tok, depth) == Progress::Break)
+                                return Break();
+                        } else if (updateBothBranches(condTok, endBlock, elseEnd, end, depth, split && canFork()) == Progress::Break) {
+                            return Break();
+                        }
                     }
                 } else if (Token::simpleMatch(tok, "try {")) {
                     Token* endBlock = tok->linkAt(1);
@@ -1302,7 +1184,7 @@ Analyzer::Result valueFlowGenericForward(Token* start, const Token* end, const V
     if (start)
         ft.analyzer->updateState(start);
     ft.updateAllPaths(start, end);
-    return Analyzer::Result{ft.actions, ft.terminate};
+    return Analyzer::Result{ ft.actions, ft.terminate };
 }
 
 Analyzer::Result valueFlowGenericForward(Token* start, const ValuePtr<Analyzer>& a, const TokenList& tokenList, ErrorLogger& errorLogger, const Settings& settings)

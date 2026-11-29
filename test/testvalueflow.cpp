@@ -4662,6 +4662,30 @@ private:
         ASSERT_EQUALS(true, testValueOfX(code, 4U, 1));
         ASSERT_EQUALS(false, testValueOfX(code, 5U, 1));
 
+        // inside a block one path goes on past the if: the then path, as the else path stopped
+        code = "void f(int n, bool d) {\n"
+               "    int x = 1;\n"
+               "    if (d) {\n"
+               "        if (n > 5) { n = 5; } else { return; }\n"
+               "        if (n == 5) { int a = x; }\n"
+               "        if (n != 5) { int b = x; }\n"
+               "    }\n"
+               "    int c = x;\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfX(code, 5U, 1));
+        ASSERT_EQUALS(false, testValueOfX(code, 6U, 1));
+        ASSERT_EQUALS(true, testValueOfXKnown(code, 8U, 1));
+
+        code = "void f(int n, bool d) {\n"
+               "    int x = 1;\n"
+               "    while (d) {\n"
+               "        if (n > 5) {} else { return; }\n"
+               "        int a = x;\n"
+               "        d = g();\n"
+               "    }\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfX(code, 5U, 1));
+
         // the main path continues with the else block's assignments (then escapes)
         code = "void f(int n) {\n"
                "    int x = 1;\n"
