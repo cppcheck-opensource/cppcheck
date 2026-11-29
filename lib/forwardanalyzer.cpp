@@ -591,6 +591,10 @@ namespace {
             branch.condTok = condTok;
             // The branch limit counts the branches on the way past the block, as it does for this path
             ft.branchCount = branchCount;
+            // A fork that does not split uses up the fork limit as well. Otherwise the whole limit is
+            // left for the forks that walk to the end of the range, which are the expensive ones.
+            if (!split && branch.reachesEnd && canFork())
+                ++(*forkBudget);
             // A path that stopped in the block is covered if this path goes on for it
             Outcome stops = std::move(ft.parted);
             ft.parted = Outcome{};
