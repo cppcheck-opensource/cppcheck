@@ -34,7 +34,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cstddef>
 #include <cstdio>
 #include <cstdint>
 #include <functional>
@@ -87,11 +86,12 @@ namespace {
                 reached += paths.reached;
             }
             bool hasEscape() const {
-                return std::find(stops.cbegin(), stops.cend(), Analyzer::Terminate::Escape) != stops.cend();
+                return contains(stops, Analyzer::Terminate::Escape);
             }
             bool allEscape() const {
-                return reached == 0 && !stops.empty() &&
-                       std::count(stops.cbegin(), stops.cend(), Analyzer::Terminate::Escape) == static_cast<std::ptrdiff_t>(stops.size());
+                return reached == 0 && !stops.empty() && std::all_of(stops.cbegin(), stops.cend(), [](Analyzer::Terminate t) {
+                    return t == Analyzer::Terminate::Escape;
+                });
             }
             Analyzer::Terminate worst() const {
                 Analyzer::Terminate result = Analyzer::Terminate::None;
@@ -535,7 +535,7 @@ namespace {
         }
 
         // The condition was evaluated: walk the one block of the if that it selects
-        Progress updateSingleIfBranch(Token* endBlock, const Token* skippedBlock, const Token* condTok, const Token* ifEnd, int depth)
+        Progress updateSingleIfBranch(Token* endBlock, const Token* skippedBlock, const Token* condTok, int depth)
         {
             // The condition is only "known" because of an earlier assumption, so the
             // skipped block could still modify the value -> lower to possible
@@ -545,8 +545,8 @@ namespace {
             if (!endBlock) {
                 // Record the state past the skipped block, so that the conditions evaluated later do
                 // not each look for changes in it
-                if (ifEnd->next())
-                    analyzer->updateState(ifEnd->next());
+                if (skippedBlock->next())
+                    analyzer->updateState(skippedBlock->next());
                 return Progress::Continue;
             }
             updateScopeState(endBlock);
@@ -606,9 +606,8 @@ namespace {
 
         // Neither outcome of the condition is known: the then block is walked on a fork, the else
         // block on this traversal.
-        Progress updateIfBranches(const Token* condTok, Token* thenEnd, Token* elseEnd, const Token* end, bool split, int depth)
+        Progress updateIfBranches(const Token* condTok, Token* thenEnd, Token* elseEnd, const Token* end, bool conditional, bool split, int depth)
         {
-            const bool conditional = stopOnCondition(condTok);
             Token* ifEnd = elseEnd ? elseEnd : thenEnd;
             // The value only flows into the then block when the condition can split it; for an opaque
             // or correlated condition (e.g. 'if (f(x))') it does not, so the fork is analyze-only: the
@@ -624,7 +623,7 @@ namespace {
             const unsigned int pending = elseEnd ? Analyzer::Assume::Pending : Analyzer::Assume::None;
             bool assumed = true;
             if (thenBranch.isDead())
-                analyzer->assume(condTok, false, Analyzer::Assume::None | pending);
+                analyzer->assume(condTok, false, pending);
             else if (thenBranch.reachesEnd && (split || ft.isConditionFalse(condTok, thenEnd->previous())))
                 analyzer->assume(condTok, false, Analyzer::Assume::Quiet | Analyzer::Assume::Absolute | pending);
             else
@@ -868,12 +867,12 @@ namespace {
             return updateRange(endBlock->link(), endBlock, false, depth);
         }
 
-        Progress updateAllScopePaths(Token* endBlock, int depth = 20)
+        void updateAllScopePaths(Token* endBlock, int depth = 20)
         {
             if (!endBlock)
-                return Break();
+                return;
             updateScopeState(endBlock);
-            return updateAllPaths(endBlock->link(), endBlock, depth);
+            updateAllPaths(endBlock->link(), endBlock, depth);
         }
 
         // Walk this path and every path that parts from it to the end of the range
@@ -884,7 +883,7 @@ namespace {
 
         // As updatePaths(), and this traversal gets the joint result of the paths. It must not go on
         // after the range.
-        Progress updateAllPaths(Token* start, const Token* end, int depth = 20) {
+        void updateAllPaths(Token* start, const Token* end, int depth = 20) {
             const Outcome paths = updatePaths(start, end, depth);
             // A path that stopped without an escape was not followed to one, but the code can show
             // that there is no way to the end of the range
@@ -892,7 +891,6 @@ namespace {
                                  (paths.reached == 0 && paths.hasEscape() && isReturnScope(end, settings().library));
             actions = paths.action;
             terminate = escapes ? Analyzer::Terminate::Escape : paths.worst();
-            return paths.reached == 0 ? Progress::Break : Progress::Continue;
         }
 
         /**
@@ -1059,17 +1057,18 @@ namespace {
                         // Check if condition is true or false
                         bool checkThen, checkElse;
                         std::tie(checkThen, checkElse) = evalCond(condTok);
-                        if (!checkThen && !checkElse && stopOnCondition(condTok) && stopUpdates())
+                        const bool conditional = !checkThen && !checkElse && stopOnCondition(condTok);
+                        if (conditional && stopUpdates())
                             return Break(Analyzer::Terminate::Conditional);
                         Token* elseEnd = Token::simpleMatch(endBlock, "} else {") ? endBlock->linkAt(2) : nullptr;
                         tok = elseEnd ? elseEnd : endBlock;
                         if (checkThen) {
-                            if (updateSingleIfBranch(endBlock, elseEnd, condTok, tok, depth) == Progress::Break)
+                            if (updateSingleIfBranch(endBlock, elseEnd, condTok, depth) == Progress::Break)
                                 return Break();
                         } else if (checkElse) {
-                            if (updateSingleIfBranch(elseEnd, endBlock, condTok, tok, depth) == Progress::Break)
+                            if (updateSingleIfBranch(elseEnd, endBlock, condTok, depth) == Progress::Break)
                                 return Break();
-                        } else if (updateIfBranches(condTok, endBlock, elseEnd, end, split && canFork(), depth) == Progress::Break) {
+                        } else if (updateIfBranches(condTok, endBlock, elseEnd, end, conditional, split && canFork(), depth) == Progress::Break) {
                             return Break();
                         }
                     }
