@@ -506,15 +506,11 @@ namespace {
             Outcome outer = std::move(parted);
             parted = Outcome{};
             const Progress p = updateRange(endBlock->link(), endBlock, depth);
-            const Branch branch = resolve(endBlock, outcome(p));
+            const Outcome paths = outcome(p);
             outer.add(parted, false);
             parted = std::move(outer);
             actions |= outerActions;
-            return branch;
-        }
 
-        Branch resolve(Token* endBlock, const Outcome& paths) const
-        {
             Branch branch{endBlock};
             branch.action = paths.action;
             branch.reachesEnd = paths.reached > 0;
@@ -528,13 +524,13 @@ namespace {
                 branch.escapeUnknown = !structuralEscape || structuralUnknown;
                 if (branch.escapeUnknown)
                     branch.action |= analyzeScope(endBlock);
-                return branch;
+            } else {
+                // Detect an escape the paths did not flag (e.g. an unknown noreturn call);
+                // escapeUnknown reports a possible (unknown) escape.
+                branch.escape = isEscapeScope(endBlock, branch.escapeUnknown);
+                if (paths.unwalked())
+                    branch.action |= analyzeScope(endBlock);
             }
-            // Detect an escape the paths did not flag (e.g. an unknown noreturn call);
-            // escapeUnknown reports a possible (unknown) escape.
-            branch.escape = isEscapeScope(endBlock, branch.escapeUnknown);
-            if (paths.unwalked())
-                branch.action |= analyzeScope(endBlock);
             return branch;
         }
 
@@ -581,6 +577,29 @@ namespace {
             parted = std::move(paths);
         }
 
+        // Walk a block on a fork of this traversal, on which the condition holds
+        Branch updateForkedBranch(ForwardTraversal& ft, const Token* condTok, Token* endBlock, int depth, bool split)
+        {
+            ft.actions = actions;
+            if (split) {
+                ++(*forkBudget);
+                ++ft.forkDepth;
+            }
+            ft.analyzer->assume(condTok, true, Analyzer::Assume::Pending);
+            Branch branch = ft.updateBranch(endBlock, depth);
+            branch.traversal = &ft;
+            branch.condTok = condTok;
+            // The branch limit counts the branches on the way past the block, as it does for this path
+            ft.branchCount = branchCount;
+            // A path that stopped in the block is covered if this path goes on for it
+            Outcome stops = std::move(ft.parted);
+            ft.parted = Outcome{};
+            if (!branch.reachesEnd)
+                stops.stop(ft.actions, ft.terminate);
+            parted.add(stops, !split);
+            return branch;
+        }
+
         // Neither outcome of the condition is known: the then block is walked on a fork, the else
         // block on this traversal.
         Progress updateBothBranches(const Token* condTok, Token* thenEnd, Token* elseEnd, const Token* end, int depth, bool split)
@@ -591,23 +610,7 @@ namespace {
             // or correlated condition (e.g. 'if (f(x))') it does not, so the fork is analyze-only: the
             // block's effect is still tracked but nothing is reported in it.
             ForwardTraversal ft = fork(!analyzer->updateScope(thenEnd, false));
-            ft.actions = actions;
-            if (split) {
-                ++(*forkBudget);
-                ++ft.forkDepth;
-            }
-            ft.analyzer->assume(condTok, true, Analyzer::Assume::Pending);
-            Branch thenBranch = ft.updateBranch(thenEnd, depth - 1);
-            thenBranch.traversal = &ft;
-            thenBranch.condTok = condTok;
-            // The branch limit counts the branches on the way past the if, as it does for this path
-            ft.branchCount = branchCount;
-            // A path that stopped in the then block is covered if this path goes on for it
-            Outcome thenStops = std::move(ft.parted);
-            ft.parted = Outcome{};
-            if (!thenBranch.reachesEnd)
-                thenStops.stop(ft.actions, ft.terminate);
-            parted.add(thenStops, !split);
+            const Branch thenBranch = updateForkedBranch(ft, condTok, thenEnd, depth - 1, split);
 
             // The condition is an assumption on this path if the then path drops the value. If the
             // then path goes on past the if, the value is the same with and without it. Otherwise
