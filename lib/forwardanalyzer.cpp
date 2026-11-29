@@ -638,13 +638,13 @@ namespace {
                 analyzer->updateState(ifEnd->next());
             }
             elseBranch.traversal = this;
-            return updatePastBranches({thenBranch, elseBranch}, conditional, ifEnd->next(), end, depth, split);
+            return continueAfterBranches({thenBranch, elseBranch}, conditional, ifEnd->next(), end, depth, split);
         }
 
         // The blocks of a branching statement were walked, each on a fork or on this traversal.
-        // split: every path goes on to the end of the range on its own. Otherwise one path goes on
-        // past the statement for all of them.
-        Progress updatePastBranches(const std::vector<Branch>& branches, bool conditional, Token* next, const Token* end, int depth, bool split)
+        // Decide which of the paths go on past the statement. split: every path goes on to the end
+        // of the range on its own. Otherwise one path goes on for all of them.
+        Progress continueAfterBranches(const std::vector<Branch>& branches, bool conditional, Token* next, const Token* end, int depth, bool split)
         {
             const Analyzer::Action action =
                 std::accumulate(branches.cbegin(), branches.cend(), Analyzer::Action{}, [](Analyzer::Action a, const Branch& branch) {
