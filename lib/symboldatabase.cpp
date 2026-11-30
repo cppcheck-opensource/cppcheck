@@ -3352,15 +3352,18 @@ static bool checkReturns(const Function* function, bool unknown, bool emptyEnabl
     if (function->type != FunctionType::eFunction && function->type != FunctionType::eOperatorEqual && function->type != FunctionType::eLambda)
         return false;
     const Token* defStart = function->retDef;
-    if (!defStart)
+    if (!defStart && !function->isLambda())
         return unknown;
     const Token* defEnd = function->returnDefEnd();
     if (!defEnd)
         return unknown;
     if (defEnd == defStart)
         return unknown;
-    if (pred(defStart, defEnd))
+    bool conclusive = false;
+    if (pred(defStart, defEnd, conclusive))
         return true;
+    else if (conclusive)
+        return false;
     if (Token::Match(defEnd->tokAt(-1), "*|&|&&"))
         return false;
     // void STDCALL foo()
@@ -3383,7 +3386,7 @@ static bool checkReturns(const Function* function, bool unknown, bool emptyEnabl
         }
     }
     assert(defEnd != defStart);
-    if (pred(defStart, defEnd))
+    if (pred(defStart, defEnd, conclusive))
         return true;
     if (isUnknownType(defStart, defEnd)) {
         const Token* tok = function->token ? function->token->next() : function->tokenDef->next();
@@ -3396,35 +3399,39 @@ static bool checkReturns(const Function* function, bool unknown, bool emptyEnabl
 
 bool Function::returnsConst(const Function* function, bool unknown)
 {
-    return checkReturns(function, unknown, false, [](const Token* defStart, const Token* defEnd) {
+    return checkReturns(function, unknown, false, [](const Token* defStart, const Token* defEnd, bool& /*conclusive*/) {
         return Token::findsimplematch(defStart, "const", defEnd);
     });
 }
 
 bool Function::returnsReference(const Function* function, bool unknown, bool includeRValueRef)
 {
-    return checkReturns(function, unknown, false, [includeRValueRef](const Token* /*defStart*/, const Token* defEnd) {
+    return checkReturns(function, unknown, false, [includeRValueRef](const Token* /*defStart*/, const Token* defEnd, bool& conclusive) {
+        if (Token::simpleMatch(defEnd->previous(), "auto") || Token::simpleMatch(defEnd, "[")) {
+            conclusive = true;
+            return false;
+        }
         return includeRValueRef ? Token::Match(defEnd->previous(), "&|&&") : Token::simpleMatch(defEnd->previous(), "&");
     });
 }
 
 bool Function::returnsPointer(const Function* function, bool unknown)
 {
-    return checkReturns(function, unknown, false, [](const Token* /*defStart*/, const Token* defEnd) {
+    return checkReturns(function, unknown, false, [](const Token* /*defStart*/, const Token* defEnd, bool& /*conclusive*/) {
         return Token::simpleMatch(defEnd->previous(), "*");
     });
 }
 
 bool Function::returnsStandardType(const Function* function, bool unknown)
 {
-    return checkReturns(function, unknown, true, [](const Token* /*defStart*/, const Token* defEnd) {
+    return checkReturns(function, unknown, true, [](const Token* /*defStart*/, const Token* defEnd, bool& /*conclusive*/) {
         return defEnd->previous() && defEnd->previous()->isStandardType();
     });
 }
 
 bool Function::returnsVoid(const Function* function, bool unknown)
 {
-    return checkReturns(function, unknown, true, [](const Token* /*defStart*/, const Token* defEnd) {
+    return checkReturns(function, unknown, true, [](const Token* /*defStart*/, const Token* defEnd, bool& /*conclusive*/) {
         return Token::simpleMatch(defEnd->previous(), "void");
     });
 }
