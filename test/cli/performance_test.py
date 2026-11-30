@@ -478,3 +478,25 @@ def test_large_number_of_violations_and_suppressions(tmpdir):
             f.write(f'misra-c2012-21.1:**/{i}/{header_name}\n')
 
     cppcheck([filename_main] + ['--addon=misra.py', '--check-level=exhaustive', '--enable=all', f'--suppressions-list={suppressions_file}'])
+
+
+@pytest.mark.timeout(20)
+def test_slow_ctu_header_included_by_many_files(tmpdir):
+    # whole program analysis was very slow when a header with nested calls is included by many files
+    with open(os.path.join(tmpdir, 'header.h'), 'wt') as f:
+        f.write("inline int digit(const char *s, int i) { return s[i] - '0'; }\n"
+                "inline int two(const char *s, int i) { return digit(s, i) * 10 + digit(s, i + 1); }\n"
+                "inline int four(const char *s, int i) { return two(s, i) * 100 + two(s, i + 2); }\n")
+    files = []
+    for i in range(2000):
+        filename = f'test{i}.cpp'
+        with open(os.path.join(tmpdir, filename), 'wt') as f:
+            f.write('#include "header.h"\n'
+                    f'int f{i}(void) {{ return four("2026", 0); }}\n')
+        files.append(filename)
+    build_dir = os.path.join(tmpdir, 'b1')
+    os.mkdir(build_dir)
+    ret, stdout, stderr = cppcheck(['-q', '-j2', f'--cppcheck-build-dir={build_dir}'] + files, cwd=tmpdir) # should not take more than ~3 seconds
+    assert ret == 0, stdout
+    assert stdout == ''
+    assert stderr == ''

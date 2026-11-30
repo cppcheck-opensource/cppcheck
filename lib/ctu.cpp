@@ -32,7 +32,9 @@
 #include <cstdint>
 #include <cstring>
 #include <iterator>  // back_inserter
+#include <set>
 #include <sstream>
+#include <tuple>
 #include <utility>
 
 #include "xml.h"
@@ -507,10 +509,18 @@ static bool findPath(const std::string &callId,
                      const CTU::FileInfo::CallBase *path[10],
                      int index,
                      bool warning,
-                     int maxCtuDepth)
+                     int maxCtuDepth,
+                     std::set<std::tuple<std::string, size_t, int>> &visited)
 {
     if (index >= maxCtuDepth)
         return false; // TODO: add bailout message?
+
+    // Within one search the result only depends on callId, callArgNr and index.
+    // A repeated state has failed before (a success ends the whole search).
+    // Without this the search is exponential when the same calls are reachable
+    // on many paths, for example calls in a header that many files include.
+    if (!visited.emplace(callId, callArgNr, index).second)
+        return false;
 
     const auto it = callsMap.find(callId);
     if (it == callsMap.end())
@@ -550,7 +560,7 @@ static bool findPath(const std::string &callId,
         if (!nestedCall)
             continue;
 
-        if (findPath(nestedCall->myId, nestedCall->myArgNr, unsafeValue, invalidValue, callsMap, path, index + 1, warning, maxCtuDepth)) {
+        if (findPath(nestedCall->myId, nestedCall->myArgNr, unsafeValue, invalidValue, callsMap, path, index + 1, warning, maxCtuDepth, visited)) {
             path[index] = nestedCall;
             return true;
         }
@@ -584,7 +594,8 @@ std::list<ErrorMessage::FileLocation> CTU::FileInfo::getErrorPath(InvalidValueTy
 {
     const CTU::FileInfo::CallBase *path[10] = {nullptr};
 
-    if (!findPath(unsafeUsage.myId, unsafeUsage.myArgNr, unsafeUsage.value, invalidValue, callsMap, path, 0, warning, maxCtuDepth))
+    std::set<std::tuple<std::string, size_t, int>> visited;
+    if (!findPath(unsafeUsage.myId, unsafeUsage.myArgNr, unsafeUsage.value, invalidValue, callsMap, path, 0, warning, maxCtuDepth, visited))
         return {};
 
     if (unknownFunctionReturn && path[0]) {
