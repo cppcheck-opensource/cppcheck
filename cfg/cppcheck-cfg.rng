@@ -595,6 +595,20 @@
             </zeroOrMore>
           </element>
         </optional>
+        <optional>
+          <element name="returnByReference">
+            <zeroOrMore>
+              <choice>
+                <element name="check">
+                  <ref name="DATA-EXTNAME"/>
+                </element>
+                <element name="suppress">
+                  <ref name="DATA-EXTNAME"/>
+                </element>
+              </choice>
+            </zeroOrMore>
+          </element>
+        </optional>
       </element>
 
       <element name="podtype">
