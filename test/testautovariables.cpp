@@ -134,6 +134,7 @@ private:
         TEST_CASE(returnReference28);
         TEST_CASE(returnReference29);
         TEST_CASE(returnReference30); // #15094
+        TEST_CASE(returnReference31);
         TEST_CASE(returnReferenceFunction);
         TEST_CASE(returnReferenceContainer);
         TEST_CASE(returnReferenceLiteral);
@@ -1788,6 +1789,14 @@ private:
               "int& f5(FP fp) { return fp(); }\n"
               "int* f6(int& (*fp)()) { return &fp(); }\n");
         ASSERT_EQUALS("", errout_str());
+    }
+
+    void returnReference31() // #15291
+    {
+        check("int& g(int i) {\n"
+              "    return (int&)i;\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:2:12]: (error) Reference to local variable returned. [returnReference]\n", errout_str());
     }
 
     void returnReferenceFunction() {
