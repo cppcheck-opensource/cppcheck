@@ -1088,11 +1088,10 @@ bool isAliasOf(const Token* tok, const Token* expr, nonneg int* indirect)
     if (!tok)
         return false;
     const Token* r = nullptr;
-    std::vector<const Token*> aliasValues;
     for (const ReferenceToken& ref : tok->refs()) {
         const bool pointer = astIsPointer(ref.token);
         const bool deref = expr && ref.token != tok && ref.token->isUnaryOp("*") && expr->exprId() == ref.token->astOperand1()->exprId();
-        aliasValues.clear();
+        std::vector<const Token*> aliasValues;
         for (const ValueFlow::Value& val : ref.token->values()) {
             if (val.isImpossible())
                 continue;
