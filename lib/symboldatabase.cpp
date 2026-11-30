@@ -3362,8 +3362,10 @@ static bool checkReturns(const Function* function, bool unknown, bool emptyEnabl
     bool conclusive = false;
     if (pred(defStart, defEnd, conclusive))
         return true;
-    else if (conclusive)
+    if (conclusive)
         return false;
+    if (!defStart)
+        return unknown;
     if (Token::Match(defEnd->tokAt(-1), "*|&|&&"))
         return false;
     // void STDCALL foo()
