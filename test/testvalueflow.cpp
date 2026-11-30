@@ -4088,6 +4088,75 @@ private:
                "}\n";
         ASSERT_EQUALS(false, testValueOfX(code, 4U, 0));
         ASSERT_EQUALS(true, testValueOfXImpossible(code, 4U, 0));
+
+        // the path that sets w changes x, the other path keeps it
+        code = "bool g();\n"
+               "int f(int x) {\n"
+               "    if (x == 0) {\n"
+               "        bool w = false;\n"
+               "        if (g()) w = true;\n"
+               "        if (w) x = 1;\n"
+               "    }\n"
+               "    return x;\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfX(code, 8U, 0));
+        ASSERT_EQUALS(false, testValueOfXKnown(code, 8U, 0));
+
+        // .. x is not known afterwards when the else block returns
+        code = "bool g();\n"
+               "int f(int x) {\n"
+               "    if (x == 0) {\n"
+               "        bool w = false;\n"
+               "        if (g()) w = true;\n"
+               "        if (w) x = 1;\n"
+               "    } else {\n"
+               "        return 0;\n"
+               "    }\n"
+               "    return x;\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfX(code, 10U, 0));
+        ASSERT_EQUALS(false, testValueOfXKnown(code, 10U, 0));
+
+        // the path that sets w stops at the switch, the other path keeps x
+        code = "bool g();\n"
+               "void use(int);\n"
+               "int f(int x, int n) {\n"
+               "    if (x == 0) {\n"
+               "        bool w = false;\n"
+               "        if (g()) w = true;\n"
+               "        if (w) { switch (n) { case 1: use(n); break; } }\n"
+               "    }\n"
+               "    return x;\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfX(code, 9U, 0));
+        ASSERT_EQUALS(false, testValueOfXKnown(code, 9U, 0));
+
+        // the path that keeps x returns
+        code = "bool g();\n"
+               "int f(int x) {\n"
+               "    if (x == 0) {\n"
+               "        bool w = false;\n"
+               "        if (g()) w = true;\n"
+               "        if (w) x = 1;\n"
+               "        if (!w) return 0;\n"
+               "    }\n"
+               "    return x;\n"
+               "}\n";
+        ASSERT_EQUALS(false, testValueOfX(code, 9U, 0));
+
+        // one path through the loop body stops at the switch: x is still known after the loop,
+        // which is only left when the condition is false
+        code = "bool g();\n"
+               "void use(int);\n"
+               "int f(int x, int n) {\n"
+               "    while (x != 0) {\n"
+               "        bool w = false;\n"
+               "        if (g()) w = true;\n"
+               "        if (w) { switch (n) { case 1: use(n); } }\n"
+               "    }\n"
+               "    return x;\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfXKnown(code, 9U, 0));
     }
 
     void valueFlowAfterConditionTernary()

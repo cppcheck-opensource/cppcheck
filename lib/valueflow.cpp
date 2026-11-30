@@ -4868,6 +4868,8 @@ struct ConditionHandler {
             }
 
             bool deadBranch[] = {false, false};
+            // The value is changed on one path through the block and kept on another
+            bool partialBranch[] = {false, false};
             // start token of conditional code
             Token* startTokens[] = {nullptr, nullptr};
             // determine startToken(s)
@@ -4889,12 +4891,15 @@ struct ConditionHandler {
 
                 Analyzer::Result r = forward(startTokens[i], startTokens[i]->link(), cond.vartok, values, tokenlist, errorLogger, settings);
                 deadBranch[i] = r.terminate == Analyzer::Terminate::Escape;
-                if (r.action.isModified() && !deadBranch[i])
+                partialBranch[i] = r.terminate == Analyzer::Terminate::Partial;
+                if (r.action.isModified() && !deadBranch[i] && !partialBranch[i])
                     changeBlock = i;
                 if (r.terminate != Analyzer::Terminate::None && r.terminate != Analyzer::Terminate::Escape &&
-                    r.terminate != Analyzer::Terminate::Modified)
+                    r.terminate != Analyzer::Terminate::Modified && !partialBranch[i])
                     bailBlock = i;
                 changeKnownToPossible(values);
+                if (partialBranch[i])
+                    values.remove_if(std::mem_fn(&ValueFlow::Value::isImpossible));
             }
             if (changeBlock >= 0 && !Token::simpleMatch(top->previous(), "while (")) {
                 if (settings.debugwarnings)
@@ -4990,7 +4995,7 @@ struct ConditionHandler {
                     if (possible) {
                         values.remove_if(std::mem_fn(&ValueFlow::Value::isImpossible));
                         changeKnownToPossible(values);
-                    } else if (allowKnown) {
+                    } else if (allowKnown && !partialBranch[dead_if ? 1 : 0]) {
                         valueFlowSetConditionToKnown(condTok, values, true);
                         valueFlowSetConditionToKnown(condTok, values, false);
                     }

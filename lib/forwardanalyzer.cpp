@@ -119,6 +119,8 @@ namespace {
                     return 3;
                 case Analyzer::Terminate::Bail:
                     return 4;
+                case Analyzer::Terminate::Partial:
+                    break;
                 }
                 cppcheck::unreachable();
             }
@@ -890,7 +892,23 @@ namespace {
         // As updatePaths(), and this traversal gets the joint result of the paths. It must not go on
         // after the range.
         void updateAllPaths(Token* start, const Token* end, int depth = 20) {
-            const Outcome paths = updatePaths(start, end, depth);
+            setJointResult(updatePaths(start, end, depth), end);
+        }
+
+        // As updateAllPaths(), for a caller that may go on with the value after the range. The joint
+        // result alone would drop a value that this path keeps to the end while a path that parted
+        // from it for good changes it or stops (e.g. 'if (g()) w = 1; if (w) x = 1;' when g()
+        // returns false).
+        Analyzer::Result updateRangeResult(Token* start, const Token* end) {
+            const Progress p = updateRange(start, end, true);
+            const bool unchanged = p == Progress::Continue && !actions.isModified();
+            setJointResult(outcome(p), end);
+            if (unchanged && (actions.isModified() || terminate != Analyzer::Terminate::None))
+                terminate = Analyzer::Terminate::Partial;
+            return Analyzer::Result{actions, terminate};
+        }
+
+        void setJointResult(const Outcome& paths, const Token* end) {
             // A path that stopped without an escape was not followed to one, but the code can show
             // that there is no way to the end of the range
             const bool escapes = paths.allEscape() ||
@@ -1224,8 +1242,7 @@ Analyzer::Result valueFlowGenericForward(Token* start, const Token* end, const V
     ForwardTraversal ft{a, tokenList, errorLogger, settings};
     if (start)
         ft.analyzer->updateState(start);
-    ft.updateAllPaths(start, end);
-    return Analyzer::Result{ ft.actions, ft.terminate };
+    return ft.updateRangeResult(start, end);
 }
 
 Analyzer::Result valueFlowGenericForward(Token* start, const ValuePtr<Analyzer>& a, const TokenList& tokenList, ErrorLogger& errorLogger, const Settings& settings)

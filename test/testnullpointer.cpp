@@ -3409,6 +3409,37 @@ private:
               "}\n");
         ASSERT_EQUALS("[test.cpp:4:9] -> [test.cpp:14:10]: (warning) Either the condition '!p' is redundant or there is possible null pointer dereference: p. [nullPointerRedundantCheck]\n",
                       errout_str());
+
+        check("bool g();\n" // the path that sets w assigns p, the other path keeps it
+              "void use(int);\n"
+              "void f(const int *p, const int *q) {\n"
+              "    if (!p) {\n"
+              "        bool w = false;\n"
+              "        if (g())\n"
+              "            w = true;\n"
+              "        if (w)\n"
+              "            p = q;\n"
+              "    }\n"
+              "    use(*p);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:9] -> [test.cpp:11:10]: (warning) Either the condition '!p' is redundant or there is possible null pointer dereference: p. [nullPointerRedundantCheck]\n",
+                      errout_str());
+
+        check("bool g();\n" // the path that keeps p returns
+              "void use(int);\n"
+              "void f(const int *p, const int *q) {\n"
+              "    if (!p) {\n"
+              "        bool w = false;\n"
+              "        if (g())\n"
+              "            w = true;\n"
+              "        if (w)\n"
+              "            p = q;\n"
+              "        else\n"
+              "            return;\n"
+              "    }\n"
+              "    use(*p);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 
     void nullpointer_addressOf() { // address of

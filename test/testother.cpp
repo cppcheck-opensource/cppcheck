@@ -973,6 +973,70 @@ private:
         TODO_ASSERT_EQUALS("[test.cpp:3:11] -> [test.cpp:12:15]: (warning) Either the condition 'a==0' is redundant or there is division by zero at line 12. [zerodivcond]\n",
                            "",
                            errout_str());
+
+        // the path that sets w changes a, the other path keeps it
+        check("bool g();\n"
+              "int f(int a) {\n"
+              "    if (a == 0) {\n"
+              "        bool w = false;\n"
+              "        if (g())\n"
+              "            w = true;\n"
+              "        if (w)\n"
+              "            a = 1;\n"
+              "    }\n"
+              "    return 10 / a;\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:3:11] -> [test.cpp:10:15]: (warning) Either the condition 'a==0' is redundant or there is division by zero at line 10. [zerodivcond]\n",
+                      errout_str());
+
+        check("bool g();\n" // the path that keeps a goes through an else block
+              "bool h();\n"
+              "int f(int a) {\n"
+              "    if (a == 0) {\n"
+              "        bool w = false;\n"
+              "        if (g())\n"
+              "            w = true;\n"
+              "        if (w) {\n"
+              "            a = 1;\n"
+              "        } else {\n"
+              "            if (h())\n"
+              "                return 0;\n"
+              "        }\n"
+              "    }\n"
+              "    return 10 / a;\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:11] -> [test.cpp:15:15]: (warning) Either the condition 'a==0' is redundant or there is division by zero at line 15. [zerodivcond]\n",
+                      errout_str());
+
+        check("bool g();\n" // the path that keeps a returns
+              "int f(int a) {\n"
+              "    if (a == 0) {\n"
+              "        bool w = false;\n"
+              "        if (g())\n"
+              "            w = true;\n"
+              "        if (w)\n"
+              "            a = 1;\n"
+              "        if (!w)\n"
+              "            return 0;\n"
+              "    }\n"
+              "    return 10 / a;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("bool g();\n" // every path changes a
+              "int f(int a) {\n"
+              "    if (a == 0) {\n"
+              "        bool w = false;\n"
+              "        if (g())\n"
+              "            w = true;\n"
+              "        if (w)\n"
+              "            a = 1;\n"
+              "        if (!w)\n"
+              "            a = 2;\n"
+              "    }\n"
+              "    return 10 / a;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 
     void zeroDivErrorPath() {
