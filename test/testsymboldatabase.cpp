@@ -3473,6 +3473,15 @@ private:
             const Variable* const s = db->getVariableFromVarId(1);
             ASSERT(s->scope()->definedType->needInitialization == Type::NeedInitialization::False);
         }
+        { // member of a forward declared type with a qualified name
+            GET_SYMBOL_DB_DBG("namespace N { struct T; }\n"
+                              "struct S {\n"
+                              "    N::T t;\n"
+                              "};\n");
+            ASSERT_EQUALS("", errout_str());
+            const Variable* const t = db->getVariableFromVarId(1);
+            ASSERT(t->scope()->definedType->needInitialization == Type::NeedInitialization::False);
+        }
     }
 
     void tryCatch1() {

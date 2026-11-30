@@ -140,6 +140,8 @@ SymbolDatabase::SymbolDatabase(Tokenizer& tokenizer)
     createSymbolDatabaseFunctionScopes();
     createSymbolDatabaseClassAndStructScopes();
     createSymbolDatabaseFunctionReturnTypes();
+    // before the variable symbol table fills in the member types that the first lookup missed
+    createSymbolDatabaseNeedInitialization();
     createSymbolDatabaseVariableSymbolTable();
     createSymbolDatabaseSetScopePointers();
     createSymbolDatabaseSetVariablePointers();
@@ -157,7 +159,6 @@ void SymbolDatabase::finalize()
         return;
 
     createSymbolDatabaseCopyAndMoveConstructors();
-    createSymbolDatabaseNeedInitialization();
     createSymbolDatabaseEscapeFunctions();
     createSymbolDatabaseIncompleteVars();
     createSymbolDatabaseExprIds();
@@ -2156,6 +2157,9 @@ void SymbolDatabase::addSymbolsForNewTokenRanges(const std::vector<std::pair<Tok
         if (scope->isClassOrStruct())
             classAndStructScopes.push_back(scope);
     }
+
+    // the new classes - as in the constructor, before their member types are filled in
+    createSymbolDatabaseNeedInitialization();
 
     // variable symbol table: add the new variables (incremental version of
     // createSymbolDatabaseVariableSymbolTable)
