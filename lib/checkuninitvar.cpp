@@ -1153,6 +1153,27 @@ static bool astIsRhs(const Token *tok)
     return tok && tok->astParent() && tok == tok->astParent()->astOperand2();
 }
 
+// does the destructor of the pointed-to class read members that are not initialized by default?
+static bool isDataReadInDestructor(const ValueType* vt, const Library& library)
+{
+    if (!vt || vt->pointer != 1 || !vt->typeScope)
+        return false;
+    const Function* destructor = vt->typeScope->getDestructor();
+    if (!destructor || !destructor->functionScope)
+        return false;
+    const Scope* body = destructor->functionScope;
+    for (const Token* tok = body->bodyStart; tok != body->bodyEnd; tok = tok->next()) {
+        const Variable* var = tok->variable();
+        if (!var || var->scope() != vt->typeScope || var->isStatic() || var->hasDefault())
+            continue;
+        if (!var->isPointer() && !var->typeStartToken()->isStandardType() && !var->typeStartToken()->isEnumType())
+            continue;
+        if (CheckUninitVarImpl::isVariableUsage(tok, library, var->isPointer(), CheckUninitVarImpl::NO_ALLOC))
+            return true;
+    }
+    return false;
+}
+
 const Token* CheckUninitVarImpl::isVariableUsage(const Token *vartok, const Library& library, bool pointer, Alloc alloc, int indirect)
 {
     const bool cpp = vartok->isCpp();
@@ -1253,8 +1274,8 @@ const Token* CheckUninitVarImpl::isVariableUsage(const Token *vartok, const Libr
             return nullptr;
         if (Token::simpleMatch(valueExpr->astParent(), "return"))
             return nullptr;
-        // deallocating the memory does not read the data
-        if (!derefValue && Token::simpleMatch(valueExpr->astParent(), "delete"))
+        // deallocating the memory does not read the data, but the destructor might do that
+        if (Token::simpleMatch(valueExpr->astParent(), "delete") && !isDataReadInDestructor(valueExpr->valueType(), library))
             return nullptr;
     }
 

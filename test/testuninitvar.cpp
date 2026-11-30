@@ -1948,6 +1948,57 @@ private:
                        "}\n");
         ASSERT_EQUALS("", errout_str());
 
+        // delete => destructor reads uninitialized member
+        checkUninitVar("struct S { int x; ~S() { if (x) {} } };\n"
+                       "void f() {\n"
+                       "    S* s = new S;\n"
+                       "    delete s;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:4:12]: (error) Memory is allocated but not initialized: s [uninitdata]\n", errout_str());
+
+        checkUninitVar("struct S { int x; ~S() { if (x) {} } };\n"
+                       "void f() {\n"
+                       "    S* s = new S[2];\n"
+                       "    delete [] s;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:4:15]: (error) Memory is allocated but not initialized: s [uninitdata]\n", errout_str());
+
+        checkUninitVar("struct S { char* p; ~S() { delete [] p; } };\n"
+                       "void f() {\n"
+                       "    S* s = new S;\n"
+                       "    delete s;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:4:12]: (error) Memory is allocated but not initialized: s [uninitdata]\n", errout_str());
+
+        // delete => destructor does not read uninitialized member
+        checkUninitVar("struct S { int x; };\n"
+                       "void f() {\n"
+                       "    S* s = new S;\n"
+                       "    delete s;\n"
+                       "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        checkUninitVar("struct S { int x; ~S() {} };\n"
+                       "void f() {\n"
+                       "    S* s = new S;\n"
+                       "    delete s;\n"
+                       "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        checkUninitVar("struct S { int x; ~S() { x = 0; } };\n"
+                       "void f() {\n"
+                       "    S* s = new S;\n"
+                       "    delete s;\n"
+                       "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        checkUninitVar("struct S { int x; ~S(); };\n"
+                       "void f() {\n"
+                       "    S* s = new S;\n"
+                       "    delete s;\n"
+                       "}\n");
+        ASSERT_EQUALS("", errout_str());
+
         checkUninitVar("void f() {\n"
                        "    char *s = (char *)malloc(100);\n"
                        "    strcat(s, \"abc\");\n"
