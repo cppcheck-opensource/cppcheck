@@ -89,6 +89,7 @@ private:
         TEST_CASE(checkMissingReturn7); // #14370 - FN try/catch
         TEST_CASE(checkMissingReturn8);
         TEST_CASE(checkMissingReturn9);
+        TEST_CASE(checkMissingReturn10); // #12551
         TEST_CASE(checkMissingReturnStdInt); // #14482 - FN std::int32_t
 
         // std::move for locar variable
@@ -1962,6 +1963,63 @@ private:
               "    else { return {}; }\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+    }
+
+    void checkMissingReturn10() { // #12551
+        check("enum class E { E1, E2 };\n"
+              "template <E type>\n"
+              "static bool f() {\n"
+              "    if constexpr (type == E::E1) {\n"
+              "        return true;\n"
+              "    }\n"
+              "    else if constexpr (type == E::E2) {\n"
+              "        return false;\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("enum class E { E1, E2 };\n"
+              "template <E type>\n"
+              "static bool f() {\n"
+              "    if constexpr (type == E::E1) {\n"
+              "        return true;\n"
+              "    }\n"
+              "    else if constexpr (type == E::E2) {\n"
+              "        return false;\n"
+              "    }\n"
+              "}\n"
+              "int main() {\n"
+              "    return f<E::E1>();\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("enum E { E1, E2, E3 };\n"
+              "bool f(E e) {\n"
+              "    if (e == E1)\n"
+              "        return true;\n"
+              "    else if (e == E2)\n"
+              "        return false;\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:6:21]: (error) Found an exit path from function with non-void return type that has missing return statement [missingReturn]\n", errout_str());
+
+        check("enum E { E1, E2 };\n"
+              "bool f(E e, E g) {\n"
+              "    if (e == E1)\n"
+              "        return true;\n"
+              "    else if (g == E2)\n"
+              "        return false;\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:6:21]: (error) Found an exit path from function with non-void return type that has missing return statement [missingReturn]\n", errout_str());
+
+        check("enum E { E1, E2 };\n"
+              "namespace ns { int x; }\n"
+              "bool f() {\n"
+              "    if (ns::x == E1)\n"
+              "        return true;\n"
+              "    else if (ns::x == E2)\n"
+              "        return false;\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:7:21]: (error) Found an exit path from function with non-void return type that has missing return statement [missingReturn]\n", errout_str());
     }
 
     void checkMissingReturnStdInt() {// #14482 - FN
