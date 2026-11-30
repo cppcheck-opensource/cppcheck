@@ -2369,7 +2369,8 @@ static T* getTokenArgumentFunctionImpl(T* tok, int& argn)
             parent = parent->astParent();
         while (parent && parent->isCast())
             parent = parent->astParent();
-        if (Token::Match(parent, "[+-]") && (astIsPointer(parent) || astIsPointer(tok)))
+        if (Token::Match(parent, "[+-]") && (astIsPointer(parent) ||
+                                             (astIsPointer(tok) && !(astIsPointer(parent->astOperand1()) && astIsPointer(parent->astOperand2())))))
             parent = parent->astParent();
 
         // passing variable to subfunction?

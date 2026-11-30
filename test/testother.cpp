@@ -5113,10 +5113,15 @@ private:
               "void h3(int* p) {\n"
               "    int* q = p;\n"
               "    g(h() - *q);\n"
+              "}\n"
+              "void h4(int* p, int* q) {\n"
+              "    g(p - q);\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:7:14]: (style) Parameter 'p' can be declared as pointer to const [constParameterPointer]\n"
                       "[test.cpp:10:14]: (style) Parameter 'p' can be declared as pointer to const [constParameterPointer]\n"
-                      "[test.cpp:14:10]: (style) Variable 'q' can be declared as pointer to const [constVariablePointer]\n",
+                      "[test.cpp:14:10]: (style) Variable 'q' can be declared as pointer to const [constVariablePointer]\n"
+                      "[test.cpp:17:14]: (style) Parameter 'p' can be declared as pointer to const [constParameterPointer]\n"
+                      "[test.cpp:17:22]: (style) Parameter 'q' can be declared as pointer to const [constParameterPointer]\n",
                       errout_str());
     }
 
