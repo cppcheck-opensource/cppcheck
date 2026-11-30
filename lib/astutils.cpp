@@ -446,8 +446,12 @@ bool isTemporary(const Token* tok, const Library* library, bool unknown)
                isTemporary(tok->astOperand2(), library);
     if (Token::Match(tok, ",|::"))
         return isTemporary(tok->astOperand2(), library);
-    if (tok->isCast() || (tok->isCpp() && isCPPCast(tok)))
-        return isTemporary(tok->astOperand2(), library);
+    if (tok->isCast()) {
+        const Token* op = tok->isBinaryOp() ? tok->astOperand2() : tok->astOperand1();
+        if (tok->valueType() && tok->valueType()->reference != Reference::None)
+            return isTemporary(op, library);
+        return true;
+    }
     if (findLambdaEndToken(tok) != nullptr)
         return true;
     if (Token::Match(tok, ".|[|++|--|%name%|%assign%"))

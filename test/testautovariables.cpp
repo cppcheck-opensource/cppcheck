@@ -1793,10 +1793,19 @@ private:
 
     void returnReference31() // #15291
     {
-        check("int& g(int i) {\n"
+        check("int& f(int i) {\n"
               "    return (int&)i;\n"
+              "}\n"
+              "const int& g(char c) {\n"
+              "    return (int)c;\n"
+              "}\n"
+              "const int& h(char c) {\n"
+              "    return c;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:2:12]: (error) Reference to local variable returned. [returnReference]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:2:12]: (error) Reference to local variable returned. [returnReference]\n"
+                      "[test.cpp:5:12]: (error) Reference to temporary returned. [returnTempReference]\n"
+                      "[test.cpp:8:12]: (error) Reference to local variable returned. [returnReference]\n", // TODO: temporary
+                      errout_str());
     }
 
     void returnReferenceFunction() {
