@@ -5019,6 +5019,58 @@ static bool isStableLoopBound(const Token* boundTok,
     return true;
 }
 
+static bool isAcceptableForLoopControlVar(const Token* tok)
+{
+    if (!Token::Match(tok, "%var%") || tok->varId() == 0)
+        return false;
+
+    const Variable* var = tok->variable();
+    if (var && var->isVolatile())
+        return false;
+
+    if (!tok->valueType()) {
+        // Incomplete type info: allow only non-class C-like locals (not std::atomic, etc.)
+        return !var || !var->isClass();
+    }
+
+    if (tok->valueType()->volatileness != 0)
+        return false;
+
+    // Integral/iterator only — rejects class types such as std::atomic
+    return tok->valueType()->isIntegral() || tok->valueType()->type == ValueType::Type::ITERATOR;
+}
+
+static bool addressOrRefTakenBefore(const Variable* var, const Token* before)
+{
+    if (!var || !var->nameToken() || !before)
+        return false;
+
+    for (const Token* tok = var->nameToken()->next(); tok && tok != before; tok = tok->next()) {
+        if (tok->isUnaryOp("&") && tok->astOperand1() && tok->astOperand1()->varId() == var->declarationId())
+            return true;
+        // Reference bound to the variable: T& r = var
+        if (Token::simpleMatch(tok, "=") && tok->astOperand2() && tok->astOperand2()->varId() == var->declarationId()) {
+            const Token* lhs = tok->astOperand1();
+            if (lhs && lhs->variable() && lhs->variable()->isReference())
+                return true;
+        }
+    }
+    return false;
+}
+
+static bool loopBodyHasCall(const Scope& scope)
+{
+    for (const Token* tok = scope.bodyStart; tok != scope.bodyEnd; tok = tok->next()) {
+        if (const Token* lambdaEnd = findLambdaEndToken(tok)) {
+            tok = lambdaEnd;
+            continue;
+        }
+        if (tok->isName() && Token::simpleMatch(tok->next(), "(") && !tok->isKeyword())
+            return true;
+    }
+    return false;
+}
+
 static const Token* findForLoopControlVar(const Token* initTok, const Token* condTok)
 {
     if (!initTok || !condTok || !condTok->isComparisonOp())
@@ -5031,20 +5083,14 @@ static const Token* findForLoopControlVar(const Token* initTok, const Token* con
     const Variable* var = initLhs->variable();
     if (!var || !var->isLocal() || var->isStatic() || var->isReference() || var->isRValueReference())
         return nullptr;
-
-    auto isAcceptableLoopVar = [](const Token* tok) -> bool {
-        if (!Token::Match(tok, "%var%") || tok->varId() == 0)
-            return false;
-        if (!tok->valueType())
-            return true; // incomplete type info; still allow for C / missing VT
-        return tok->valueType()->isIntegral() || tok->valueType()->type == ValueType::Type::ITERATOR;
-    };
+    if (var->isVolatile())
+        return nullptr;
 
     const Token* op1 = condTok->astOperand1();
     const Token* op2 = condTok->astOperand2();
-    if (isAcceptableLoopVar(op1) && op1->varId() == initLhs->varId())
+    if (isAcceptableForLoopControlVar(op1) && op1->varId() == initLhs->varId())
         return op1;
-    if (isAcceptableLoopVar(op2) && op2->varId() == initLhs->varId())
+    if (isAcceptableForLoopControlVar(op2) && op2->varId() == initLhs->varId())
         return op2;
     return nullptr;
 }
@@ -5085,6 +5131,11 @@ void CheckOtherImpl::checkMissingForLoopIncrement()
                                     ? condTok->astOperand2()
                                     : condTok->astOperand1();
         if (!isStableLoopBound(otherBound, scope.bodyStart, scope.bodyEnd, stepTok, mSettings))
+            continue;
+
+        // Address/reference may have escaped before the loop; a call in the body
+        // might update the variable through that alias.
+        if (addressOrRefTakenBefore(loopVarTok->variable(), forTok) && loopBodyHasCall(scope))
             continue;
 
         if (hasForLoopExit(scope, mSettings.library))

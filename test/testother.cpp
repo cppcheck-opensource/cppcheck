@@ -14809,6 +14809,36 @@ private:
               "  for (int h = 35; h > 5; k++) {}\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:3:3]: (warning) The loop variable 'h' is not updated in this for-loop, so the loop might never terminate. [missingForLoopIncrement]\n", errout_str());
+
+        // Volatile control variable whose address escapes — OK
+        check("void register_flag(volatile int *p);\n"
+              "void f(void) {\n"
+              "  volatile int done;\n"
+              "  register_flag(&done);\n"
+              "  for (done = 0; done == 0;) {}\n"
+              "}\n", dinit(CheckOptions, $.cpp = false));
+        ASSERT_EQUALS("", errout_str());
+
+        // std::atomic control variable — OK
+        check("#include <atomic>\n"
+              "#include <thread>\n"
+              "void f() {\n"
+              "  std::atomic<int> i;\n"
+              "  std::thread t([&]{ i = 10; });\n"
+              "  for (i = 0; i < 10;) {}\n"
+              "  t.join();\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // Address stored in a global pointer, then changed through a call — OK
+        check("int *g;\n"
+              "void tick(void) { (*g)++; }\n"
+              "void f(int n) {\n"
+              "  int i;\n"
+              "  g = &i;\n"
+              "  for (i = 0; i < n;) tick();\n"
+              "}\n", dinit(CheckOptions, $.cpp = false));
+        ASSERT_EQUALS("", errout_str());
     }
 };
 
