@@ -3793,6 +3793,14 @@ static std::set<MathLib::bigint> getSwitchValues(const Token *startbrace, bool &
     return values;
 }
 
+static bool coversAllEnumerators(const Scope *enumScope, const std::set<MathLib::bigint> &values)
+{
+    const std::vector<Enumerator> &list = enumScope->enumeratorList;
+    return std::all_of(list.cbegin(), list.cend(), [&](const Enumerator &e) {
+        return !e.value_known || values.count(e.value);
+    });
+}
+
 bool isExhaustiveSwitch(const Token *startbrace)
 {
     if (!startbrace || !Token::simpleMatch(startbrace->previous(), ") {") || startbrace->scope()->type != ScopeType::eSwitch)
@@ -3813,14 +3821,78 @@ bool isExhaustiveSwitch(const Token *startbrace)
     if (condition->valueType()->type == ValueType::Type::BOOL)
         return switchValues.count(0) && switchValues.count(1);
 
-    if (condition->valueType()->isEnum()) {
-        const std::vector<Enumerator> &enumList = condition->valueType()->typeScope->enumeratorList;
-        return std::all_of(enumList.cbegin(), enumList.cend(), [&](const Enumerator &e) {
-            return !e.value_known || switchValues.count(e.value);
-        });
-    }
+    if (condition->valueType()->isEnum())
+        return coversAllEnumerators(condition->valueType()->typeScope, switchValues);
 
     return false;
+}
+
+static const Token *getEnumeratorTok(const Token *tok)
+{
+    while (Token::simpleMatch(tok, "::"))
+        tok = tok->astOperand2();
+    return (tok && tok->enumerator()) ? tok : nullptr;
+}
+
+static const Token *getNextElseIf(const Token *ifTok)
+{
+    const Token *endBrace = ifTok->linkAt(1)->linkAt(1);
+    if (!Token::simpleMatch(endBrace, "} else { if (") || !endBrace->tokAt(2)->isInsertedBrace())
+        return nullptr;
+    return endBrace->tokAt(3);
+}
+
+static std::vector<const Token *> getIfChainConditions(const Token *ifTok)
+{
+    std::vector<const Token *> conditions;
+    for (; ifTok; ifTok = getNextElseIf(ifTok))
+        conditions.push_back(ifTok->next()->astOperand2());
+    return conditions;
+}
+
+static const Token *getIfChainFinalElse(const Token *ifTok)
+{
+    while (const Token *next = getNextElseIf(ifTok))
+        ifTok = next;
+    const Token *endBrace = ifTok->linkAt(1)->linkAt(1);
+    if (!Token::simpleMatch(endBrace, "} else {"))
+        return nullptr;
+    return endBrace->tokAt(2);
+}
+
+bool isExhaustiveIfChain(const Token *ifTok)
+{
+    if (getIfChainFinalElse(ifTok))
+        return true;
+
+    const Token *expr = nullptr;
+    const Scope *enumScope = nullptr;
+    std::set<MathLib::bigint> values;
+
+    for (const Token *cond : getIfChainConditions(ifTok)) {
+        if (!Token::simpleMatch(cond, "=="))
+            return false;
+
+        const Token *exprTok = cond->astOperand1();
+        const Token *enumTok = getEnumeratorTok(cond->astOperand2());
+        if (!enumTok || !enumTok->enumerator()->value_known)
+            return false;
+
+        if (enumScope && enumScope != enumTok->enumerator()->scope)
+            return false;
+
+        if (exprTok->exprId() == 0 || (expr && expr->exprId() != exprTok->exprId()))
+            return false;
+
+        expr = exprTok;
+        enumScope = enumTok->enumerator()->scope;
+        values.insert(enumTok->enumerator()->value);
+    }
+
+    if (expr->valueType() && expr->valueType()->typeScope != enumScope)
+        return false;
+
+    return coversAllEnumerators(enumScope, values);
 }
 
 bool isUnreachableOperand(const Token *tok)
