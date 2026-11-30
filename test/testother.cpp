@@ -5104,10 +5104,20 @@ private:
               "U g(int* p, int n) {\n"
               "    return *(p + n);\n"
               "}\n"
-              "auto h(int* p) {\n"
+              "auto h1(int* p) {\n"
               "    return *p;\n"
+              "}\n"
+              "void h2(int* p) {\n"
+              "    g(h() + *p);\n"
+              "}\n"
+              "void h3(int* p) {\n"
+              "    int* q = p;\n"
+              "    g(h() - *q);\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:7:13]: (style) Parameter 'p' can be declared as pointer to const [constParameterPointer]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:7:14]: (style) Parameter 'p' can be declared as pointer to const [constParameterPointer]\n"
+                      "[test.cpp:10:14]: (style) Parameter 'p' can be declared as pointer to const [constParameterPointer]\n"
+                      "[test.cpp:14:10]: (style) Variable 'q' can be declared as pointer to const [constVariablePointer]\n",
+                      errout_str());
     }
 
     void constArray() {
