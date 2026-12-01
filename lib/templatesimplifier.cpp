@@ -66,18 +66,27 @@ static Token *skipRequires(Token *tok)
 // is tok the last token of a trailing return type, as in 'auto f() -> T & requires C<T>'?
 static bool isTrailingReturnTypeEnd(const Token *tok)
 {
+    // It is if the tokens from tok backwards form a type that starts right after a '->', and that
+    // '->' comes after the parameter list (or a specifier following it). A '->' after an object,
+    // as in 'p->x', is a member access instead.
+
+    // walk back over the type: names, '::', '&', '&&', '*', template arguments '<..>' and 'decltype(..)'.
+    // The loop stops at the first token that cannot be part of the type, the token before the type.
     while (Token::Match(tok, "%name%|::|&|&&|*|>|)")) {
         if (tok->str() == ">") {
+            // skip the template arguments ('<' and '>' are not linked yet)
             tok = tok->findOpeningBracket();
             if (!tok)
                 return false;
         } else if (tok->str() == ")") {
+            // only 'decltype(..)' ends a type with ')', skip it
             if (!Token::simpleMatch(tok->link()->previous(), "decltype"))
                 return false;
             tok = tok->link()->previous();
         }
         tok = tok->previous();
     }
+    // the type must follow '->' (already simplified to '.')
     if (!tok || tok->str() != "." || tok->originalName() != "->")
         return false;
     // a trailing return type follows the parameter list or a specifier, a member access 'p->x' follows an object
