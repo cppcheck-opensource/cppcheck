@@ -63,6 +63,27 @@ static Token *skipRequires(Token *tok)
     return tok;
 }
 
+// is tok the last token of a trailing return type, as in 'auto f() -> T & requires C<T>'?
+static bool isTrailingReturnTypeEnd(const Token *tok)
+{
+    while (Token::Match(tok, "%name%|::|&|&&|*|>|)")) {
+        if (tok->str() == ">") {
+            tok = tok->findOpeningBracket();
+            if (!tok)
+                return false;
+        } else if (tok->str() == ")") {
+            if (!Token::simpleMatch(tok->link()->previous(), "decltype"))
+                return false;
+            tok = tok->link()->previous();
+        }
+        tok = tok->previous();
+    }
+    if (!tok || tok->str() != "." || tok->originalName() != "->")
+        return false;
+    // a trailing return type follows the parameter list or a specifier, a member access 'p->x' follows an object
+    return Token::Match(tok->previous(), ")|]|const|volatile|noexcept|mutable|&|&&");
+}
+
 namespace {
     class FindToken {
     public:
@@ -3840,7 +3861,8 @@ void TemplateSimplifier::simplifyTemplates(const std::time_t maxtime)
         // Remove concepts/requires
         // TODO concepts are not removed yet
         for (Token *tok = mTokenList.front(); tok; tok = tok->next()) {
-            if (!Token::Match(tok, ")|>|>>|const|noexcept requires %name%|("))
+            if (!Token::Match(tok, ")|>|>>|const|noexcept requires %name%|(") &&
+                !(Token::Match(tok, "%name%|&|&&|* requires %name%|(") && isTrailingReturnTypeEnd(tok)))
                 continue;
             const Token* end = skipRequires(tok->next());
             if (end)
