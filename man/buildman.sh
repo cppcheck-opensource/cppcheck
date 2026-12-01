@@ -1,6 +1,8 @@
 #!/bin/sh
 # To install required tools in debian:
 # sudo apt-get install pandoc texlive-latex-base texlive-fonts-recommended texlive-latex-extra
+# To install required tools in openSUSE:
+# sudo zypper install pandoc-cli texlive-scheme-medium
 # For Windows you can use the MiKTeX installer https://miktex.org/download
 
 set -e

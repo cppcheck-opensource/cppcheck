@@ -31,6 +31,9 @@ The normal Makefile should work.
 Install PCRE2 on Debian/Ubuntu might be needed:
   sudo apt-get install libpcre2-dev
 
+Install PCRE2 on openSUSE might be needed:
+  sudo zypper install pcre2-devel
+
 
 Mac OSX
 -------
