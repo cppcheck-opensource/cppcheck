@@ -6756,6 +6756,7 @@ private:
                             "    auto g() -> S & requires (A<T> || B<T>) { return *this; }\n"
                             "    auto h() -> std::vector<T> * requires A<T>;\n"
                             "    auto i(T t) -> decltype(t) & requires A<T> || B<T>;\n"
+                            "    auto j() noexcept(true) -> int requires A<T> || B<T>;\n"
                             "};";
         const char expected[] = "template < class T > "
                                 "struct S { "
@@ -6763,13 +6764,27 @@ private:
                                 "auto g ( ) . S & { return * this ; } "
                                 "auto h ( ) . std :: vector < T > * ; "
                                 "auto i ( T t ) . decltype ( t ) & ; "
+                                "auto j ( ) noexcept ( true ) . int ; "
                                 "} ;";
         ASSERT_EQUALS(expected, tok(code));
 
         // requires-expression after a member access
-        const char code2[] = "template <class T> bool f(P* p) { return p->x && requires (T t) { t.foo(); }; }";
-        const char expected2[] = "template < class T > bool f ( P * p ) { return p . x && requires ( T t ) { t . foo ( ) ; } ; }";
+        const char code2[] = "template <class T> bool f(P* p, P** a) {\n"
+                             "    return p->x && requires (T t) { t.foo(); } &&\n"
+                             "           a[0]->x && requires (T t) { t.foo(); } &&\n"
+                             "           (*a)->x && requires (T t) { t.foo(); };\n"
+                             "}";
+        const char expected2[] = "template < class T > bool f ( P * p , P * * a ) { "
+                                 "return p . x && requires ( T t ) { t . foo ( ) ; } && "
+                                 "a [ 0 ] . x && requires ( T t ) { t . foo ( ) ; } && "
+                                 "( * a ) . x && requires ( T t ) { t . foo ( ) ; } ; "
+                                 "}";
         ASSERT_EQUALS(expected2, tok(code2));
+
+        // lambda
+        const char code3[] = "template <class T> void g() { auto l = [](int x) -> int requires A<T> || B<T> { return x; }; }";
+        const char expected3[] = "template < class T > void g ( ) { auto l ; l = [ ] ( int x ) . int { return x ; } ; }";
+        ASSERT_EQUALS(expected3, tok(code3));
     }
 
     void explicitBool1() {

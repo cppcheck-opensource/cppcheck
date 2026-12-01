@@ -89,8 +89,17 @@ static bool isTrailingReturnTypeEnd(const Token *tok)
     // the type must follow '->' (already simplified to '.')
     if (!tok || tok->str() != "." || tok->originalName() != "->")
         return false;
-    // a trailing return type follows the parameter list or a specifier, a member access 'p->x' follows an object
-    return Token::Match(tok->previous(), ")|]|const|volatile|noexcept|mutable|&|&&");
+    // a trailing return type follows a specifier or the parameter list, a member access follows an object
+    const Token *prev = tok->previous();
+    if (Token::Match(prev, "const|volatile|noexcept|mutable|&|&&"))
+        return true;
+    if (!Token::simpleMatch(prev, ")"))
+        return false;
+    // the '(' of a parameter list follows the function name, 'noexcept', template parameters or a lambda
+    // introducer, the '(' of an object as in '(*p)->x' follows an operator or a keyword like 'return'.
+    // A call result as in 'f()->x' is not told apart.
+    const Token *beforeParen = prev->link()->previous();
+    return Token::Match(beforeParen, "%name%|>|]") && !Token::Match(beforeParen, "return|throw|co_return|co_yield|co_await");
 }
 
 namespace {
