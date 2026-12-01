@@ -43,7 +43,7 @@ if (BUILD_CLI)
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         COMPONENT applications)
 
-    install(PROGRAMS ${CMAKE_SOURCE_DIR}/htmlreport/cppcheck-htmlreport
+    install(PROGRAMS ${CMAKE_SOURCE_DIR}/reports/htmlreport/cppcheck-htmlreport
         DESTINATION ${CMAKE_INSTALL_BINDIR}
         COMPONENT applications)
 

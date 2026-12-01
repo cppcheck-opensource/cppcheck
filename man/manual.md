@@ -1341,11 +1341,11 @@ The `.cfg` file format is documented in the `Reference: Cppcheck .cfg format` (<
 
 # HTML report
 
-You can convert the XML output from Cppcheck into a HTML report. You'll need Python and the pygments module (<http://pygments.org/>) for this to work. In the Cppcheck source tree there is a folder htmlreport that contains a script that transforms a Cppcheck XML file into HTML output.
+You can convert the XML output from Cppcheck into a HTML report. You'll need Python and the pygments module (<http://pygments.org/>) for this to work. In the Cppcheck source tree there is a folder reports/htmlreport that contains a script that transforms a Cppcheck XML file into HTML output.
 
 This command generates the help screen:
 
-    htmlreport/cppcheck-htmlreport -h
+    reports/htmlreport/cppcheck-htmlreport -h
 
 The output screen says:
 
@@ -1393,6 +1393,53 @@ distributed but the source code should remain private, since access control is
 handled by the hosting service.
 In general, local mode fits air-gapped environments, while remote mode works
 best for CI workflows and large or private repositories.
+
+# Cppcheck Explorer report
+
+The script `reports/explorer/report.py` in the Cppcheck source tree converts Cppcheck XML output into a Cppcheck Explorer report, which you view in a browser. The report has a dashboard with graphs, and a results view where you can filter the warnings and see the related source code. It is designed to be responsive also when there are thousands of warnings.
+
+You only need Python to run the script, no extra modules are required.
+
+## Generating a report
+
+First analyze the code and save the results in a XML file, then generate the report:
+
+    cppcheck --enable=style --xml src 2> results.xml
+    python3 reports/explorer/report.py results.xml -o cppcheck-report
+
+Open `cppcheck-report/index.html` in a browser. No web server is needed. To share the report, copy the whole `cppcheck-report` folder. Note that the report contains the source code.
+
+The source files are searched for in the current folder and in the folder of the XML file. Use `--source-dir` if they are located somewhere else:
+
+    python3 reports/explorer/report.py results.xml --source-dir=path/to/project -o cppcheck-report
+
+## New and old warnings
+
+If you provide the XML results from an earlier analysis as a baseline, then the report shows which warnings are new:
+
+    # Analyze the code and save the results as a baseline
+    cppcheck --enable=style --xml src 2> baseline.xml
+
+    # Later: analyze the code again and compare with the baseline
+    cppcheck --enable=style --xml src 2> results.xml
+    python3 reports/explorer/report.py results.xml --baseline=baseline.xml -o cppcheck-report
+
+## Trend graphs
+
+Save the XML results from each analysis in a folder and use `--history` to get trend graphs. The results are ordered by the date in the filename:
+
+    mkdir -p history
+    cppcheck --enable=style --xml src 2> history/results-2026-05-01.xml
+
+    # Later: analyze the code again and show the trend
+    cppcheck --enable=style --xml src 2> results.xml
+    python3 reports/explorer/report.py results.xml --history=history -o cppcheck-report
+
+If no `--baseline` is given, then the newest report in the history is used as baseline.
+
+To see all options, run:
+
+    python3 reports/explorer/report.py -h
 
 # Check level
 
@@ -1550,15 +1597,30 @@ Example:
 
     cppcheck --premium=metrics test.c --xml-version=3 2> res.xml
 
-We provide a small simple python script that creates a metrics report in CSV format:
+To view the metrics, it is recommended that you generate a [Cppcheck Explorer report](#cppcheck-explorer-report):
+
+    python3 reports/explorer/report.py res.xml -o cppcheck-report
+
+Open `cppcheck-report/index.html` in a browser. The dashboard shows a summary of the metrics and the metrics view shows
+the values for each function and file. Values that exceed the thresholds are highlighted.
+
+The default thresholds are the HIS limits. You can change them by providing a JSON file. Example `thresholds.json`:
+
+    {
+        "cyclomaticComplexity": {"max": 15},
+        "HISCOMF": {"min": 10}
+    }
+
+Use the option `--metrics-thresholds` to load the file:
+
+    python3 reports/explorer/report.py res.xml --metrics-thresholds=thresholds.json -o cppcheck-report
+
+If you want the metrics in CSV format, we provide a small simple python script for that:
 
     python3 HISReport.py -f res.xml -j path/to/cppcheck-id-mapping.json -o test.csv
 
 The `cppcheck-id-mapping.json` is provided in the Cppcheck premium installation folder, i.e.
 `/opt/cppcheckpremium` or `C:\Program Files\Cppcheck Premium`.
-
-We do not have a ready-made solution to generate a HTML/pdf report. You can easily tweak our
-`HISReport.py` script so that it generates HTML and get the report exactly as you want.
 
 ## Licenses
 

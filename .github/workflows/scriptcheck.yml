@@ -107,7 +107,7 @@ jobs:
         if: matrix.python-latest
         run: |
           shopt -s globstar
-          pylint --jobs $(nproc) --py-version 3.7 addons/**/*.py htmlreport/cppcheck-htmlreport htmlreport/**/*.py test/**/*.py tools/**/*.py
+          pylint --jobs $(nproc) --py-version 3.7 addons/**/*.py reports/htmlreport/cppcheck-htmlreport reports/htmlreport/**/*.py test/**/*.py tools/**/*.py
 
       - name: check .json files
         if: matrix.python-latest
@@ -123,8 +123,8 @@ jobs:
         run: |
           shopt -s globstar
           python -m py_compile addons/**/*.py
-          python -m py_compile htmlreport/cppcheck-htmlreport
-          python -m py_compile htmlreport/**/*.py
+          python -m py_compile reports/htmlreport/cppcheck-htmlreport
+          python -m py_compile reports/htmlreport/**/*.py
           python -m py_compile test/**/*.py
           python -m py_compile tools/**/*.py
 
@@ -165,7 +165,7 @@ jobs:
           python -m venv venv
           source venv/bin/activate
           python -m pip install -U pip
-          pip install ./htmlreport/
+          pip install ./reports/htmlreport/
           which cppcheck-htmlreport
           PIP_PACKAGE_TEST=1 test/tools/htmlreport/test_htmlreport.py
           # TODO: does not test the pip binary

@@ -127,7 +127,7 @@ jobs:
       # TODO: include in installer?
       - name: Compile cppcheck-htmlreport executable
         run: |
-          cd htmlreport || exit /b !errorlevel!
+          cd reports\htmlreport || exit /b !errorlevel!
           pyinstaller cppcheck-htmlreport || exit /b !errorlevel!
           del *.spec || exit /b !errorlevel!
 
@@ -153,7 +153,7 @@ jobs:
           del win_installer\files\platforms\*.rng || exit /b !errorlevel!
           del win_installer\files\translations\*.qm || exit /b !errorlevel!
           move build\gui\*.qm win_installer\files\translations || exit /b !errorlevel!
-          copy htmlreport\dist\cppcheck-htmlreport\*.* win_installer\files || exit /b !errorlevel!
+          copy reports\htmlreport\dist\cppcheck-htmlreport\*.* win_installer\files || exit /b !errorlevel!
           :: copy libcrypto-3-x64.dll and libssl-3-x64.dll
           copy %RUNNER_WORKSPACE%\Qt\Tools\OpenSSLv3\Win_x64\bin\lib*.dll win_installer\files || exit /b !errorlevel!
 
