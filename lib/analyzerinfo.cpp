@@ -33,16 +33,23 @@
 
 #include "xml.h"
 
+static bool nextFilesTxtInfo(std::istream& filesTxt, AnalyzerInformation::Info& filesTxtInfo)
+{
+    std::string line;
+    while (std::getline(filesTxt, line)) {
+        if (filesTxtInfo.parse(line))
+            return true;
+        // TODO: report error?
+    }
+    return false;
+}
+
 static AnalyzerInformation::FilesTxt readFilesTxt(std::istream& filesTxt)
 {
     AnalyzerInformation::FilesTxt index;
-    std::string line;
-    while (std::getline(filesTxt, line)) {
-        AnalyzerInformation::Info filesTxtInfo;
-        if (!filesTxtInfo.parse(line))
-            continue; // TODO: report error?
+    AnalyzerInformation::Info filesTxtInfo;
+    while (nextFilesTxtInfo(filesTxt, filesTxtInfo))
         index.emplace(std::make_tuple(filesTxtInfo.sourceFile, filesTxtInfo.cfg, filesTxtInfo.fsFileId), filesTxtInfo.afile);
-    }
     return index;
 }
 
@@ -234,11 +241,8 @@ std::string AnalyzerInformation::skipAnalysis(const tinyxml2::XMLDocument &analy
 std::string AnalyzerInformation::getAnalyzerInfoFileFromFilesTxt(std::istream& filesTxt, const std::string &sourcefile, const std::string &cfg, size_t fsFileId)
 {
     const std::string simplifiedSourcefile = Path::simplifyPath(sourcefile);
-    std::string line;
-    while (std::getline(filesTxt,line)) {
-        AnalyzerInformation::Info filesTxtInfo;
-        if (!filesTxtInfo.parse(line))
-            continue; // TODO: report error?
+    AnalyzerInformation::Info filesTxtInfo;
+    while (nextFilesTxtInfo(filesTxt, filesTxtInfo)) {
         if (filesTxtInfo.sourceFile == simplifiedSourcefile && filesTxtInfo.cfg == cfg && filesTxtInfo.fsFileId == fsFileId)
             return filesTxtInfo.afile;
     }
