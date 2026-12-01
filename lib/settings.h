@@ -31,6 +31,8 @@
 #include <atomic>
 #include <cstdint>
 #include <list>
+#include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <tuple>
@@ -150,6 +152,9 @@ public:
 
     /** @brief --cppcheck-build-dir. Always uses / as path separator. No trailing path separator. */
     std::string buildDir;
+
+    /** AnalyzerInformation::FilesTxt of buildDir, files.txt is read when it is null. Shared so that copying Settings does not copy it. */
+    std::shared_ptr<const std::map<std::tuple<std::string, std::string, std::size_t>, std::string>> buildDirFilesTxt;
 
     /** Is the 'configuration checking' wanted? */
     bool checkConfiguration{};
@@ -590,7 +595,8 @@ public:
         return Settings::mTerminated;
     }
 
-    std::set<std::string> summaryReturn;
+    /** functions that return, from the summaries of buildDir, null until loadSummaries(). Shared so that copying Settings does not copy it. */
+    std::shared_ptr<const std::set<std::string>> summaryReturn;
 
     void loadSummaries();
 

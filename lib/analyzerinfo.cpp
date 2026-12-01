@@ -33,6 +33,25 @@
 
 #include "xml.h"
 
+static AnalyzerInformation::FilesTxt readFilesTxt(std::istream& filesTxt)
+{
+    AnalyzerInformation::FilesTxt index;
+    std::string line;
+    while (std::getline(filesTxt, line)) {
+        AnalyzerInformation::Info filesTxtInfo;
+        if (!filesTxtInfo.parse(line))
+            continue; // TODO: report error?
+        index.emplace(std::make_tuple(filesTxtInfo.sourceFile, filesTxtInfo.cfg, filesTxtInfo.fsFileId), filesTxtInfo.afile);
+    }
+    return index;
+}
+
+static std::string findAfile(const AnalyzerInformation::FilesTxt& index, const std::string &sourcefile, const std::string &cfg, std::size_t fsFileId)
+{
+    const auto it = index.find(std::make_tuple(Path::simplifyPath(sourcefile), cfg, fsFileId));
+    return it == index.end() ? "" : it->second;
+}
+
 // Not XMLDocument::LoadFile(): with MSVC it denies writing, and addons inherit the handle (#15207)
 static tinyxml2::XMLError loadFile(tinyxml2::XMLDocument &doc, const std::string &filename)
 {
@@ -69,6 +88,12 @@ void AnalyzerInformation::writeFilesTxt(const std::string &buildDir, const std::
     fout << getFilesTxt(sourcefiles, fileSettings);
 }
 
+std::shared_ptr<const AnalyzerInformation::FilesTxt> AnalyzerInformation::getFilesTxtIndex(const std::list<std::string> &sourcefiles, const std::list<FileSettings> &fileSettings)
+{
+    std::istringstream istr(getFilesTxt(sourcefiles, fileSettings));
+    return std::make_shared<const FilesTxt>(readFilesTxt(istr));
+}
+
 void AnalyzerInformation::writeIncludes(const std::set<std::string> &files)
 {
     if (!files.empty() && mOutputStream.is_open()) {
@@ -90,7 +115,7 @@ std::set<std::string> AnalyzerInformation::getIncludes(const std::string &buildD
     if (buildDir.empty() || sourcefile.empty())
         return files;
 
-    const std::string analyzerInfoFile = AnalyzerInformation::getAnalyzerInfoFile(buildDir, sourcefile, cfg, fsFileId);
+    const std::string analyzerInfoFile = AnalyzerInformation::getAnalyzerInfoFile(mFilesTxt, buildDir, sourcefile, cfg, fsFileId);
 
     tinyxml2::XMLDocument analyzerInfoDoc;
     if (loadFile(analyzerInfoDoc, analyzerInfoFile) != tinyxml2::XML_SUCCESS)
@@ -222,12 +247,21 @@ std::string AnalyzerInformation::getAnalyzerInfoFileFromFilesTxt(std::istream& f
 
 std::string AnalyzerInformation::getAnalyzerInfoFile(const std::string &buildDir, const std::string &sourcefile, const std::string &cfg, std::size_t fsFileId)
 {
-    std::ifstream fin(Path::join(buildDir, "files.txt"));
-    if (fin.is_open()) {
-        const std::string& ret = getAnalyzerInfoFileFromFilesTxt(fin, sourcefile, cfg, fsFileId);
-        if (!ret.empty())
-            return Path::join(buildDir, ret);
+    return getAnalyzerInfoFile(nullptr, buildDir, sourcefile, cfg, fsFileId);
+}
+
+std::string AnalyzerInformation::getAnalyzerInfoFile(const FilesTxt *filesTxt, const std::string &buildDir, const std::string &sourcefile, const std::string &cfg, std::size_t fsFileId)
+{
+    std::string afile;
+    if (!filesTxt) {
+        std::ifstream fin(Path::join(buildDir, "files.txt"));
+        if (fin.is_open())
+            afile = getAnalyzerInfoFileFromFilesTxt(fin, sourcefile, cfg, fsFileId);
+    } else {
+        afile = findAfile(*filesTxt, sourcefile, cfg, fsFileId);
     }
+    if (!afile.empty())
+        return Path::join(buildDir, afile);
 
     const std::string::size_type pos = sourcefile.rfind('/');
     std::string filename;
@@ -247,7 +281,7 @@ bool AnalyzerInformation::analyzeFile(const std::string &buildDir, const std::st
     if (buildDir.empty() || sourcefile.empty())
         return true;
 
-    const std::string analyzerInfoFile = AnalyzerInformation::getAnalyzerInfoFile(buildDir,sourcefile,cfg,fsFileId);
+    const std::string analyzerInfoFile = AnalyzerInformation::getAnalyzerInfoFile(mFilesTxt, buildDir, sourcefile, cfg, fsFileId);
 
     {
         tinyxml2::XMLDocument analyzerInfoDoc;
@@ -380,7 +414,7 @@ void AnalyzerInformation::reopen(const std::string &buildDir, const std::string 
     if (buildDir.empty() || sourcefile.empty())
         return;
 
-    const std::string analyzerInfoFile = AnalyzerInformation::getAnalyzerInfoFile(buildDir,sourcefile,cfg,fsFileId);
+    const std::string analyzerInfoFile = AnalyzerInformation::getAnalyzerInfoFile(mFilesTxt, buildDir, sourcefile, cfg, fsFileId);
     std::ifstream ifs(analyzerInfoFile);
     if (!ifs.is_open())
         return;

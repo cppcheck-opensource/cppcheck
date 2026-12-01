@@ -277,6 +277,13 @@ int CppCheckExecutor::check(int argc, const char* const argv[])
     mFiles = parser.getFiles();
     mFileSettings = parser.getFileSettings();
 
+    if (!settings.buildDir.empty()) {
+        std::list<std::string> fileNames;
+        for (auto i = mFiles.cbegin(); i != mFiles.cend(); ++i)
+            fileNames.emplace_back(i->path());
+        settings.buildDirFilesTxt = AnalyzerInformation::getFilesTxtIndex(fileNames, mFileSettings);
+    }
+
     const int ret = check_wrapper(settings, supprs);
 
     return ret;
@@ -382,7 +389,7 @@ bool CppCheckExecutor::reportUnmatchedSuppressions(const Settings &settings, con
         // TODO: what if sourcefile is empty?
 
         for (const AnalyzerInfoId &id : ids) {
-            AnalyzerInformation analyzerInfo;
+            AnalyzerInformation analyzerInfo(settings.buildDirFilesTxt.get());
             // FIXME: this is a horrible hack
             // we need to "re-open" the file so we can add the unmatchedSuppression findings.
             // we cannot keep it open conditionally because the whole program analysis reads the XML.
