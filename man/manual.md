@@ -1341,7 +1341,18 @@ The `.cfg` file format is documented in the `Reference: Cppcheck .cfg format` (<
 
 # HTML report
 
-You can convert the XML output from Cppcheck into a HTML report. You'll need Python and the pygments module (<http://pygments.org/>) for this to work. In the Cppcheck source tree there is a folder reports/htmlreport that contains a script that transforms a Cppcheck XML file into HTML output.
+## Overview
+
+Using AI, you can easily and quickly create a script that converts the Cppcheck XML output into a nice-looking HTML report with any features you want.
+
+We provide 2 ready made scripts:
+
+ * htmlreport: results view
+ * explorer: dashboard, results view, metrics (if available)
+
+## htmlreport
+
+The script `cppcheck-htmlreport` converts a Cppcheck XML file into a HTML output. You'll need Python and the pygments module (<http://pygments.org/>) for this to work.
 
 This command generates the help screen:
 
@@ -1374,7 +1385,7 @@ or
     cppcheck-htmlreport --file=err.xml --report-dir=test1 \
          --source-dir=https://github.com/<username>/<repo>/blob/<branch>/
 
-## Choosing between local annotated HTML and remote repository links
+### Choosing between local annotated HTML and remote repository links
 
 `cppcheck-htmlreport` supports two modes for linking to source files:
 
@@ -1394,26 +1405,26 @@ handled by the hosting service.
 In general, local mode fits air-gapped environments, while remote mode works
 best for CI workflows and large or private repositories.
 
-# Cppcheck Explorer report
+## Explorer report
 
-The script `reports/explorer/report.py` in the Cppcheck source tree converts Cppcheck XML output into a Cppcheck Explorer report, which you view in a browser. The report has a dashboard with graphs, and a results view where you can filter the warnings and see the related source code. It is designed to be responsive also when there are thousands of warnings.
+The script `reports/explorer/report.py` creates a Cppcheck Explorer report. The report has a dashboard with graphs, and a results view where you can filter the warnings and see the related source code. If the XML file contains metrics, these are shown as well. The report is designed to be responsive also when there are thousands of warnings.
 
 You only need Python to run the script, no extra modules are required.
 
-## Generating a report
+### Generating a report
 
-First analyze the code and save the results in a XML file, then generate the report:
+First analyze the code and save the results in an XML file, then generate the report:
 
     cppcheck --enable=style --xml src 2> results.xml
     python3 reports/explorer/report.py results.xml -o cppcheck-report
 
-Open `cppcheck-report/index.html` in a browser. No web server is needed. To share the report, copy the whole `cppcheck-report` folder. Note that the report contains the source code.
+Open `cppcheck-report/index.html` in a browser. To share the report, copy the whole `cppcheck-report` folder. Note that the report contains the source code.
 
 The source files are searched for in the current folder and in the folder of the XML file. Use `--source-dir` if they are located somewhere else:
 
     python3 reports/explorer/report.py results.xml --source-dir=path/to/project -o cppcheck-report
 
-## New and old warnings
+### New and old warnings
 
 If you provide the XML results from an earlier analysis as a baseline, then the report shows which warnings are new:
 
@@ -1424,7 +1435,7 @@ If you provide the XML results from an earlier analysis as a baseline, then the 
     cppcheck --enable=style --xml src 2> results.xml
     python3 reports/explorer/report.py results.xml --baseline=baseline.xml -o cppcheck-report
 
-## Trend graphs
+### Trend graphs
 
 Save the XML results from each analysis in a folder and use `--history` to get trend graphs. The results are ordered by the date in the filename:
 
@@ -1436,6 +1447,34 @@ Save the XML results from each analysis in a folder and use `--history` to get t
     python3 reports/explorer/report.py results.xml --history=history -o cppcheck-report
 
 If no `--baseline` is given, then the newest report in the history is used as baseline.
+
+::: {.content-visible when-profile="premium"}
+
+### Metrics
+
+To generate metrics, add option `--premium=metrics`. The metrics are saved in the XML v3 report.
+Example:
+
+    cppcheck --premium=metrics test.c --xml-version=3 2> res.xml
+    python3 reports/explorer/report.py res.xml -o cppcheck-report
+
+The dashboard shows a summary of the metrics and the metrics view shows the values for each
+function and file. Values that exceed the thresholds are highlighted.
+
+The default thresholds are the HIS limits. You can change them by providing a JSON file. Example `thresholds.json`:
+
+    {
+        "cyclomaticComplexity": {"max": 15},
+        "HISCOMF": {"min": 10}
+    }
+
+Use the option `--metrics-thresholds` to load the file:
+
+    python3 reports/explorer/report.py res.xml --metrics-thresholds=thresholds.json -o cppcheck-report
+
+:::
+
+### All options
 
 To see all options, run:
 
@@ -1597,23 +1636,7 @@ Example:
 
     cppcheck --premium=metrics test.c --xml-version=3 2> res.xml
 
-To view the metrics, it is recommended that you generate a [Cppcheck Explorer report](#cppcheck-explorer-report):
-
-    python3 reports/explorer/report.py res.xml -o cppcheck-report
-
-Open `cppcheck-report/index.html` in a browser. The dashboard shows a summary of the metrics and the metrics view shows
-the values for each function and file. Values that exceed the thresholds are highlighted.
-
-The default thresholds are the HIS limits. You can change them by providing a JSON file. Example `thresholds.json`:
-
-    {
-        "cyclomaticComplexity": {"max": 15},
-        "HISCOMF": {"min": 10}
-    }
-
-Use the option `--metrics-thresholds` to load the file:
-
-    python3 reports/explorer/report.py res.xml --metrics-thresholds=thresholds.json -o cppcheck-report
+A report that shows the metrics can be created, for example see the chapter [Explorer report](#explorer-report).
 
 If you want the metrics in CSV format, we provide a small simple python script for that:
 
