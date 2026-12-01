@@ -2032,6 +2032,23 @@ private:
         ASSERT_EQUALS(1U, values.size());
         ASSERT(values.back().isImpossible());
 
+        // the overflow of a member whose own size overflows must not be lost either
+        code = "struct B { int i; };\n"
+               "struct Inner { char m[0x100000000][0x100000000]; };\n"
+               "struct D : B { Inner in; };\n"
+               "x = sizeof(D);\n";
+        values = tokenValues(code, "( D");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT(values.back().isImpossible());
+
+        code = "struct B { int i; };\n"
+               "struct Inner { int m[0x4000000000000001]; };\n"
+               "struct D : B { Inner in[2]; };\n"
+               "x = sizeof(D);\n";
+        values = tokenValues(code, "( D");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT(values.back().isImpossible());
+
         // the number of bits of an array after a bitfield does not fit in a size_t,
         // the array must not be counted as part of the bitfield
         code = "struct S { int a : 8; char c[0x2000000000000000]; };\n"

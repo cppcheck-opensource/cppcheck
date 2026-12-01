@@ -8906,7 +8906,8 @@ size_t ValueType::getSizeOf( const Settings& settings, Accuracy accuracy, SizeOf
                 return v;
             });
         }
-        if (accuracy == Accuracy::ExactOrZero && (overflow || (total == 0 && !result.success)))
+        // the member sizes are not known exactly, the base class sizes must not be returned alone
+        if (accuracy == Accuracy::ExactOrZero && (overflow || !result.success))
             return 0;
         total = std::max(size_t{1}, total);
         size_t align = getAlignOf(*this, settings, accuracy, sizeOf);

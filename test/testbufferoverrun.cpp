@@ -5089,6 +5089,15 @@ private:
               "}\n", settings0);
         ASSERT_EQUALS("", errout_str());
 
+        check("struct B { int i; };\n"
+              "struct Inner { char m[0x100000000][0x100000000]; };\n"
+              "struct D : B { Inner in; };\n"
+              "void f() {\n"
+              "    D d;\n"
+              "    memset(&d, 0, 10);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("", errout_str());
+
         // an array after a bitfield must not be counted as part of the bitfield
         check("struct S { int a : 8; char c[0x2000000000000000]; };\n"
               "void f() {\n"
