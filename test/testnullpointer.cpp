@@ -3440,6 +3440,33 @@ private:
               "    use(*p);\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("bool g();\n" // w is set in a loop
+              "void use(int);\n"
+              "void f(const int *p, const int *q, int n) {\n"
+              "    if (!p) {\n"
+              "        bool w = false;\n"
+              "        for (int i = 0; i < n; i++) {\n"
+              "            if (g())\n"
+              "                w = true;\n"
+              "        }\n"
+              "        if (w)\n"
+              "            p = q;\n"
+              "    }\n"
+              "    use(*p);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:9] -> [test.cpp:13:10]: (warning) Either the condition '!p' is redundant or there is possible null pointer dereference: p. [nullPointerRedundantCheck]\n",
+                      errout_str());
+
+        check("void use(int);\n" // p is only possibly null in the block, and w may depend on it
+              "void f(const int *p, const int *q, bool b, bool w) {\n"
+              "    if (!p || b) {\n"
+              "        if (w)\n"
+              "            p = q;\n"
+              "    }\n"
+              "    use(*p);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 
     void nullpointer_addressOf() { // address of

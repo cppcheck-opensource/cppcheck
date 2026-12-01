@@ -1037,6 +1037,59 @@ private:
               "    return 10 / a;\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("bool g();\n" // w is set in a loop
+              "int f(int a, int n) {\n"
+              "    if (a == 0) {\n"
+              "        bool w = false;\n"
+              "        for (int i = 0; i < n; i++) {\n"
+              "            if (g())\n"
+              "                w = true;\n"
+              "        }\n"
+              "        if (w)\n"
+              "            a = 1;\n"
+              "    }\n"
+              "    return 10 / a;\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:3:11] -> [test.cpp:12:15]: (warning) Either the condition 'a==0' is redundant or there is division by zero at line 12. [zerodivcond]\n",
+                      errout_str());
+
+        check("bool g();\n" // w is set in a do-while loop
+              "int f(int a, int n) {\n"
+              "    if (a == 0) {\n"
+              "        bool w = false;\n"
+              "        do {\n"
+              "            if (g())\n"
+              "                w = true;\n"
+              "        } while (n--);\n"
+              "        if (w)\n"
+              "            a = 1;\n"
+              "    }\n"
+              "    return 10 / a;\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:3:11] -> [test.cpp:12:15]: (warning) Either the condition 'a==0' is redundant or there is division by zero at line 12. [zerodivcond]\n",
+                      errout_str());
+
+        check("int f(int a, bool w) {\n" // a is kept when w is false
+              "    if (a == 0) {\n"
+              "        if (w)\n"
+              "            a = 1;\n"
+              "    }\n"
+              "    return 10 / a;\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:2:11] -> [test.cpp:6:15]: (warning) Either the condition 'a==0' is redundant or there is division by zero at line 6. [zerodivcond]\n",
+                      errout_str());
+
+        check("int f(int a, bool w) {\n" // both blocks change a
+              "    if (a == 0) {\n"
+              "        if (w)\n"
+              "            a = 1;\n"
+              "        else\n"
+              "            a = 2;\n"
+              "    }\n"
+              "    return 10 / a;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 
     void zeroDivErrorPath() {

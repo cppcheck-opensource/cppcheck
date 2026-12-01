@@ -655,14 +655,21 @@ namespace {
                 std::accumulate(branches.cbegin(), branches.cend(), Analyzer::Action{}, [](Analyzer::Action a, const Branch& branch) {
                 return a | branch.action;
             });
-            actions |= action;
+            // With a split the block of a fork is not on this path
+            for (const Branch& branch : branches) {
+                if (split && branch.traversal != this)
+                    parted.action |= branch.action;
+                else
+                    actions |= branch.action;
+            }
             const bool jumps = std::any_of(branches.cbegin(), branches.cend(), std::mem_fn(&Branch::hasGoto));
             const bool reachesEnd = std::all_of(branches.cbegin(), branches.cend(), [this](const Branch& branch) {
                 return branch.traversal != this || branch.reachesEnd;
             });
             Progress progress = reachesEnd ? Progress::Continue : Progress::Break;
             if (reachesEnd) {
-                if (std::any_of(branches.cbegin(), branches.cend(), std::mem_fn(&Branch::isDead)) && conditional && stopUpdates())
+                if (std::any_of(branches.cbegin(), branches.cend(), std::mem_fn(&Branch::isDead)) && conditional &&
+                    (stopUpdates() || action.isModified()))
                     progress = Break(Analyzer::Terminate::Conditional);
                 else if (!lowerAfterBranches(*analyzer, branches) || jumps)
                     progress = Break(Analyzer::Terminate::Bail);

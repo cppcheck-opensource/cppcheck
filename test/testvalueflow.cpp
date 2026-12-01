@@ -4144,6 +4144,32 @@ private:
                "}\n";
         ASSERT_EQUALS(false, testValueOfX(code, 9U, 0));
 
+        // w is set in a loop, where the paths do not part: the condition on w is undecided
+        code = "bool g();\n"
+               "int f(int x, int n) {\n"
+               "    if (x == 0) {\n"
+               "        bool w = false;\n"
+               "        for (int i = 0; i < n; i++) { if (g()) w = true; }\n"
+               "        if (w) x = 1;\n"
+               "    }\n"
+               "    return x;\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfX(code, 8U, 0));
+        ASSERT_EQUALS(false, testValueOfXKnown(code, 8U, 0));
+
+        // .. and the value is gone when the path that keeps x returns
+        code = "bool g();\n"
+               "int f(int x, int n) {\n"
+               "    if (x == 0) {\n"
+               "        bool w = false;\n"
+               "        for (int i = 0; i < n; i++) { if (g()) w = true; }\n"
+               "        if (w) x = 1;\n"
+               "        else return 0;\n"
+               "    }\n"
+               "    return x;\n"
+               "}\n";
+        ASSERT_EQUALS(false, testValueOfX(code, 9U, 0));
+
         // one path through the loop body stops at the switch: x is still known after the loop,
         // which is only left when the condition is false
         code = "bool g();\n"
