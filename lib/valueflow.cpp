@@ -1634,7 +1634,8 @@ static bool hasInteriorCapture(const ValueFlow::Value& v, int depth = 4)
 static ValueFlow::Value::LifetimeKind getReturnedLifetimeKind(const ValueFlow::Value& v, bool interior)
 {
     const ValueFlow::Value::LifetimeKind kind = v.lifetimeKind;
-    if (kind == ValueFlow::Value::LifetimeKind::Address && interior)
+    // A pointer or an iterator to a part of the object is not a pointer or an iterator to the object itself
+    if ((kind == ValueFlow::Value::LifetimeKind::Address || kind == ValueFlow::Value::LifetimeKind::Iterator) && interior)
         return ValueFlow::Value::LifetimeKind::Object;
     // The captured token is in the called function so the capture cannot be followed from the result
     if ((kind == ValueFlow::Value::LifetimeKind::SubObject || kind == ValueFlow::Value::LifetimeKind::Lambda) &&
@@ -2477,7 +2478,7 @@ struct LifetimeStore {
             value.lifetimeScope = ValueFlow::Value::LifetimeScope::Local;
             value.tokvalue = lt.token;
             value.errorPath = std::move(er);
-            value.lifetimeKind = getKind(tok, lt.token, type);
+            value.lifetimeKind = getKind(tok, lt, type);
             value.setInconclusive(lt.inconclusive || inconclusive);
             // Don't add the value a second time
             if (std::find(tok->values().cbegin(), tok->values().cend(), value) != tok->values().cend())
@@ -2536,7 +2537,7 @@ struct LifetimeStore {
                 value.tokvalue = lt.token;
                 value.capturetok = argtok;
                 value.errorPath = er;
-                value.lifetimeKind = getKind(tok, lt.token, type);
+                value.lifetimeKind = getKind(tok, lt, type);
                 value.setInconclusive(inconclusive || lt.inconclusive);
                 value.lifetimeScope = ValueFlow::Value::LifetimeScope::Argument;
 
@@ -2572,7 +2573,7 @@ struct LifetimeStore {
                 value.tokvalue = lt.token;
                 value.capturetok = argtok;
                 value.errorPath = std::move(er);
-                value.lifetimeKind = getKind(tok, lt.token, byValKind ? byValKind(v.lifetimeKind) : type);
+                value.lifetimeKind = getKind(tok, lt, byValKind ? byValKind(v.lifetimeKind) : type);
                 value.setInconclusive(lt.inconclusive || v.isInconclusive() || inconclusive);
                 // Don't add the value a second time
                 if (std::find(tok->values().cbegin(), tok->values().cend(), value) != tok->values().cend())
@@ -2670,13 +2671,16 @@ private:
     }
 
     ValueFlow::Value::LifetimeKind getKind(const Token* tok,
-                                           const Token* lifetimeTok,
+                                           const ValueFlow::LifetimeToken& lt,
                                            ValueFlow::Value::LifetimeKind kind) const
     {
+        // An iterator to a member or an element is not an iterator to the object that the lifetime token refers to
+        if (kind == ValueFlow::Value::LifetimeKind::Iterator && !lt.addressOf)
+            kind = ValueFlow::Value::LifetimeKind::Object;
         if (!keepKind)
             return kind;
         const auto it = std::find_if(tok->values().cbegin(), tok->values().cend(), [&](const ValueFlow::Value& v) {
-            return v.isLifetimeValue() && v.tokvalue == lifetimeTok;
+            return v.isLifetimeValue() && v.tokvalue == lt.token;
         });
         return it == tok->values().cend() ? kind : it->lifetimeKind;
     }

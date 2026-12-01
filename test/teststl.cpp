@@ -2453,6 +2453,86 @@ private:
               "}\n");
         ASSERT_EQUALS("[test.cpp:4:7]: (error) Iterator 'g1().begin()' referring to temporary container 'g1()' is used with temporary container 'g1()'. [mismatchingContainerIterator]\n",
                       errout_str());
+
+        // An iterator to a member container is not an iterator to the object
+        check("struct A {\n"
+              "    std::vector<int> v;\n"
+              "    std::vector<int>::iterator find() { return v.begin(); }\n"
+              "};\n"
+              "void f(A& a) {\n"
+              "    auto it = a.find();\n"
+              "    if (it == a.v.end())\n"
+              "        return;\n"
+              "    a.v.erase(it);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct A {\n"
+              "    std::vector<int> v;\n"
+              "    std::vector<int>::iterator find() { return v.begin(); }\n"
+              "};\n"
+              "struct B {\n"
+              "    std::unique_ptr<A> d;\n"
+              "    void f() {\n"
+              "        auto it = d->find();\n"
+              "        if (it == d->v.end())\n"
+              "            return;\n"
+              "        d->v.erase(it);\n"
+              "    }\n"
+              "};\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct A {\n"
+              "    std::vector<int> v;\n"
+              "    std::vector<int>::iterator find() { return v.begin(); }\n"
+              "};\n"
+              "void f(std::map<int, A>& m) {\n"
+              "    for (auto it = m.begin(); it != m.end(); ++it) {\n"
+              "        A& a = it->second;\n"
+              "        auto i = a.find();\n"
+              "        if (i != a.v.end()) {}\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct A { std::vector<int> v; };\n"
+              "std::vector<int>::iterator first(std::vector<int>& x) { return x.begin(); }\n"
+              "void f(A& a) {\n"
+              "    std::vector<int>& r = a.v;\n"
+              "    auto it = first(r);\n"
+              "    if (it == a.v.end())\n"
+              "        return;\n"
+              "    a.v.erase(it);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct A { std::vector<int> v; };\n"
+              "std::vector<int>::iterator first(std::vector<int>& x) { return x.begin(); }\n"
+              "void f(std::vector<A>& as) {\n"
+              "    for (A& a : as) {\n"
+              "        auto it = first(a.v);\n"
+              "        if (it != a.v.end()) {}\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct A { std::vector<int> v; };\n"
+              "std::vector<int>::iterator first(std::vector<int>& x [[clang::lifetimebound]]);\n"
+              "void f(A& a) {\n"
+              "    auto it = first(a.v);\n"
+              "    if (it == a.v.end())\n"
+              "        return;\n"
+              "    a.v.erase(it);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("std::vector<int>::iterator first(std::vector<int>& x) { return x.begin(); }\n"
+              "void f(std::vector<int>& v, std::vector<int>& w) {\n"
+              "    auto it = first(v);\n"
+              "    if (it != w.end()) {}\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:3:21]: (error) Iterators of different containers 'v' and 'w' are used together. [mismatchingContainers]\n",
+                      errout_str());
     }
 
     void eraseIteratorOutOfBounds() {
