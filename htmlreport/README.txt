@@ -9,4 +9,8 @@ If you are using a Debian based Linux system, the pygments package can be
 installed by following command:
 $ sudo apt-get install python-pygments
 
+If you are using an openSUSE Linux system, the pygments package can be
+installed by following command:
+$ sudo zypper install python3-Pygments
+
 For more information run './cppcheck-htmlreport --help'
