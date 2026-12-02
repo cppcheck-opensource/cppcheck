@@ -16,6 +16,10 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+import sys
+
+import pytest
+
 from donate_cpu_lib import *
 
 def _test_library_includes(tmpdir, libs, content, libinc_obj=None):
@@ -66,3 +70,59 @@ def test_match_multiple_time(tmpdir):
     # there was a bug that we would only match each library once successfully
     _test_library_includes(tmpdir, ['posix', 'gnu', 'bsd', 'zlib'], '#include <zlib.h>', libinc)
     _test_library_includes(tmpdir, ['posix', 'gnu', 'bsd', 'zlib'], '#include <zlib.h>', libinc)
+
+def test_get_assertion_failures():
+    assert get_assertion_failures('') == []
+    assert get_assertion_failures('Checking file.cpp ...\n') == []
+    glibc_msg = "cppcheck: build/symboldatabase.cpp:6760: bool Variable::arrayDimensions(const Settings&, bool&): Assertion `dimension_.tok->values().size() == 1' failed."
+    # the program name is removed
+    msg = "build/symboldatabase.cpp:6760: bool Variable::arrayDimensions(const Settings&, bool&): Assertion `dimension_.tok->values().size() == 1' failed."
+    assert get_assertion_failures('Checking file.cpp ...\n' + glibc_msg + '\n') == [msg]
+    # same message twice => reported once
+    assert get_assertion_failures(glibc_msg + '\n' + glibc_msg + '\n') == [msg]
+    # not an assertion failure message
+    assert get_assertion_failures("Assertion `x' failed.\n") == []
+    assert get_assertion_failures("file.cpp:1:2: style: Assertion `x' failed. [id]\n") == []
+
+def _write_script(path, content):
+    with open(path, 'wt') as f:
+        f.write('#!/usr/bin/env python3\nimport sys\n' + content)
+    os.chmod(path, 0o755)
+
+def _scan_package_assertion_failures(tmpdir, monkeypatch, gdb_stdout):
+    # -j2 run: two child processes crash with an assertion failure
+    _write_script(os.path.join(str(tmpdir), 'cppcheck'),
+                  'sys.stderr.write("cppcheck: lib/checkb.cpp:20: void checkB(): Assertion `y\' failed.\\n"\n'
+                  '                 "cppcheck: lib/checka.cpp:10: void checkA(): Assertion `x == 1\' failed.\\n"\n'
+                  '                 "src/a.c:0:0: error: Internal error: Child process crashed with signal 6 [cppcheckError]\\n"\n'
+                  '                 "src/b.c:0:0: error: Internal error: Child process crashed with signal 6 [cppcheckError]\\n")\n'
+                  'sys.exit(1)\n')
+    # gdb run on src/a.c
+    _write_script(os.path.join(str(tmpdir), 'gdb'),
+                  'sys.stdout.write({!r})\n'.format(gdb_stdout) +
+                  'sys.stderr.write("cppcheck: lib/checka.cpp:10: void checkA(): Assertion `x == 1\' failed.\\n")\n')
+    monkeypatch.setenv('PATH', str(tmpdir) + os.pathsep + os.environ['PATH'])
+    monkeypatch.setattr('donate_cpu_lib.__jobs', '-j2')
+    returncode, stacktrace, _, _, _, _ = scan_package(str(tmpdir), str(tmpdir), [])
+    assert returncode == -6
+    return stacktrace
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='uses executable Python scripts as fake cppcheck and gdb')
+def test_scan_package_assertion_failure(tmpdir, monkeypatch):
+    # only the assertion failure from the gdb run is put in the stack trace
+    stacktrace = _scan_package_assertion_failures(tmpdir, monkeypatch,
+                                                  'Checking src/a.c ...\n\nProgram received signal SIGABRT, Aborted.\n'
+                                                  '#0  0x00007ffff7845b7e in abort () from /lib/x86_64-linux-gnu/libc.so.6\n')
+    assert stacktrace == 'Checking src/a.c ...\n\n' \
+                         "lib/checka.cpp:10: void checkA(): Assertion `x == 1' failed.\n" \
+                         'Program received signal SIGABRT, Aborted.\n' \
+                         '#0  0x00007ffff7845b7e in abort () from /lib/x86_64-linux-gnu/libc.so.6\n'
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='uses executable Python scripts as fake cppcheck and gdb')
+def test_scan_package_assertion_failure_no_gdb_stacktrace(tmpdir, monkeypatch):
+    # no stack trace from gdb => the assertion failures from the first run are used
+    stacktrace = _scan_package_assertion_failures(tmpdir, monkeypatch, '')
+    assert stacktrace == "lib/checkb.cpp:20: void checkB(): Assertion `y' failed.\n" \
+                         "lib/checka.cpp:10: void checkA(): Assertion `x == 1' failed.\n" \
+                         'src/a.c:0:0: error: Internal error: Child process crashed with signal 6 [cppcheckError]\n' \
+                         'src/b.c:0:0: error: Internal error: Child process crashed with signal 6 [cppcheckError]\n'

@@ -241,6 +241,8 @@ private:
         TEST_CASE(vardecl34);
         TEST_CASE(vardecl35);
         TEST_CASE(vardecl36);
+        TEST_CASE(vardecl37);
+        TEST_CASE(vardecl38);
         TEST_CASE(vardecl_stl_1);
         TEST_CASE(vardecl_stl_2);
         TEST_CASE(vardecl_stl_3);
@@ -252,6 +254,7 @@ private:
         TEST_CASE(vardecl_par2);    // #3912 - set correct links
         TEST_CASE(vardecl_par3);    // #6556 - Fred x1(a), x2(b);
         TEST_CASE(vardecl_class_ref);
+        TEST_CASE(vardecl_funcptr_splitted);
         TEST_CASE(volatile_variables);
 
         // unsigned i; => unsigned int i;
@@ -2559,6 +2562,17 @@ private:
         ASSERT_EQUALS("class A { B & b1 ; B & b2 ; } ;", tokenizeAndStringify(code));
     }
 
+    void vardecl_funcptr_splitted() {
+        const char code[] = "int g(int);\n"
+                            "void f() { int (*fp)(int) = g; }\n";
+        SimpleTokenizer tokenizer(settings1, *this);
+        ASSERT(tokenizer.tokenize(code));
+        const Token* semi = Token::findsimplematch(tokenizer.tokens(), "; fp = g ;");
+        ASSERT(semi);
+        ASSERT(semi->isSplittedVarDeclEq());
+        ASSERT(!semi->tokAt(2)->isSplittedVarDeclEq());
+    }
+
     void vardec_static() {
         {
             // don't simplify declarations of static variables
@@ -3067,6 +3081,59 @@ private:
                                 "return b ;\n"
                                 "}";
         ASSERT_EQUALS(expected, tokenizeAndStringify(code));
+    }
+
+    void vardecl37() { // #15244 specifiers before a trailing return type
+        {
+            const char code[] = "struct S {\n"
+                                "    auto f() const -> int;\n"
+                                "    auto g() volatile & -> int;\n"
+                                "    auto h() && -> int;\n"
+                                "    auto i() const noexcept -> int;\n"
+                                "};\n"
+                                "auto S::f() const -> int { int a = 1, b = 2; return a + b; }\n"
+                                "auto S::g() volatile & -> int { int a = 1, b = 2; return a + b; }\n"
+                                "auto S::h() && -> int { int a = 1, b = 2; return a + b; }\n"
+                                "auto S::i() const noexcept -> int { int a = 1, b = 2; return a + b; }\n"
+                                "auto j() noexcept -> int { int a = 1, b = 2; return a + b; }\n"
+                                "auto k() noexcept(true) -> int { int a = 1, b = 2; return a + b; }\n";
+            const char expected[] = "struct S {\n"
+                                    "auto f ( ) const . int ;\n"
+                                    "auto g ( ) volatile & . int ;\n"
+                                    "auto h ( ) && . int ;\n"
+                                    "auto i ( ) const noexcept . int ;\n"
+                                    "} ;\n"
+                                    "auto S :: f ( ) const . int { int a ; a = 1 ; int b ; b = 2 ; return a + b ; }\n"
+                                    "auto S :: g ( ) volatile & . int { int a ; a = 1 ; int b ; b = 2 ; return a + b ; }\n"
+                                    "auto S :: h ( ) && . int { int a ; a = 1 ; int b ; b = 2 ; return a + b ; }\n"
+                                    "auto S :: i ( ) const noexcept . int { int a ; a = 1 ; int b ; b = 2 ; return a + b ; }\n"
+                                    "auto j ( ) noexcept . int { int a ; a = 1 ; int b ; b = 2 ; return a + b ; }\n"
+                                    "auto k ( ) noexcept ( true ) . int { int a ; a = 1 ; int b ; b = 2 ; return a + b ; }";
+            ASSERT_EQUALS(expected, tokenizeAndStringify(code));
+            ignore_errout();
+        }
+        { // a structured binding is not a lambda
+            const char code[] = "struct R { int a; int b; };\n"
+                                "R f();\n"
+                                "auto g() noexcept -> int { auto [p, c]{f()}; return p; }\n";
+            ASSERT_EQUALS("struct R { int a ; int b ; } ;\n"
+                          "R f ( ) ;\n"
+                          "auto g ( ) noexcept . int { auto [ p , c ] { f ( ) } ; return p ; }",
+                          tokenizeAndStringify(code));
+            ignore_errout();
+        }
+        { // lambdas
+            const char code[] = "auto l = [](int x) mutable -> int { int a = 1, b = 2; return a + b + x; };\n"
+                                "auto m = [](int x) noexcept(true) -> int { int a = 1, b = 2; return a + b + x; };\n";
+            ASSERT_EQUALS("auto l ; l = [ ] ( int x ) mutable . int { int a ; a = 1 ; int b ; b = 2 ; return a + b + x ; } ;\n"
+                          "auto m ; m = [ ] ( int x ) noexcept ( true ) . int { int a ; a = 1 ; int b ; b = 2 ; return a + b + x ; } ;",
+                          tokenizeAndStringify(code));
+        }
+    }
+
+    void vardecl38() { // #15245 range ending in ')' before a braced initializer's '}'
+        ASSERT_EQUALS("int * q { new int [ 2 ] { ( 1 ) } } ;",
+                      tokenizeAndStringify("int* q{new int[2]{(1)}};"));
     }
 
     void volatile_variables() {
@@ -4697,6 +4764,23 @@ private:
                           tokenizeAndStringify(code));
             ASSERT_EQUALS("", errout_str());
         }
+        {
+            const char code[] = "namespace N {\n" // #15192
+                                "    template <typename... Ts>\n"
+                                "    struct S {};\n"
+                                "}\n"
+                                "template <typename... Ts, typename = N::S<decltype(Ts())...>>\n"
+                                "void f() {}\n";
+            ASSERT_EQUALS("namespace N {\n"
+                          "template < typename ... Ts >\n"
+                          "struct S { } ;\n"
+                          "}\n"
+                          "template < typename ... Ts , typename = N :: S < decltype ( Ts ( ) ) ... > >\n"
+                          "void f ( ) { }",
+                          tokenizeAndStringify(code));
+            ASSERT_EQUALS("", errout_str());
+        }
+
     }
 
     void cpp03template1() {
@@ -8208,6 +8292,27 @@ private:
 
         ASSERT_EQUALS(";", tokenizeAndStringify("typedef std::size_t size_t;\n")); // #14809
         ASSERT_EQUALS("struct S { int i { 0 } ; } ;", tokenizeAndStringify("struct S { int i : 1{0}; };\n")); // #15070
+
+        ASSERT_EQUALS( // #15183
+            "int f ( int i ) {\n"
+            "if ( i > 0 ) {\n"
+            "return - ! ! i ; }\n"
+            "return - ~ i ;\n"
+            "}\n"
+            "int * g ( int & i ) {\n"
+            "if ( - -- i ) { }\n"
+            "if ( - ++ i ) { }\n"
+            "return + & i ;\n"
+            "}", tokenizeAndStringify("int f(int i) {\n"
+                                      "    if (i > 0)\n"
+                                      "        return -!!i;\n"
+                                      "    return -~i;\n"
+                                      "}\n"
+                                      "int* g(int& i) {\n"
+                                      "    if (- --i) {}\n"
+                                      "    if (- ++i) {}\n"
+                                      "    return +&i;\n"
+                                      "}\n"));
     }
 
 

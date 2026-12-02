@@ -3774,7 +3774,7 @@ void Tokenizer::concatenateNegativeNumberAndAnyPositive()
         if (tok->findOpeningBracket())
             continue;
 
-        if (!tok->tokAt(2) || (tok->tokAt(2)->isOp() && !Token::Match(tok->tokAt(2), "[+-*]")))
+        if (!tok->tokAt(2) || (tok->tokAt(2)->isOp() && !Token::Match(tok->tokAt(2), "+|-|*|!|~|&|--|++")))
             syntaxError(tok);
 
         while ((tok->isArithmeticalOp() || tok->isComparisonOp()) && tok->str() != ">" && tok->next() && tok->strAt(1) == "+" &&
@@ -4779,6 +4779,21 @@ static const Token* findInitListLambdaEnd(const Token* tok)
     return findLambdaEndScope(tok);
 }
 
+static bool isPointerToArrayDeclarator(const Token* tok, const VariableMap& variableMap)
+{
+    if (!Token::Match(tok, "( *|&|&&"))
+        return false;
+    tok = tok->next();
+    while (Token::Match(tok, "*|&|&&|const|volatile"))
+        tok = tok->next();
+    if (tok && tok->isName()) {
+        if (variableMap.hasVariable(tok->str()))
+            return false;
+        tok = tok->next();
+    }
+    return Token::simpleMatch(tok, ") [");
+}
+
 void Tokenizer::setVarIdPass1()
 {
     const bool cpp = isCPP();
@@ -5058,7 +5073,8 @@ void Tokenizer::setVarIdPass1()
 
                                 if (tok3->isLiteral() ||
                                     (tok3->isName() && (variableMap.hasVariable(tok3->str()) ||
-                                                        (tok3->strAt(-1) == "(" && Token::simpleMatch(tok3->next(), "(") && !Token::simpleMatch(tok3->linkAt(1)->next(), "(")))) ||
+                                                        (tok3->strAt(-1) == "(" && Token::simpleMatch(tok3->next(), "(") && !Token::simpleMatch(tok3->linkAt(1)->next(), "(") &&
+                                                         !isPointerToArrayDeclarator(tok3->next(), variableMap)))) ||
                                     tok3->isOp() ||
                                     tok3->str() == "(" ||
                                     notstart.find(tok3->str()) != notstart.end()) {
@@ -7511,6 +7527,7 @@ void Tokenizer::simplifyVarDecl(const bool only_k_r_fpar)
     simplifyVarDecl(list.front(), nullptr, only_k_r_fpar);
 }
 
+// Returns the closing parenthesis of the parameter list if tok ends a trailing return type
 static Token* isTrailingReturnType(Token* tok)
 {
     while (Token::Match(tok, "%name%|::|>")) {
@@ -7519,8 +7536,20 @@ static Token* isTrailingReturnType(Token* tok)
         else
             tok = tok->tokAt(-1);
     }
-    if (tok && Token::simpleMatch(tok->tokAt(-1), ") ."))
-        return tok->tokAt(-1);
+    if (!Token::simpleMatch(tok, "."))
+        return nullptr;
+    // Skip the specifiers between the parameter list and the trailing return type
+    tok = tok->previous();
+    while (tok) {
+        if (Token::Match(tok, "const|volatile|&|&&|noexcept|mutable|constexpr|consteval|static"))
+            tok = tok->previous();
+        else if (tok->str() == ")" && Token::Match(tok->link()->previous(), "noexcept|throw"))
+            tok = tok->link()->tokAt(-2);
+        else
+            break;
+    }
+    if (Token::simpleMatch(tok, ")"))
+        return tok;
     return nullptr;
 }
 
@@ -7581,7 +7610,8 @@ void Tokenizer::simplifyVarDecl(Token * tokBegin, const Token * const tokEnd, co
         if (only_k_r_fpar && finishedwithkr) {
             if (Token::Match(tok, "(|[|{")) {
                 tok = tok->link();
-                if (tok->next() && Token::Match(tok, ") !!{"))
+                // Don't step onto tokEnd: the loop increment would then step past it
+                if (tok->next() && tok->next() != tokEnd && Token::Match(tok, ") !!{"))
                     tok = tok->next();
                 else
                     continue;
@@ -7761,7 +7791,7 @@ void Tokenizer::simplifyVarDecl(Token * tokBegin, const Token * const tokEnd, co
                 varName = varName->link()->previous();
                 endDecl->insertToken(";");
                 endDecl = endDecl->next();
-                endDecl->next()->isSplittedVarDeclEq(true);
+                endDecl->isSplittedVarDeclEq(true);
                 endDecl->insertToken(varName->str());
                 if (!varName->getMacroName().empty())
                     endDecl->next()->setMacroName(varName->getMacroName());

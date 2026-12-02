@@ -1259,8 +1259,11 @@ bool MainWindow::getCppcheckSettings(Settings& settings, Suppressions& supprs)
     settings.severity.enable(Severity::portability);
     settings.severity.enable(Severity::information);
     settings.checks.enable(Checks::missingInclude);
-    if (!settings.buildDir.empty())
+    if (!settings.buildDir.empty()) {
         settings.checks.enable(Checks::unusedFunction);
+        for (AddonInfo& addonInfo : settings.addonInfos)
+            addonInfo.initContentHash();
+    }
     settings.debugwarnings = mSettings->value(SETTINGS_SHOW_DEBUG_WARNINGS, false).toBool();
     settings.quiet = false;
     settings.verbose = true;
@@ -1311,7 +1314,6 @@ void MainWindow::analysisDone()
         const QString prjpath = QFileInfo(mProjectFile->getFilename()).absolutePath();
         const QString buildDir = prjpath + '/' + mProjectFile->getBuildDir();
         if (QDir(buildDir).exists()) {
-            mUI->mResults->saveStatistics(buildDir + "/statistics.txt");
             mUI->mResults->updateFromOldReport(buildDir + "/lastResults.xml");
             mUI->mResults->save(buildDir + "/lastResults.xml", Report::XMLV2, mCppcheckCfgProductName);
         }
