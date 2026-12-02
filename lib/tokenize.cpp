@@ -8976,6 +8976,15 @@ void Tokenizer::findGarbageCode() const
         return false;
     };
 
+    const auto isTooLargeInt = [](const Token *tok) {
+        try {
+            (void)MathLib::toBigUNumber(tok);
+            return false;
+        } catch (const InternalError & /*e*/) {
+            return true;
+        }
+    };
+
     for (const Token *tok = tokens(); tok; tok = tok->next()) {
         // initialization: = {
         if (Token::simpleMatch(tok, "= {") && Token::simpleMatch(tok->linkAt(1), "} ("))
@@ -9036,6 +9045,19 @@ void Tokenizer::findGarbageCode() const
             }
             if (par && par->str() == "(" && Token::Match(par->previous(), "%name% (") && !par->previous()->isKeyword())
                 unknownMacroError(par->previous());
+        }
+
+        // Invalid integer literal as argument of a possible macro
+        if (tok->isNumber() && MathLib::isInt(tok->str()) && isTooLargeInt(tok)) {
+            const Token *prev = tok->previous();
+            while (prev && !Token::Match(prev, "(|;|{|}")) {
+                if (Token::Match(prev, ")|]"))
+                    prev = prev->link();
+                prev = prev->previous();
+            }
+            if (prev && prev->str() == "(" && Token::Match(prev->previous(), "%name% (") && !prev->previous()->isKeyword())
+                unknownMacroError(prev->previous());
+            syntaxError(tok, "integer literal too large");
         }
 
         if (tok->isControlFlowKeyword()) {
