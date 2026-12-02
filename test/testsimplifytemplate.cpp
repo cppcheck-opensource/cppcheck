@@ -6769,15 +6769,17 @@ private:
         ASSERT_EQUALS(expected, tok(code));
 
         // requires-expression after a member access
-        const char code2[] = "template <class T> bool f(P* p, P** a) {\n"
+        const char code2[] = "template <class T> bool f(P* p, P** a, void* q) {\n"
                              "    return p->x && requires (T t) { t.foo(); } &&\n"
                              "           a[0]->x && requires (T t) { t.foo(); } &&\n"
-                             "           (*a)->x && requires (T t) { t.foo(); };\n"
+                             "           (*a)->x && requires (T t) { t.foo(); } &&\n"
+                             "           static_cast<P*>(q)->x && requires (T t) { t.foo(); };\n"
                              "}";
-        const char expected2[] = "template < class T > bool f ( P * p , P * * a ) { "
+        const char expected2[] = "template < class T > bool f ( P * p , P * * a , void * q ) { "
                                  "return p . x && requires ( T t ) { t . foo ( ) ; } && "
                                  "a [ 0 ] . x && requires ( T t ) { t . foo ( ) ; } && "
-                                 "( * a ) . x && requires ( T t ) { t . foo ( ) ; } ; "
+                                 "( * a ) . x && requires ( T t ) { t . foo ( ) ; } && "
+                                 "static_cast < P * > ( q ) . x && requires ( T t ) { t . foo ( ) ; } ; "
                                  "}";
         ASSERT_EQUALS(expected2, tok(code2));
 
