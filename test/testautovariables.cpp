@@ -4447,6 +4447,12 @@ private:
         ASSERT_EQUALS(
             "[test.cpp:3:12] -> [test.cpp:2:13] -> [test.cpp:4:16] -> [test.cpp:8:16] -> [test.cpp:8:16] -> [test.cpp:9:12]: (error) Using object that is a temporary. [danglingTemporaryLifetime]\n",
             errout_str());
+
+        check("int f(int i) {\n"
+              "    const int* p = &(int) { i };\n"
+              "    return *p;\n"
+              "}\n", dinit(CheckOptions, $.cpp = false));
+        ASSERT_EQUALS("", errout_str());
     }
 
     void danglingLifetimeBorrowedMembers()
