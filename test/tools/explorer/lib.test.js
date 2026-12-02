@@ -147,7 +147,20 @@ test('hl: block comment over several lines', () => {
 
 test('hl and scanBlock agree on where block comments end', () => {
   // the code view renders chunks lazily and uses scanBlock() to find the state at the start of a chunk
-  const lines = ['int a; /* x', 'y */ int b; // /*', 's = "/*"; /* z', '*/', '/**/ c /*', 'd */'];
+  const lines = [
+    'int a; /* x', 'y */ int b; // /*', 's = "/*"; /* z', '*/', '/**/ c /*', 'd */',
+    // a ' that is not a character literal
+    "int x = 1'000; /* start of comment", '*/',
+    "#include <a'b> /* x", '*/',
+    "#include \"a'b\" /* x", '*/',
+    "char c = 'a'; /* x", '*/',
+    "c = '\\''; /* x", '*/',
+    // unterminated literals
+    "#error don't /* x", 's = "abc /* x',
+    // a line that is too long to highlight
+    'x'.repeat(3001) + ' /* x', 'y */ z',
+    '/* a */ /* b */ /*', '*/ /* */',
+  ];
   const st = { block: false };
   let block = false;
   for (const l of lines) {
@@ -155,4 +168,21 @@ test('hl and scanBlock agree on where block comments end', () => {
     block = L.scanBlock(l, block);
     assert.equal(st.block, block, `after line ${JSON.stringify(l)}`);
   }
+});
+
+test('scanBlock: digit separators and header names', () => {
+  assert.equal(L.scanBlock("int x = 1'000; /* start of comment", false), true);
+  assert.equal(L.scanBlock("#include <a'b> /* x", false), true);
+  assert.equal(L.scanBlock("int x = 1'000; // /*", false), false);
+});
+
+test('hl: a block comment in a long line continues on the next line', () => {
+  const st = { block: false };
+  L.hl('x'.repeat(3001) + ' /* x', st);
+  assert.equal(st.block, true);
+  assert.equal(L.hl('y */ z', st), '<span class="t-co">y */</span> z');
+});
+
+test('hl: preprocessor line with a line separator character', () => {
+  assert.equal(L.hl('#define A   B', { block: false }), '<span class="t-pp">#define</span> A   B');
 });

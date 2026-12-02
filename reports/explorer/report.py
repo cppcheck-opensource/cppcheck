@@ -177,13 +177,20 @@ def parse_reports(paths):
     return combined
 
 
+# warnings without hash whose message is ignored when matching old and new warnings
+# checkersReport: "Active checkers: 176/189 (use --checkers-report=<filename> to see details)"
+VARYING_MESSAGE_IDS = {'checkersReport'}
+
+
 def result_key(r):
     """Key used to match warnings between the old and the new report."""
     if r['hash']:
         return 'h:' + r['hash']
     # No hash (e.g. missingInclude). Use a key that does not depend on line numbers.
     files = '|'.join(loc['file'] for loc in r['locations'])
-    return 'k:%s|%s|%s' % (r['id'], r['msg'], files)
+    # the message of these changes with the cppcheck version and xml version
+    msg = '' if r['id'] in VARYING_MESSAGE_IDS else r['msg']
+    return 'k:%s|%s|%s' % (r['id'], msg, files)
 
 
 def primary_file(r):
@@ -1454,75 +1461,74 @@ const TY = new Set(('bool char char8_t char16_t char32_t double float int long s
   'int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t intptr_t uintptr_t std string vector map set list FILE').split(' '));
 const TOK = /(\/\/.*$)|(\/\*)|("(?:\\.|[^"\\])*"?)|('(?:\\.|[^'\\])*'?)|(\b\d[\w.']*|\.\d[\w']*)|([A-Za-z_]\w*)(\s*\()?|([^\w\s"'\/]+|\/|\s+)/y;
 
-// returns true if the line ends inside a block comment
-function scanBlock(line, block) {
-  let i = 0;
-  const n = line.length;
-  while (i < n) {
-    if (block) {
-      const e = line.indexOf('*/', i);
-      if (e < 0) return true;
-      block = false; i = e + 2;
-      continue;
-    }
-    const c = line.charCodeAt(i);
-    if (c === 47 /* / */) {
-      const d = line.charCodeAt(i + 1);
-      if (d === 47) return false;
-      if (d === 42) { block = true; i += 2; continue; }
-    } else if (c === 34 || c === 39) {
-      i++;
-      while (i < n && line.charCodeAt(i) !== c) i += line.charCodeAt(i) === 92 ? 2 : 1;
-    }
-    i++;
-  }
-  return block;
-}
-
-function hl(line, st) {
-  if (line.length > 3000) return esc(line);
-  let out = '', pos = 0;
+// Split a line of C/C++ code into tokens and call emit(cls, text) for each token, cls is the
+// t-<cls> css class or '' for plain text. emit can be null to only update the state.
+// st.block is true if the line starts inside a block comment, and is updated for the next line.
+// hl() and scanBlock() both use this so they always agree on where block comments start and end.
+function lexLine(line, st, emit) {
+  const put = emit || (() => {});
+  let pos = 0;
   if (st.block) {
     const e = line.indexOf('*/');
-    if (e < 0) return `<span class="t-co">${esc(line)}</span>`;
-    out += `<span class="t-co">${esc(line.slice(0, e + 2))}</span>`;
+    if (e < 0) { put('co', line); return; }
+    put('co', line.slice(0, e + 2));
     pos = e + 2; st.block = false;
   }
   if (pos === 0 && /^\s*#/.test(line)) {
-    const m = /^(\s*#\s*\w*)(.*)$/.exec(line);
-    out += `<span class="t-pp">${esc(m[1])}</span>`;
-    const inc = /^(\s*)(<[^>]*>|"[^"]*")(.*)$/.exec(m[2]);
-    if (inc) return out + esc(inc[1]) + `<span class="t-st">${esc(inc[2])}</span>` + hlRest(inc[3], st);
-    return out + hlRest(m[2], st);
+    const m = /^(\s*#\s*\w*)([\s\S]*)$/.exec(line);
+    put('pp', m[1]);
+    const inc = /^(\s*)(<[^>]*>|"[^"]*")([\s\S]*)$/.exec(m[2]);
+    if (inc) {
+      put('', inc[1]);
+      put('st', inc[2]);
+      lexRest(inc[3], st, put);
+    } else lexRest(m[2], st, put);
+    return;
   }
-  return out + hlRest(line.slice(pos), st);
+  lexRest(line.slice(pos), st, put);
 }
 
-function hlRest(s, st) {
-  let out = '';
+function lexRest(s, st, put) {
   TOK.lastIndex = 0;
   while (TOK.lastIndex < s.length) {
     const start = TOK.lastIndex;
     const m = TOK.exec(s);
-    if (!m) { out += esc(s.slice(start)); break; }
-    if (m[1]) out += `<span class="t-co">${esc(m[1])}</span>`;
+    if (!m) { put('', s.slice(start)); break; }
+    if (m[1]) put('co', m[1]);
     else if (m[2]) {
       const e = s.indexOf('*/', TOK.lastIndex);
-      if (e < 0) { out += `<span class="t-co">${esc(s.slice(start))}</span>`; st.block = true; break; }
-      out += `<span class="t-co">${esc(s.slice(start, e + 2))}</span>`;
+      if (e < 0) { put('co', s.slice(start)); st.block = true; break; }
+      put('co', s.slice(start, e + 2));
       TOK.lastIndex = e + 2;
-    } else if (m[3] || m[4]) out += `<span class="t-st">${esc(m[3] || m[4])}</span>`;
-    else if (m[5]) out += `<span class="t-nu">${esc(m[5])}</span>`;
+    } else if (m[3] || m[4]) put('st', m[3] || m[4]);
+    else if (m[5]) put('nu', m[5]);
     else if (m[6]) {
       const w = m[6];
-      if (KW.has(w)) out += `<span class="t-kw">${w}</span>`;
-      else if (TY.has(w)) out += `<span class="t-ty">${w}</span>`;
-      else if (m[7]) out += `<span class="t-fn">${w}</span>`;
-      else out += w;
-      if (m[7]) out += esc(m[7]);
-    } else out += esc(m[8]);
+      put(KW.has(w) ? 'kw' : TY.has(w) ? 'ty' : m[7] ? 'fn' : '', w);
+      if (m[7]) put('', m[7]);
+    } else put('', m[8]);
   }
+}
+
+// highlight a line, st.block is updated for the next line
+function hl(line, st) {
+  if (line.length > 3000) {
+    // too long to highlight, but the comment state is still needed for the next lines
+    lexLine(line, st, null);
+    return esc(line);
+  }
+  let out = '';
+  lexLine(line, st, (cls, text) => { out += cls ? `<span class="t-${cls}">${esc(text)}</span>` : esc(text); });
   return out;
+}
+
+// returns true if the line ends inside a block comment
+function scanBlock(line, block) {
+  // the state can only change on a line with "/*" (outside a comment) or "*/" (inside one)
+  if (line.indexOf(block ? '*/' : '/*') < 0) return block;
+  const st = { block };
+  lexLine(line, st, null);
+  return st.block;
 }
 
 return { esc, fmt, pct, cap, basename, countBy, highlightMatch, tipInner, tipHtml, niceStep, yAxis, fmtShort, scanBlock, hl };

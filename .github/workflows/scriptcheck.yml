@@ -109,7 +109,7 @@ jobs:
         if: matrix.python-latest
         run: |
           shopt -s globstar
-          pylint --jobs $(nproc) --py-version 3.7 addons/**/*.py reports/htmlreport/cppcheck-htmlreport reports/htmlreport/**/*.py test/**/*.py tools/**/*.py
+          pylint --jobs $(nproc) --py-version 3.7 addons/**/*.py reports/htmlreport/cppcheck-htmlreport reports/**/*.py test/**/*.py tools/**/*.py
 
       - name: check .json files
         if: matrix.python-latest
@@ -126,7 +126,7 @@ jobs:
           shopt -s globstar
           python -m py_compile addons/**/*.py
           python -m py_compile reports/htmlreport/cppcheck-htmlreport
-          python -m py_compile reports/htmlreport/**/*.py
+          python -m py_compile reports/**/*.py
           python -m py_compile test/**/*.py
           python -m py_compile tools/**/*.py
 
@@ -199,11 +199,11 @@ jobs:
         env:
           PYTHONPATH: ./tools
 
-      # uses the node that is installed on the runner
-      - name: test explorer report javascript
+      # the javascript tests use the node that is installed on the runner
+      - name: test explorer report
         run: |
           node --version
-          python -m pytest -Werror --strict-markers -vv test/tools/explorer/explorer_js_test.py
+          python -m pytest -Werror --strict-markers -vv test/tools/explorer/
 
       - name: Show all ignored files
         if: false  # TODO: currently lists all the contents of ignored folders - we only need what actually matched
