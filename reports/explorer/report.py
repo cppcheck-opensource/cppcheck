@@ -685,7 +685,7 @@ def generate(args):
     write_js(os.path.join(data_dir, 'results.js'), 'window.CPPCHECK_REPORT=', data)
 
     page = HTML_TEMPLATE.replace('%%TITLE%%', html.escape(args.title)).replace('%%THEME%%', html.escape(args.theme))
-    for name, content in (('index.html', page), ('report.css', CSS), ('report.js', JS)):
+    for name, content in (('index.html', page), ('report.css', CSS), ('report.js', JS_LIB + JS)):
         with open(os.path.join(out, name), 'wt', encoding='utf-8') as f:
             f.write(content)
 
@@ -1403,9 +1403,139 @@ mark { background: rgba(242, 166, 0, .35); color: inherit; border-radius: 2px; }
 ::-webkit-scrollbar-track { background: transparent; }
 '''
 
+JS_LIB = r'''
+// Helpers that do not use the DOM or the report data. They are tested with node,
+// see test/tools/explorer/.
+const CppcheckExplorer = (function () {
+'use strict';
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = n => (n || 0).toLocaleString();
+const pct = (n, t) => t ? (100 * n / t).toFixed(n / t < 0.1 ? 1 : 0) + '%' : '0%';
+const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+const basename = p => p.split(/[\\/]/).pop();
+const countBy = (arr, f) => { const m = new Map(); for (const x of arr) { const k = f(x); m.set(k, (m.get(k) || 0) + 1); } return m; };
+
+// wrap the case-insensitive matches of search in <mark>
+function highlightMatch(text, search) {
+  if (!search) return esc(text);
+  const q = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return String(text).split(new RegExp('(' + q + ')', 'gi')).map((part, i) => i % 2 ? `<mark>${esc(part)}</mark>` : esc(part)).join('');
+}
+
+// tooltip markup; tipHtml() escapes it again for use inside a data-tip="..." attribute in a template,
+// tipInner() is for assigning to el.dataset.tip directly
+const tipInner = (title, rows) => '<div class="tt-title">' + esc(title) + '</div>' +
+  rows.map(([c, l, v]) => `<div class="tt-row">${c ? `<span class="dot" style="background:${c}"></span>` : ''}${esc(l)}<b>${esc(v)}</b></div>`).join('');
+const tipHtml = (title, rows) => esc(tipInner(title, rows));
+
+// ---- axis helpers for the svg charts
+function niceStep(max, n) {
+  const raw = Math.max(max, 1) / n;
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const m = raw / p;
+  return Math.max(1, (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p);
+}
+function yAxis(maxV) {
+  const step = niceStep(maxV, 4);
+  const top = Math.max(step, Math.ceil(maxV / step) * step);
+  const ticks = [];
+  for (let v = 0; v <= top + 1e-9; v += step) ticks.push(v);
+  return { top, ticks };
+}
+const fmtShort = n => n >= 10000 ? (n / 1000).toFixed(0) + 'k' : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n);
+
+// ---------------------------------------------------------------- syntax highlighting (C/C++)
+const KW = new Set(('alignas alignof and asm auto break case catch class co_await co_return co_yield concept const consteval constexpr constinit const_cast continue ' +
+  'decltype default delete do dynamic_cast else enum explicit export extern false final for friend goto if inline mutable namespace new noexcept not nullptr ' +
+  'operator or override private protected public register reinterpret_cast requires return sizeof static static_assert static_cast struct switch template this ' +
+  'thread_local throw true try typedef typeid typename union using virtual volatile while NULL').split(' '));
+const TY = new Set(('bool char char8_t char16_t char32_t double float int long short signed unsigned void wchar_t size_t ssize_t ptrdiff_t ' +
+  'int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t intptr_t uintptr_t std string vector map set list FILE').split(' '));
+const TOK = /(\/\/.*$)|(\/\*)|("(?:\\.|[^"\\])*"?)|('(?:\\.|[^'\\])*'?)|(\b\d[\w.']*|\.\d[\w']*)|([A-Za-z_]\w*)(\s*\()?|([^\w\s"'\/]+|\/|\s+)/y;
+
+// returns true if the line ends inside a block comment
+function scanBlock(line, block) {
+  let i = 0;
+  const n = line.length;
+  while (i < n) {
+    if (block) {
+      const e = line.indexOf('*/', i);
+      if (e < 0) return true;
+      block = false; i = e + 2;
+      continue;
+    }
+    const c = line.charCodeAt(i);
+    if (c === 47 /* / */) {
+      const d = line.charCodeAt(i + 1);
+      if (d === 47) return false;
+      if (d === 42) { block = true; i += 2; continue; }
+    } else if (c === 34 || c === 39) {
+      i++;
+      while (i < n && line.charCodeAt(i) !== c) i += line.charCodeAt(i) === 92 ? 2 : 1;
+    }
+    i++;
+  }
+  return block;
+}
+
+function hl(line, st) {
+  if (line.length > 3000) return esc(line);
+  let out = '', pos = 0;
+  if (st.block) {
+    const e = line.indexOf('*/');
+    if (e < 0) return `<span class="t-co">${esc(line)}</span>`;
+    out += `<span class="t-co">${esc(line.slice(0, e + 2))}</span>`;
+    pos = e + 2; st.block = false;
+  }
+  if (pos === 0 && /^\s*#/.test(line)) {
+    const m = /^(\s*#\s*\w*)(.*)$/.exec(line);
+    out += `<span class="t-pp">${esc(m[1])}</span>`;
+    const inc = /^(\s*)(<[^>]*>|"[^"]*")(.*)$/.exec(m[2]);
+    if (inc) return out + esc(inc[1]) + `<span class="t-st">${esc(inc[2])}</span>` + hlRest(inc[3], st);
+    return out + hlRest(m[2], st);
+  }
+  return out + hlRest(line.slice(pos), st);
+}
+
+function hlRest(s, st) {
+  let out = '';
+  TOK.lastIndex = 0;
+  while (TOK.lastIndex < s.length) {
+    const start = TOK.lastIndex;
+    const m = TOK.exec(s);
+    if (!m) { out += esc(s.slice(start)); break; }
+    if (m[1]) out += `<span class="t-co">${esc(m[1])}</span>`;
+    else if (m[2]) {
+      const e = s.indexOf('*/', TOK.lastIndex);
+      if (e < 0) { out += `<span class="t-co">${esc(s.slice(start))}</span>`; st.block = true; break; }
+      out += `<span class="t-co">${esc(s.slice(start, e + 2))}</span>`;
+      TOK.lastIndex = e + 2;
+    } else if (m[3] || m[4]) out += `<span class="t-st">${esc(m[3] || m[4])}</span>`;
+    else if (m[5]) out += `<span class="t-nu">${esc(m[5])}</span>`;
+    else if (m[6]) {
+      const w = m[6];
+      if (KW.has(w)) out += `<span class="t-kw">${w}</span>`;
+      else if (TY.has(w)) out += `<span class="t-ty">${w}</span>`;
+      else if (m[7]) out += `<span class="t-fn">${w}</span>`;
+      else out += w;
+      if (m[7]) out += esc(m[7]);
+    } else out += esc(m[8]);
+  }
+  return out;
+}
+
+return { esc, fmt, pct, cap, basename, countBy, highlightMatch, tipInner, tipHtml, niceStep, yAxis, fmtShort, scanBlock, hl };
+})();
+
+if (typeof module !== 'undefined') module.exports = CppcheckExplorer;
+'''
+
 JS = r'''
 (function () {
 'use strict';
+
+const { esc, fmt, pct, cap, basename, countBy, highlightMatch, tipInner, tipHtml, niceStep, yAxis, fmtShort, scanBlock, hl } = CppcheckExplorer;
 
 const RAW = window.CPPCHECK_REPORT;
 if (!RAW) {
@@ -1448,12 +1578,6 @@ const catCmp = (a, b) => catRank(a) - catRank(b) || a.localeCompare(b);
 RESULTS.forEach(r => { r.cat = catOf(r); r.catRank = catRank(r.cat); });
 
 const $ = (sel, el) => (el || document).querySelector(sel);
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmt = n => (n || 0).toLocaleString();
-const pct = (n, t) => t ? (100 * n / t).toFixed(n / t < 0.1 ? 1 : 0) + '%' : '0%';
-const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
-const basename = p => p.split(/[\\/]/).pop();
-const countBy = (arr, f) => { const m = new Map(); for (const x of arr) { const k = f(x); m.set(k, (m.get(k) || 0) + 1); } return m; };
 const catBadge = c => `<span class="sev ${CLS_MODE ? '' : 'cap'}"><span class="dot" style="background:${catColor(c)}"></span>${esc(c)}</span>`;
 const sevBadge = s => `<span class="sev cap"><span class="dot" style="background:${sevColor(s)}"></span>${esc(s)}</span>`;
 const checkSvg = '<svg viewBox="0 0 10 10"><path d="M2 5.2l2 2L8 3"/></svg>';
@@ -1598,9 +1722,6 @@ document.addEventListener('mousemove', e => {
   if (y + h > window.innerHeight - 8) y = e.clientY - h - 14;
   tip.style.left = x + 'px'; tip.style.top = y + 'px';
 });
-const tipHtml = (title, rows) => esc('<div class="tt-title">' + esc(title) + '</div>' +
-  rows.map(([c, l, v]) => `<div class="tt-row">${c ? `<span class="dot" style="background:${c}"></span>` : ''}${esc(l)}<b>${esc(v)}</b></div>`).join(''));
-
 // ---------------------------------------------------------------- charts
 function donut(segments, total, caption) {
   const R = 70, C = 2 * Math.PI * R, GAP = segments.filter(s => s.value).length > 1 ? 2.5 : 0;
@@ -1640,21 +1761,6 @@ function chartLegend(items) {
   return '<div class="chart-legend">' + items.map(([c, l]) => `<span><i style="background:${c}"></i>${esc(l)}</span>`).join('') + '</div>';
 }
 
-// ---- axis helpers for the svg charts
-function niceStep(max, n) {
-  const raw = Math.max(max, 1) / n;
-  const p = Math.pow(10, Math.floor(Math.log10(raw)));
-  const m = raw / p;
-  return Math.max(1, (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p);
-}
-function yAxis(maxV) {
-  const step = niceStep(maxV, 4);
-  const top = Math.max(step, Math.ceil(maxV / step) * step);
-  const ticks = [];
-  for (let v = 0; v <= top + 1e-9; v += step) ticks.push(v);
-  return { top, ticks };
-}
-const fmtShort = n => n >= 10000 ? (n / 1000).toFixed(0) + 'k' : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n);
 function xLabels(labels, x, H, plotW) {
   // show as many labels as fit without overlapping (about 6.5px per character)
   const n = labels.length;
@@ -2208,9 +2314,7 @@ $('#filters').addEventListener('change', e => {
 });
 
 function highlight(text) {
-  if (!state.search) return esc(text);
-  const q = state.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return String(text).split(new RegExp('(' + q + ')', 'gi')).map((part, i) => i % 2 ? `<mark>${esc(part)}</mark>` : esc(part)).join('');
+  return highlightMatch(text, state.search);
 }
 
 // ---- virtual list: only the visible rows are in the DOM
@@ -2538,7 +2642,7 @@ function addMark(v, line) {
   const i = document.createElement('i');
   i.style.setProperty('--c', catColor(rs[0].cat));
   i.dataset.idx = rs[0].idx;
-  i.dataset.tip = tipHtml(`Line ${line}`, rs.slice(0, 8).map(r => [catColor(r.cat), CLS_MODE && r.guideline ? r.guideline : r.id, r.cat]));
+  i.dataset.tip = tipInner(`Line ${line}`, rs.slice(0, 8).map(r => [catColor(r.cat), CLS_MODE && r.guideline ? r.guideline : r.id, r.cat]));
   v.lineEls[line - 1].querySelector('.m').appendChild(i);
 }
 
@@ -2571,86 +2675,6 @@ codeEl.addEventListener('click', e => {
   const i = e.target.closest('.m i');
   if (i) select(+i.dataset.idx);
 });
-
-// ---------------------------------------------------------------- syntax highlighting (C/C++)
-const KW = new Set(('alignas alignof and asm auto break case catch class co_await co_return co_yield concept const consteval constexpr constinit const_cast continue ' +
-  'decltype default delete do dynamic_cast else enum explicit export extern false final for friend goto if inline mutable namespace new noexcept not nullptr ' +
-  'operator or override private protected public register reinterpret_cast requires return sizeof static static_assert static_cast struct switch template this ' +
-  'thread_local throw true try typedef typeid typename union using virtual volatile while NULL').split(' '));
-const TY = new Set(('bool char char8_t char16_t char32_t double float int long short signed unsigned void wchar_t size_t ssize_t ptrdiff_t ' +
-  'int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t intptr_t uintptr_t std string vector map set list FILE').split(' '));
-const TOK = /(\/\/.*$)|(\/\*)|("(?:\\.|[^"\\])*"?)|('(?:\\.|[^'\\])*'?)|(\b\d[\w.']*|\.\d[\w']*)|([A-Za-z_]\w*)(\s*\()?|([^\w\s"'\/]+|\/|\s+)/y;
-
-// returns true if the line ends inside a block comment
-function scanBlock(line, block) {
-  let i = 0;
-  const n = line.length;
-  while (i < n) {
-    if (block) {
-      const e = line.indexOf('*/', i);
-      if (e < 0) return true;
-      block = false; i = e + 2;
-      continue;
-    }
-    const c = line.charCodeAt(i);
-    if (c === 47 /* / */) {
-      const d = line.charCodeAt(i + 1);
-      if (d === 47) return false;
-      if (d === 42) { block = true; i += 2; continue; }
-    } else if (c === 34 || c === 39) {
-      i++;
-      while (i < n && line.charCodeAt(i) !== c) i += line.charCodeAt(i) === 92 ? 2 : 1;
-    }
-    i++;
-  }
-  return block;
-}
-
-function hl(line, st) {
-  if (line.length > 3000) return esc(line);
-  let out = '', pos = 0;
-  if (st.block) {
-    const e = line.indexOf('*/');
-    if (e < 0) return `<span class="t-co">${esc(line)}</span>`;
-    out += `<span class="t-co">${esc(line.slice(0, e + 2))}</span>`;
-    pos = e + 2; st.block = false;
-  }
-  if (pos === 0 && /^\s*#/.test(line)) {
-    const m = /^(\s*#\s*\w*)(.*)$/.exec(line);
-    out += `<span class="t-pp">${esc(m[1])}</span>`;
-    const inc = /^(\s*)(<[^>]*>|"[^"]*")(.*)$/.exec(m[2]);
-    if (inc) return out + esc(inc[1]) + `<span class="t-st">${esc(inc[2])}</span>` + hlRest(inc[3], st);
-    return out + hlRest(m[2], st);
-  }
-  return out + hlRest(line.slice(pos), st);
-}
-
-function hlRest(s, st) {
-  let out = '';
-  TOK.lastIndex = 0;
-  while (TOK.lastIndex < s.length) {
-    const start = TOK.lastIndex;
-    const m = TOK.exec(s);
-    if (!m) { out += esc(s.slice(start)); break; }
-    if (m[1]) out += `<span class="t-co">${esc(m[1])}</span>`;
-    else if (m[2]) {
-      const e = s.indexOf('*/', TOK.lastIndex);
-      if (e < 0) { out += `<span class="t-co">${esc(s.slice(start))}</span>`; st.block = true; break; }
-      out += `<span class="t-co">${esc(s.slice(start, e + 2))}</span>`;
-      TOK.lastIndex = e + 2;
-    } else if (m[3] || m[4]) out += `<span class="t-st">${esc(m[3] || m[4])}</span>`;
-    else if (m[5]) out += `<span class="t-nu">${esc(m[5])}</span>`;
-    else if (m[6]) {
-      const w = m[6];
-      if (KW.has(w)) out += `<span class="t-kw">${w}</span>`;
-      else if (TY.has(w)) out += `<span class="t-ty">${w}</span>`;
-      else if (m[7]) out += `<span class="t-fn">${w}</span>`;
-      else out += w;
-      if (m[7]) out += esc(m[7]);
-    } else out += esc(m[8]);
-  }
-  return out;
-}
 
 // ---------------------------------------------------------------- metrics
 const METRIC_INFO = {

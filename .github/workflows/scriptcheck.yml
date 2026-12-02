@@ -191,6 +191,12 @@ jobs:
         env:
           PYTHONPATH: ./tools
 
+      # uses the node that is installed on the runner
+      - name: test explorer report javascript
+        run: |
+          node --version
+          python -m pytest -Werror --strict-markers -vv test/tools/explorer/explorer_js_test.py
+
       - name: Show all ignored files
         if: false  # TODO: currently lists all the contents of ignored folders - we only need what actually matched
         run: |
