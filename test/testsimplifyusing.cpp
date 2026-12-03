@@ -81,6 +81,8 @@ private:
         TEST_CASE(simplifyUsing41);
         TEST_CASE(simplifyUsing42);
         TEST_CASE(simplifyUsing43);
+        TEST_CASE(simplifyUsing44);
+        TEST_CASE(simplifyUsing45);
 
         TEST_CASE(simplifyUsing8970);
         TEST_CASE(simplifyUsing8971);
@@ -1013,6 +1015,56 @@ private:
                                 "} ; "
                                 "} "
                                 "N :: C c ;";
+        ASSERT_EQUALS(expected, tok(code));
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void simplifyUsing44() {
+        // injected-class-name must not be replaced, class defined with qualified name
+        const char code[] = "namespace N { class C; }\n"
+                            "class N::C {\n"
+                            "    C(int* p) : p(p) {}\n"
+                            "    ~C() { unref(p); }\n"
+                            "    C& operator=(const C& other);\n"
+                            "    int* p;\n"
+                            "};\n"
+                            "using N::C;\n"
+                            "C c;\n";
+        const char expected[] = "namespace N { class C ; } "
+                                "class N :: C { "
+                                "C ( int * p ) : p ( p ) { } "
+                                "~ C ( ) { unref ( p ) ; } "
+                                "C & operator= ( const C & other ) ; "
+                                "int * p ; "
+                                "} ; "
+                                "N :: C c ;";
+        ASSERT_EQUALS(expected, tok(code));
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void simplifyUsing45() {
+        // destructor name must not be replaced in out-of-line destructor
+        const char code[] = "namespace N {\n"
+                            "class C {\n"
+                            "public:\n"
+                            "    C();\n"
+                            "    ~C();\n"
+                            "    int* p;\n"
+                            "};\n"
+                            "}\n"
+                            "using N::C;\n"
+                            "N::C::C() : p(new int) {}\n"
+                            "N::C::~C() { delete p; }\n";
+        const char expected[] = "namespace N { "
+                                "class C { "
+                                "public: "
+                                "C ( ) ; "
+                                "~ C ( ) ; "
+                                "int * p ; "
+                                "} ; "
+                                "} "
+                                "N :: C :: C ( ) : p ( new int ) { } "
+                                "N :: C :: ~ C ( ) { delete p ; }";
         ASSERT_EQUALS(expected, tok(code));
         ASSERT_EQUALS("", errout_str());
     }
