@@ -76,3 +76,35 @@ def test_dummy_metrics_stdout(tmpdir):
     for expected in __expected_xml:
         assert stderr.find(expected) >= 0
 
+
+def test_duplicate_metrics(tmpdir):
+    # Simulate a header function that is reported from several translation units
+    addon_path = os.path.join(tmpdir, 'addon.py')
+    with open(addon_path, 'w') as file:
+        file.write('''
+import sys
+dumpfile = sys.argv[-1]
+with open(dumpfile, 'rt') as f:
+    value = 5 if 'str="c"' in f.read() else 3
+print('{"metric":{"fileName":"util.h","function":"clamp","id":"HISCalling","lineNumber":2,"value":1}}')
+print('{"metric":{"fileName":"util.h","function":"clamp","id":"HISStmt","lineNumber":2,"value":%d}}' % value)
+print('{"metric":{"fileName":"util.h","id":"HISStmtFile","value":3}}')
+''')
+    source_files = []
+    for name in ('a.c', 'b.c', 'c.c'):
+        path = os.path.join(tmpdir, name)
+        with open(path, 'w') as f:
+            f.write(f'int {name[0]};\n')
+        source_files.append(path)
+
+    args = [f'--addon={addon_path}', '--xml-version=3'] + source_files
+    ret, _, stderr = cppcheck(args)
+    assert ret == 0
+
+    metrics = [line.strip() for line in stderr.splitlines() if line.strip().startswith('<metric ')]
+    assert sorted(metrics) == sorted([
+        '<metric fileName="util.h" function="clamp" id="HISCalling" lineNumber="2" value="3"/>',
+        '<metric fileName="util.h" function="clamp" id="HISStmt" lineNumber="2" value="3"/>',
+        '<metric fileName="util.h" id="HISStmtFile" value="3"/>',
+        '<metric fileName="util.h" function="clamp" id="HISStmt" lineNumber="2" value="5"/>'
+    ])
