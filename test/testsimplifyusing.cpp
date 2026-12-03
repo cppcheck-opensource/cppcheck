@@ -80,6 +80,7 @@ private:
         TEST_CASE(simplifyUsing40);
         TEST_CASE(simplifyUsing41);
         TEST_CASE(simplifyUsing42);
+        TEST_CASE(simplifyUsing43);
 
         TEST_CASE(simplifyUsing8970);
         TEST_CASE(simplifyUsing8971);
@@ -989,6 +990,31 @@ private:
             const char expected[] = "class C<int> ; C<int> c ; class C<int> { int x ; }";
             ASSERT_EQUALS(expected, tok(code));
         }
+    }
+
+    void simplifyUsing43() {
+        // injected-class-name must not be replaced
+        const char code[] = "namespace N {\n"
+                            "class C {\n"
+                            "    C(int* p) : p(p) {}\n"
+                            "    ~C() { unref(p); }\n"
+                            "    C& operator=(const C& other);\n"
+                            "    int* p;\n"
+                            "};\n"
+                            "}\n"
+                            "using N::C;\n"
+                            "C c;\n";
+        const char expected[] = "namespace N { "
+                                "class C { "
+                                "C ( int * p ) : p ( p ) { } "
+                                "~ C ( ) { unref ( p ) ; } "
+                                "C & operator= ( const C & other ) ; "
+                                "int * p ; "
+                                "} ; "
+                                "} "
+                                "N :: C c ;";
+        ASSERT_EQUALS(expected, tok(code));
+        ASSERT_EQUALS("", errout_str());
     }
 
     void simplifyUsing8970() {

@@ -2820,6 +2820,18 @@ namespace {
             tok2 = tok2->tokAt(-2);
         }
 
+        // Inside a class the unqualified class name is the injected-class-name,
+        // it hides any type alias with the same name declared outside the class.
+        if (qualification.empty() && tok1->strAt(-1) != "::") {
+            for (const ScopeInfo3 *s = memberClassScope ? memberClassScope : currentScope; s; s = s->parent) {
+                if (s->type != ScopeInfo3::Record || s->name != tok1->str())
+                    continue;
+                if (scope != s->fullName && scope.compare(0, s->fullName.size() + 4, s->fullName + " :: ") != 0)
+                    return false;
+                break;
+            }
+        }
+
         std::string fullScope1 = scope1;
         if (!scope1.empty() && !qualification.empty())
             fullScope1 += " :: ";
