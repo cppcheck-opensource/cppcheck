@@ -2820,6 +2820,28 @@ namespace {
             tok2 = tok2->tokAt(-2);
         }
 
+        // qualified destructor name, i.e. "~C" in "C::~C()" or "N::C::~C()"
+        // (the unqualified "~C()" inside the class is handled below)
+        if (Token::Match(tok1->tokAt(-3), "%name% :: ~ %name% (") && tok1->strAt(-3) == tok1->str())
+            return false;
+
+        // Inside a class the unqualified class name is the injected-class-name,
+        // it hides any type alias with the same name declared outside the class.
+        if (qualification.empty() && tok1->strAt(-1) != "::") {
+            for (const ScopeInfo3 *s = memberClassScope ? memberClassScope : currentScope; s; s = s->parent) {
+                if (s->type != ScopeInfo3::Record)
+                    continue;
+                // the record name is qualified if the class is defined as "class N::C {"
+                const std::string::size_type pos = s->name.rfind(" :: ");
+                const std::string className = (pos == std::string::npos) ? s->name : s->name.substr(pos + 4);
+                if (className != tok1->str())
+                    continue;
+                if (scope != s->fullName && scope.compare(0, s->fullName.size() + 4, s->fullName + " :: ") != 0)
+                    return false;
+                break;
+            }
+        }
+
         std::string fullScope1 = scope1;
         if (!scope1.empty() && !qualification.empty())
             fullScope1 += " :: ";
