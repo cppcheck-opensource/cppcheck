@@ -84,7 +84,8 @@ def test_duplicate_metrics(tmpdir):
         file.write('''
 import sys
 dumpfile = sys.argv[-1]
-value = 5 if 'c.c' in dumpfile else 3
+with open(dumpfile, 'rt') as f:
+    value = 5 if 'str="c"' in f.read() else 3
 print('{"metric":{"fileName":"util.h","function":"clamp","id":"HISCalling","lineNumber":2,"value":1}}')
 print('{"metric":{"fileName":"util.h","function":"clamp","id":"HISStmt","lineNumber":2,"value":%d}}' % value)
 print('{"metric":{"fileName":"util.h","id":"HISStmtFile","value":3}}')
@@ -92,8 +93,8 @@ print('{"metric":{"fileName":"util.h","id":"HISStmtFile","value":3}}')
     source_files = []
     for name in ('a.c', 'b.c', 'c.c'):
         path = os.path.join(tmpdir, name)
-        with open(path, 'w') as _:
-            pass
+        with open(path, 'w') as f:
+            f.write(f'int {name[0]};\n')
         source_files.append(path)
 
     args = [f'--addon={addon_path}', '--xml-version=3'] + source_files
@@ -101,9 +102,9 @@ print('{"metric":{"fileName":"util.h","id":"HISStmtFile","value":3}}')
     assert ret == 0
 
     metrics = [line.strip() for line in stderr.splitlines() if line.strip().startswith('<metric ')]
-    assert metrics == [
+    assert sorted(metrics) == sorted([
         '<metric fileName="util.h" function="clamp" id="HISCalling" lineNumber="2" value="3"/>',
         '<metric fileName="util.h" function="clamp" id="HISStmt" lineNumber="2" value="3"/>',
         '<metric fileName="util.h" id="HISStmtFile" value="3"/>',
         '<metric fileName="util.h" function="clamp" id="HISStmt" lineNumber="2" value="5"/>'
-    ]
+    ])
