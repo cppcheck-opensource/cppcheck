@@ -549,6 +549,7 @@ private:
         TEST_CASE(findFunction64); // overloaded operator()
         TEST_CASE(findFunction65);
         TEST_CASE(findFunction66); // #15104 - object passed for pointer to its class
+        TEST_CASE(findFunction67); // #15305 - tag name same as function name
         TEST_CASE(findFunctionRef1);
         TEST_CASE(findFunctionRef2); // #13328
         TEST_CASE(findFunctionContainer);
@@ -9240,6 +9241,65 @@ private:
             const Token* call = Token::findsimplematch(tokenizer.tokens(), "f ( c , 1 )");
             ASSERT(call && call->function());
             ASSERT_EQUALS(5, call->function()->tokenDef->linenr());
+        }
+    }
+
+    void findFunction67() { // #15305 - tag name same as function name
+        {
+            GET_SYMBOL_DB_C("enum E { A };\n"
+                            "void E(void);\n"
+                            "int f(int x) {\n"
+                            "    return (enum E)x;\n"
+                            "}\n");
+            ASSERT(db);
+            const Token* tok = Token::findsimplematch(tokenizer.tokens(), "E {");
+            ASSERT(tok && !tok->function());
+            tok = Token::findsimplematch(tokenizer.tokens(), "E )");
+            ASSERT(tok && !tok->function());
+            tok = Token::findsimplematch(tokenizer.tokens(), "E ( ) ;");
+            ASSERT(tok && tok->function());
+        }
+        {
+            GET_SYMBOL_DB_C("struct S { int a; int b; };\n"
+                            "void S(void);\n"
+                            "int f(void *p) {\n"
+                            "    return ((struct S *)p)->a + sizeof(struct S);\n"
+                            "}\n"
+                            "int g(void) {\n"
+                            "    return (struct S){1, 2}.a;\n"
+                            "}\n");
+            ASSERT(db);
+            const Token* tok = Token::findsimplematch(tokenizer.tokens(), "S {");
+            ASSERT(tok && !tok->function());
+            tok = Token::findsimplematch(tokenizer.tokens(), "S *");
+            ASSERT(tok && !tok->function());
+            tok = Token::findsimplematch(tokenizer.tokens(), "S )");
+            ASSERT(tok && !tok->function());
+            tok = Token::findsimplematch(tokenizer.tokens(), "S ) {");
+            ASSERT(tok && !tok->function());
+            tok = Token::findsimplematch(tokenizer.tokens(), "S ( ) ;");
+            ASSERT(tok && tok->function());
+        }
+        {
+            GET_SYMBOL_DB_C("union U { int a; float b; };\n"
+                            "void U(void);\n"
+                            "int f(void *p) {\n"
+                            "    return ((union U *)p)->a + sizeof(union U);\n"
+                            "}\n"
+                            "int g(void) {\n"
+                            "    return (union U){3}.a;\n"
+                            "}\n");
+            ASSERT(db);
+            const Token* tok = Token::findsimplematch(tokenizer.tokens(), "U {");
+            ASSERT(tok && !tok->function());
+            tok = Token::findsimplematch(tokenizer.tokens(), "U *");
+            ASSERT(tok && !tok->function());
+            tok = Token::findsimplematch(tokenizer.tokens(), "U )");
+            ASSERT(tok && !tok->function());
+            tok = Token::findsimplematch(tokenizer.tokens(), "U ) {");
+            ASSERT(tok && !tok->function());
+            tok = Token::findsimplematch(tokenizer.tokens(), "U ( ) ;");
+            ASSERT(tok && tok->function());
         }
     }
 
