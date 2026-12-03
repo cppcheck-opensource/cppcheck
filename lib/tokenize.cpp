@@ -2821,7 +2821,7 @@ namespace {
         }
 
         // destructor name, i.e. "~C" in "~C()" or "N::C::~C()"
-        if (tok1->strAt(-1) == "~")
+        if (Token::Match(tok1->previous(), "~ %name% ( )"))
             return false;
 
         // Inside a class the unqualified class name is the injected-class-name,

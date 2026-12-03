@@ -83,6 +83,7 @@ private:
         TEST_CASE(simplifyUsing43);
         TEST_CASE(simplifyUsing44);
         TEST_CASE(simplifyUsing45);
+        TEST_CASE(simplifyUsing46);
 
         TEST_CASE(simplifyUsing8970);
         TEST_CASE(simplifyUsing8971);
@@ -1065,6 +1066,15 @@ private:
                                 "} "
                                 "N :: C :: C ( ) : p ( new int ) { } "
                                 "N :: C :: ~ C ( ) { delete p ; }";
+        ASSERT_EQUALS(expected, tok(code));
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void simplifyUsing46() {
+        // alias after unary bitwise not must be replaced
+        const char code[] = "using U = unsigned char;\n"
+                            "unsigned f() { return ~U(0) & ~U{1}; }\n";
+        const char expected[] = "unsigned int f ( ) { return ~ unsigned char ( 0 ) & ~ unsigned char { 1 } ; }";
         ASSERT_EQUALS(expected, tok(code));
         ASSERT_EQUALS("", errout_str());
     }
