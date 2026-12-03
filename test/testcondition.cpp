@@ -70,6 +70,7 @@ private:
         TEST_CASE(incorrectLogicOperator16); // #10070
         TEST_CASE(incorrectLogicOperator17);
         TEST_CASE(incorrectLogicOperator18); // #12282
+        TEST_CASE(incorrectLogicOperatorBadCharLiteral);
         TEST_CASE(secondAlwaysTrueFalseWhenFirstTrueError);
         TEST_CASE(incorrectLogicOp_condSwapping);
         TEST_CASE(testBug5895);
@@ -1781,6 +1782,13 @@ private:
               "}\n"
               "int g() {\n"
               "    return 1e400L < 1e500L;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void incorrectLogicOperatorBadCharLiteral() {
+        check("void f(char c) {\n"
+              "    if (c == '\\s' && c == '\\q') {}\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
     }

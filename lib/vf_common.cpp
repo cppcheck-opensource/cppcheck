@@ -326,6 +326,9 @@ namespace ValueFlow
                         catch (const std::exception& /*e*/) {
                             // Bad integer literal
                         }
+                        catch (const InternalError& /*e*/) {
+                            // Bad character literal
+                        }
                     }
                     sz = 0;
                     break;

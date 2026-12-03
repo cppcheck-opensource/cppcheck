@@ -9554,6 +9554,12 @@ private:
         const Settings s = settingsBuilder(settings2).severity(Severity::portability).build();
         (void)tokenizeAndStringify("int a = '\\s';\n", s, false);
         ASSERT_EQUALS("[test.c:1:9]: (portability) Non-standard character literal '\\s'. invalid escape sequence [nonStandardCharLiteral]\n", errout_str());
+
+        (void)tokenizeAndStringify("void f(char c) { switch (c) { case '\\s' ... 'z': break; } }\n", s, false);
+        ASSERT_EQUALS("[test.c:1:36]: (portability) Non-standard character literal '\\s'. invalid escape sequence [nonStandardCharLiteral]\n", errout_str());
+
+        (void)tokenizeAndStringify("int n = sizeof(char['\\s']);\n", s, false);
+        ASSERT_EQUALS("[test.c:1:21]: (portability) Non-standard character literal '\\s'. invalid escape sequence [nonStandardCharLiteral]\n", errout_str());
     }
 };
 

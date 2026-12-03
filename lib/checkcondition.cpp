@@ -23,6 +23,7 @@
 #include "checkcondition.h"
 
 #include "astutils.h"
+#include "errortypes.h"
 #include "library.h"
 #include "platform.h"
 #include "settings.h"
@@ -1112,8 +1113,18 @@ static bool parseComparison(const Token *comp, bool &not1, std::string &op, std:
 
     inconclusive = inconclusive || (value[0] == '\'' && !(op == "!=" || op == "=="));
 
+    if (value[0] == '\'') {
+        // Bad character literal
+        try {
+            (void)MathLib::toBigNumber(value, expr);
+        } catch (const InternalError & /*e*/) {
+            return false;
+        }
+        return true;
+    }
+
     // Only float and int values are currently handled
-    return MathLib::isInt(value) || MathLib::isFloat(value) || (value[0] == '\'');
+    return MathLib::isInt(value) || MathLib::isFloat(value);
 }
 
 static std::string conditionString(bool not1, const Token *expr1, const std::string &op, const std::string &value1)

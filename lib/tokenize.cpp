@@ -4192,8 +4192,13 @@ void Tokenizer::simplifyCaseRange()
 {
     for (Token* tok = list.front(); tok; tok = tok->next()) {
         if (Token::Match(tok, "case %num%|%char% ... %num%|%char% :")) {
-            const MathLib::bigint start = MathLib::toBigNumber(tok->tokAt(1));
-            MathLib::bigint end = MathLib::toBigNumber(tok->tokAt(3));
+            MathLib::bigint start, end;
+            try {
+                start = MathLib::toBigNumber(tok->tokAt(1));
+                end = MathLib::toBigNumber(tok->tokAt(3));
+            } catch (const InternalError & /*e*/) {
+                continue; // Bad character literal
+            }
             end = std::min(start + 50, end); // Simplify it 50 times at maximum
             if (start < end) {
                 tok = tok->tokAt(2);
