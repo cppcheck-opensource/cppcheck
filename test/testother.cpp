@@ -14839,6 +14839,46 @@ private:
               "  for (i = 0; i < n;) tick();\n"
               "}\n", dinit(CheckOptions, $.cpp = false));
         ASSERT_EQUALS("", errout_str());
+
+        // Loop variable changed through a reference alias (no call in body) — OK
+        check("void f(int n) {\n"
+              "  int i;\n"
+              "  int &r = i;\n"
+              "  for (i = 0; i < n;) { r++; }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(int n) {\n"
+              "  int i = 0;\n"
+              "  int &r = i;\n"
+              "  for (i = 0; n > i;) { ++r; }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // Bound read through a pointer; call in body changes the pointee — OK
+        check("int limit = 10;\n"
+              "void shrink(void) { limit = 0; }\n"
+              "void f(void) {\n"
+              "  const int *p = &limit;\n"
+              "  for (int i = 0; i < *p;) { shrink(); }\n"
+              "}\n", dinit(CheckOptions, $.cpp = false));
+        ASSERT_EQUALS("", errout_str());
+
+        // Bound is a const reference parameter aliased to a global changed by a call — OK
+        check("int limit = 10;\n"
+              "void shrink() { limit = 0; }\n"
+              "void f(const int &lim) {\n"
+              "  for (int i = 0; i < lim;) { shrink(); }\n"
+              "}\n"
+              "void g() { f(limit); }\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // Bound through pointer; unknown call in body — OK
+        check("void g(void);\n"
+              "void f(const int *p) {\n"
+              "  for (int i = 0; i < *p;) { g(); }\n"
+              "}\n", dinit(CheckOptions, $.cpp = false));
+        ASSERT_EQUALS("", errout_str());
     }
 };
 

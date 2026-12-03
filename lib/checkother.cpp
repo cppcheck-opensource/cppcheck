@@ -4984,6 +4984,38 @@ static bool hasForLoopExit(const Scope& scope, const Library& library)
     return false;
 }
 
+static bool boundDependsOnIndirectOrNonLocal(const Token* boundTok)
+{
+    return findAstNode(boundTok, [](const Token* tok) {
+        if (tok->isUnaryOp("*") || tok->str() == "[")
+            return true;
+        const Variable* var = tok->variable();
+        if (!var)
+            return false;
+        if (var->isReference() || var->isRValueReference())
+            return true;
+        // Global/static/member may be changed by an opaque call in the body
+        return !var->isLocal() && !var->isArgument();
+    }) != nullptr;
+}
+
+static bool rangeHasNonConstCall(const Token* start, const Token* end, const Library& library)
+{
+    if (!start || !end)
+        return false;
+    for (const Token* tok = start; tok != end; tok = tok->next()) {
+        if (const Token* lambdaEnd = findLambdaEndToken(tok)) {
+            tok = lambdaEnd;
+            continue;
+        }
+        if (!tok->isName() || !Token::simpleMatch(tok->next(), "(") || tok->isKeyword())
+            continue;
+        if (!isConstFunctionCall(tok, library))
+            return true;
+    }
+    return false;
+}
+
 static bool isStableLoopBound(const Token* boundTok,
                               const Token* bodyStart,
                               const Token* bodyEnd,
@@ -5015,6 +5047,12 @@ static bool isStableLoopBound(const Token* boundTok,
         if (!stepEnd || findExpressionChanged(boundTok, stepStart, stepEnd, settings))
             return false;
     }
+
+    // Pointer/reference/non-local bound may be changed by a non-const call in the body
+    // (e.g. i < *p with shrink() updating the pointee; i < lim with lim a const int&).
+    if (boundDependsOnIndirectOrNonLocal(boundTok) &&
+        rangeHasNonConstCall(bodyStart, bodyEnd, settings.library))
+        return false;
 
     return true;
 }
@@ -5054,19 +5092,6 @@ static bool addressOrRefTakenBefore(const Variable* var, const Token* before)
             if (lhs && lhs->variable() && lhs->variable()->isReference())
                 return true;
         }
-    }
-    return false;
-}
-
-static bool loopBodyHasCall(const Scope& scope)
-{
-    for (const Token* tok = scope.bodyStart; tok != scope.bodyEnd; tok = tok->next()) {
-        if (const Token* lambdaEnd = findLambdaEndToken(tok)) {
-            tok = lambdaEnd;
-            continue;
-        }
-        if (tok->isName() && Token::simpleMatch(tok->next(), "(") && !tok->isKeyword())
-            return true;
     }
     return false;
 }
@@ -5133,9 +5158,9 @@ void CheckOtherImpl::checkMissingForLoopIncrement()
         if (!isStableLoopBound(otherBound, scope.bodyStart, scope.bodyEnd, stepTok, mSettings))
             continue;
 
-        // Address/reference may have escaped before the loop; a call in the body
-        // might update the variable through that alias.
-        if (addressOrRefTakenBefore(loopVarTok->variable(), forTok) && loopBodyHasCall(scope))
+        // Address/reference escaped before the loop — the body (or an alias write
+        // like r++) may update the variable without naming it directly.
+        if (addressOrRefTakenBefore(loopVarTok->variable(), forTok))
             continue;
 
         if (hasForLoopExit(scope, mSettings.library))
