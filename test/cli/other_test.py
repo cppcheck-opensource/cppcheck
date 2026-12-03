@@ -2928,7 +2928,7 @@ int main()
     assert out_text.splitlines() == out_exp
 
 
-def test_internal_error_loc_int(tmp_path):
+def test_syntax_error_loc_int(tmp_path):
     test_file = tmp_path / 'test.c'
     with open(test_file, 'wt') as f:
         f.write(
