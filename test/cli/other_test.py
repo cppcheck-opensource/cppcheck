@@ -2947,7 +2947,7 @@ void f() {
     assert exitcode == 0, stdout
     assert stdout.splitlines() == []
     assert stderr.splitlines() == [
-        '{}:3:13: error: Internal Error. MathLib::toBigUNumber: out_of_range: 0x10000000000000000 [internalError]'.format(test_file)
+        '{}:3:13: error: syntax error: integer literal too large [syntaxError]'.format(test_file)
     ]
 
 
