@@ -9301,6 +9301,17 @@ private:
             tok = Token::findsimplematch(tokenizer.tokens(), "U ( ) ;");
             ASSERT(tok && tok->function());
         }
+        {
+            GET_SYMBOL_DB("namespace N { struct S { int a; }; void S(int); }\n"
+                          "int f() {\n"
+                          "    return sizeof(struct N::S) + sizeof(struct ::N::S);\n"
+                          "}\n");
+            ASSERT(db);
+            const Token* tok = Token::findsimplematch(tokenizer.tokens(), "N :: S ) +");
+            ASSERT(tok && !tok->tokAt(2)->function());
+            tok = Token::findsimplematch(tokenizer.tokens(), ":: N :: S ) ;");
+            ASSERT(tok && !tok->tokAt(3)->function());
+        }
     }
 
     void findFunctionRef1() {
