@@ -288,6 +288,7 @@ private:
         TEST_CASE(simplifyTemplateArgs1);
         TEST_CASE(simplifyTemplateArgs2);
         TEST_CASE(simplifyTemplateArgs3);
+        TEST_CASE(simplifyTemplateArgsInvalidCharLiteral);
 
         TEST_CASE(template_variadic_1); // #9144
         TEST_CASE(template_variadic_2); // #4349
@@ -6366,6 +6367,12 @@ private:
         ASSERT_EQUALS("foo<false> = false ; foo<false> ;", tok("template<bool N> foo = N; foo < 0 ? true : false >;\n"));
         ASSERT_EQUALS("foo<true> = true ; foo<true> ;", tok("template<bool N> foo = N; foo < (1 + 1 ) ? true : false >;\n"));
         ASSERT_EQUALS("foo<false> = false ; foo<false> ;", tok("template<bool N> foo = N; foo < ( 1 - 1) ? true : false >;\n"));
+    }
+
+    void simplifyTemplateArgsInvalidCharLiteral() {
+        ASSERT_EQUALS("struct V<('\\s'==1)> ; V<('\\s'==1)> v ; struct V<('\\s'==1)> { } ;",
+                      tok("template<bool B> struct V {};\n"
+                          "V<('\\s' == 1)> v;\n"));
     }
 
     void simplifyTemplateArgs2() {
