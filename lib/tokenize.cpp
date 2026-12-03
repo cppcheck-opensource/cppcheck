@@ -2820,8 +2820,9 @@ namespace {
             tok2 = tok2->tokAt(-2);
         }
 
-        // destructor name, i.e. "~C" in "~C()" or "N::C::~C()"
-        if (Token::Match(tok1->previous(), "~ %name% ( )"))
+        // qualified destructor name, i.e. "~C" in "C::~C()" or "N::C::~C()"
+        // (the unqualified "~C()" inside the class is handled below)
+        if (Token::Match(tok1->tokAt(-3), "%name% :: ~ %name% (") && tok1->strAt(-3) == tok1->str())
             return false;
 
         // Inside a class the unqualified class name is the injected-class-name,

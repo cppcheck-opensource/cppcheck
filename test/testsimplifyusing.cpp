@@ -1073,8 +1073,8 @@ private:
     void simplifyUsing46() {
         // alias after unary bitwise not must be replaced
         const char code[] = "using U = unsigned char;\n"
-                            "unsigned f() { return ~U(0) & ~U{1}; }\n";
-        const char expected[] = "unsigned int f ( ) { return ~ unsigned char ( 0 ) & ~ unsigned char { 1 } ; }";
+                            "unsigned f() { return ~U(0) & ~U{1} & ~U(); }\n";
+        const char expected[] = "unsigned int f ( ) { return ~ unsigned char ( 0 ) & ~ unsigned char { 1 } & ~ unsigned char ( ) ; }";
         ASSERT_EQUALS(expected, tok(code));
         ASSERT_EQUALS("", errout_str());
     }
