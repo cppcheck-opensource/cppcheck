@@ -1201,6 +1201,13 @@ void SymbolDatabase::createSymbolDatabaseSetFunctionPointers(bool firstPass)
         }
     }
 
+    // Is tok the name in an elaborated type specifier, i.e. "struct S" or "struct N::S"?
+    auto isElaboratedTypeName = [](const Token* tok) {
+        while (Token::Match(tok->tokAt(-2), "%name% ::"))
+            tok = tok->tokAt(-2);
+        return Token::Match(tok, "class|struct|union|enum") || Token::Match(tok->previous(), "class|struct|union|enum");
+    };
+
     // Set function call pointers
     const Token* inTemplateArg = nullptr;
     for (Token* tok = mTokenizer.list.front(); tok != mTokenizer.list.back(); tok = tok->next()) {
@@ -1208,7 +1215,7 @@ void SymbolDatabase::createSymbolDatabaseSetFunctionPointers(bool firstPass)
             inTemplateArg = tok->link();
         if (inTemplateArg == tok)
             inTemplateArg = nullptr;
-        if (tok->isName() && !tok->function() && tok->varId() == 0 && ((tok->astParent() && tok->astParent()->isComparisonOp()) || Token::Match(tok, "%name% [{}(,)>;:]]")) && !isReservedName(tok)) {
+        if (tok->isName() && !tok->function() && tok->varId() == 0 && !isElaboratedTypeName(tok) && ((tok->astParent() && tok->astParent()->isComparisonOp()) || Token::Match(tok, "%name% [{}(,)>;:]]")) && !isReservedName(tok)) {
             if (tok->strAt(1) == ">" && !tok->linkAt(1))
                 continue;
 
