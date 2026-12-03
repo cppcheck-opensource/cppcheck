@@ -8944,6 +8944,16 @@ void Tokenizer::findGarbageCode() const
                                                                          "typedef",
                                                                          "while" };
 
+    const auto hasTopLevelSemicolon = [](const Token *brace) {
+        for (const Token *tok = brace->next(); tok && tok != brace->link(); tok = tok->next()) {
+            if (Token::Match(tok, "(|[|{") && tok->link())
+                tok = tok->link();
+            else if (tok->str() == ";")
+                return true;
+        }
+        return false;
+    };
+
     for (const Token *tok = tokens(); tok; tok = tok->next()) {
         // initialization: = {
         if (Token::simpleMatch(tok, "= {") && Token::simpleMatch(tok->linkAt(1), "} ("))
@@ -8993,6 +9003,17 @@ void Tokenizer::findGarbageCode() const
                 unknownMacroError(tok->link()->previous());
             else
                 syntaxError(tok);
+        }
+
+        if (Token::Match(tok, "(|, {") && !Token::Match(tok->linkAt(1)->previous(), ";|}") && hasTopLevelSemicolon(tok->next())) {
+            const Token *par = tok;
+            while (par && !Token::Match(par, "(|;|{")) {
+                if (Token::Match(par, ")|]|}"))
+                    par = par->link();
+                par = par->previous();
+            }
+            if (par && par->str() == "(" && Token::Match(par->previous(), "%name% (") && !par->previous()->isKeyword())
+                unknownMacroError(par->previous());
         }
 
         if (tok->isControlFlowKeyword()) {
