@@ -9004,6 +9004,9 @@ void Tokenizer::findGarbageCode() const
         else if (Token::Match(tok, "[`\\@]"))
             syntaxError(tok);
 
+        else if (Token::Match(tok, ".|->") && !Token::Match(tok->next(), "%name%|~|*|::") && !Token::simpleMatch(tok->previous(), "operator"))
+            syntaxError(tok, tok->str() + tok->strAt(1));
+
         // UNKNOWN_MACRO(return)
         if (tok->isKeyword() && Token::Match(tok, "throw|return )") && Token::Match(tok->linkAt(1)->previous(), "%name% ("))
             unknownMacroError(tok->linkAt(1)->previous());
