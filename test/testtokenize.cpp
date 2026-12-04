@@ -491,6 +491,7 @@ private:
 
         TEST_CASE(unknownMacroBeforeReturn);
         TEST_CASE(unknownMacroBracedArgument);
+        TEST_CASE(unknownMacroTooLargeInt);
 
         TEST_CASE(cppKeywordInCSource);
 
@@ -8858,6 +8859,23 @@ private:
         ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("F(a, { float y = p.y; return 0 });\n"),
                                      UNKNOWN_MACRO,
                                      "There is an unknown macro here somewhere. Configuration is required. If F is a macro then please configure it.");
+    }
+
+    void unknownMacroTooLargeInt() {
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("int x = STR(123456789012345678901234567890123456789);\n"),
+                                     UNKNOWN_MACRO,
+                                     "There is an unknown macro here somewhere. Configuration is required. If STR is a macro then please configure it.");
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("int x = 123456789012345678901234567890123456789;\n"),
+                                     SYNTAX,
+                                     "syntax error: integer literal too large");
+        // more specific errors take priority
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("struct S s = MAC(.a = { 123456789012345678901234567890123456789 });\n", dinit(TokenizeOptions, $.cpp = false)),
+                                     SYNTAX,
+                                     "syntax error: ( . a");
+        // macro argument with braces
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("int x = STR({ 123456789012345678901234567890123456789 });\n"),
+                                     UNKNOWN_MACRO,
+                                     "There is an unknown macro here somewhere. Configuration is required. If STR is a macro then please configure it.");
     }
 
     void cppKeywordInCSource() {
