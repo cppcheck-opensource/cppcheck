@@ -1646,7 +1646,8 @@ Start the tool:
 ![Git License Metrics start window](images/git-license-metrics-start.png)
 
 Click on "Select repository" and select the folder that contains your project code. The folder
-you choose should contain the `.git` folder.
+you choose should contain the `.git` folder. If you made a bare clone, there is no `.git` folder; select
+the cloned folder itself.
 
 ![Selecting the repository folder](images/git-license-metrics-select.png)
 

@@ -37,6 +37,7 @@ jobs:
             ./buildman.sh
             chown -R '"$(id -u):$(id -g)"' .'
           cp man/*.pdf man/*.html man/manual.css output/
+          cp -r man/images output/
 
       - uses: actions/upload-artifact@v7
         with:
