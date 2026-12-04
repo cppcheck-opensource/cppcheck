@@ -3641,6 +3641,35 @@ void CheckClassImpl::checkReturnByReference()
                     continue;
                 if (var->isArgument())
                     continue;
+                // Prefer the resolved scope to distinguish unrelated types with
+                // the same unqualified name as a configured library type.
+                std::string qualifiedTypeName = var->getTypeName();
+                if (const Scope* typeScope = var->typeScope()) {
+                    qualifiedTypeName.clear();
+                    for (const Scope* scope = typeScope; scope && scope->type != ScopeType::eGlobal; scope = scope->nestedIn) {
+                        if (scope->className.empty()) {
+                            qualifiedTypeName.clear();
+                            break;
+                        }
+                        qualifiedTypeName = scope->className + (qualifiedTypeName.empty() ? "" : "::" + qualifiedTypeName);
+                    }
+                }
+                // Instantiated templates can be represented by a single token.
+                // Match the configured type name without template arguments.
+                std::string typeName;
+                int templateDepth = 0;
+                for (char c : qualifiedTypeName) {
+                    if (c == '<')
+                        ++templateDepth;
+                    else if (c == '>')
+                        --templateDepth;
+                    else if (templateDepth == 0 && c != ' ')
+                        typeName += c;
+                }
+                if (typeName.compare(0, 2, "::") == 0)
+                    typeName.erase(0, 2);
+                if (mSettings.library.getTypeCheck("returnByReference", typeName) == Library::TypeCheck::suppress)
+                    continue;
                 const bool isContainer = var->valueType()->type == ValueType::Type::CONTAINER && var->valueType()->container;
                 const bool isView = isContainer && var->valueType()->container->view;
                 bool warn = isContainer && !isView;

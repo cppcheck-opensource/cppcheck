@@ -264,6 +264,12 @@ private:
         TEST_CASE(testGetFileInfo);
 
         TEST_CASE(returnByReference);
+        TEST_CASE(returnByReferenceTypeChecks);
+        TEST_CASE(returnByReferenceQt);
+        TEST_CASE(returnByReferenceQtSharedValues);
+        TEST_CASE(returnByReferenceQtContainers);
+        TEST_CASE(returnByReferenceGlobalQualification);
+        TEST_CASE(returnByReferenceScopedTypes);
     }
 
 #define checkCopyCtorAndEqOperator(...) checkCopyCtorAndEqOperator_(__FILE__, __LINE__, __VA_ARGS__)
@@ -9480,7 +9486,11 @@ private:
     template<size_t size>
     void checkReturnByReference_(const char* file, int line, const char (&code)[size]) {
         const Settings settings = settingsBuilder().severity(Severity::performance).library("std.cfg").build();
+        checkReturnByReference_(file, line, code, settings);
+    }
 
+    template<size_t size>
+    void checkReturnByReference_(const char* file, int line, const char (&code)[size], const Settings& settings) {
         SimpleTokenizer2 tokenizer(settings, *this, code, "test.cpp");
 
         ASSERT_LOC(tokenizer.simplifyTokens1(""), file, line);
@@ -9488,6 +9498,175 @@ private:
         // Check..
         CheckClassImpl checkClass(&tokenizer, settings, *this);
         (checkClass.checkReturnByReference)();
+    }
+
+    void returnByReferenceTypeChecks() {
+        const Settings settings = settingsBuilder().severity(Severity::performance).library("std.cfg").libraryxml(
+            "<def><type-checks><returnByReference>"
+            "<suppress>Shared</suppress>"
+            "<suppress>shared::Value</suppress>"
+            "<check>Expensive</check>"
+            "</returnByReference></type-checks></def>").build();
+        checkReturnByReference("struct Shared { int data[10]; };\n"
+                               "struct Expensive { int data[10]; };\n"
+                               "struct S {\n"
+                               "    Shared shared;\n"
+                               "    Expensive expensive;\n"
+                               "    Shared getShared() const { return shared; }\n"
+                               "    Expensive getExpensive() const { return expensive; }\n"
+                               "};\n", settings);
+        ASSERT_EQUALS("[test.cpp:7:15]: (performance) Function 'getExpensive()' should return member 'expensive' by const reference. [returnByReference]\n",
+                      errout_str());
+
+        checkReturnByReference("namespace shared { template<class T> struct Value { T data[10]; }; }\n"
+                               "using Alias = shared::Value<int>;\n"
+                               "struct S {\n"
+                               "    const Alias value;\n"
+                               "    Alias getValue() const { return value; }\n"
+                               "};\n", settings);
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void returnByReferenceQt() {
+        const Settings settings = settingsBuilder().severity(Severity::performance).library("std.cfg").library("qt.cfg").build();
+        checkReturnByReference("struct S {\n"
+                               "    QString string;\n"
+                               "    QByteArray bytes;\n"
+                               "    QList<int> list;\n"
+                               "    std::string expensive;\n"
+                               "    QString getString() const { return string; }\n"
+                               "    QByteArray getBytes() const { return bytes; }\n"
+                               "    QList<int> getList() const { return list; }\n"
+                               "    std::string getExpensive() const { return expensive; }\n"
+                               "};\n", settings);
+        ASSERT_EQUALS("[test.cpp:9:17]: (performance) Function 'getExpensive()' should return member 'expensive' by const reference. [returnByReference]\n",
+                      errout_str());
+
+        // Non-container shared types must also bypass the object-size heuristic.
+        checkReturnByReference("struct QImage { int data[10]; };\n"
+                               "struct S {\n"
+                               "    QImage image;\n"
+                               "    QImage getImage() const { return image; }\n"
+                               "};\n", settings);
+        ASSERT_EQUALS("", errout_str());
+
+        checkReturnByReference("using String = QString;\n"
+                               "struct S {\n"
+                               "    const String string;\n"
+                               "    QStringList list;\n"
+                               "    String getString() const { return string; }\n"
+                               "    QStringList getList() const { return list; }\n"
+                               "};\n", settings);
+        ASSERT_EQUALS("", errout_str());
+
+        checkReturnByReference("template<class T> struct QList { T data[10]; };\n"
+                               "struct S {\n"
+                               "    QList<int> list;\n"
+                               "    QList<int> getList() const { return list; }\n"
+                               "};\n", settings);
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void returnByReferenceQtSharedValues() {
+        const Settings settings = settingsBuilder().severity(Severity::performance).library("std.cfg").library("qt.cfg").build();
+        // Model non-container value types as large objects to exercise the size heuristic.
+        checkReturnByReference("struct QUrl { int data[10]; };\n"
+                               "struct QDateTime { int data[10]; };\n"
+                               "struct QVariant { int data[10]; };\n"
+                               "struct QJsonObject { int data[10]; };\n"
+                               "struct QNetworkRequest { int data[10]; };\n"
+                               "struct QTextCursor { int data[10]; };\n"
+                               "struct QTextBoundaryFinder { int data[10]; };\n"
+                               "struct S {\n"
+                               "    QUrl url;\n"
+                               "    QDateTime dateTime;\n"
+                               "    QVariant variant;\n"
+                               "    QJsonObject json;\n"
+                               "    QNetworkRequest request;\n"
+                               "    QTextCursor cursor;\n"
+                               "    QTextBoundaryFinder boundaryFinder;\n"
+                               "    QUrl getUrl() const { return url; }\n"
+                               "    QDateTime getDateTime() const { return dateTime; }\n"
+                               "    QVariant getVariant() const { return variant; }\n"
+                               "    QJsonObject getJson() const { return json; }\n"
+                               "    QNetworkRequest getRequest() const { return request; }\n"
+                               "    QTextCursor getCursor() const { return cursor; }\n"
+                               "    QTextBoundaryFinder getBoundaryFinder() const { return boundaryFinder; }\n"
+                               "};\n", settings);
+        ASSERT_EQUALS("[test.cpp:22:25]: (performance) Function 'getBoundaryFinder()' should return member 'boundaryFinder' by const reference. [returnByReference]\n",
+                      errout_str());
+    }
+
+    void returnByReferenceQtContainers() {
+        const Settings settings = settingsBuilder().severity(Severity::performance).library("std.cfg").library("qt.cfg").build();
+        checkReturnByReference("template<class T> struct QList { T data[10]; };\n"
+                               "template<class T> struct QStack { T data[10]; };\n"
+                               "template<class T> struct QQueue { T data[10]; };\n"
+                               "template<class T> struct QSet { T data[10]; };\n"
+                               "template<class K, class T> struct QMap { T data[10]; };\n"
+                               "template<class K, class T> struct QMultiMap { T data[10]; };\n"
+                               "template<class K, class T> struct QHash { T data[10]; };\n"
+                               "template<class K, class T> struct QMultiHash { T data[10]; };\n"
+                               "template<class T> struct QContiguousCache { T data[10]; };\n"
+                               "template<class T> struct QVarLengthArray { T data[10]; };\n"
+                               "struct S {\n"
+                               "    QList<int> list;\n"
+                               "    QStack<int> stack;\n"
+                               "    QQueue<int> queue;\n"
+                               "    QSet<int> set;\n"
+                               "    QMap<QString, QList<int>> map;\n"
+                               "    QMultiMap<int, int> multiMap;\n"
+                               "    QHash<int, int> hash;\n"
+                               "    QMultiHash<int, int> multiHash;\n"
+                               "    QContiguousCache<int> cache;\n"
+                               "    QVarLengthArray<int> array;\n"
+                               "    QList<int> getList() const { return list; }\n"
+                               "    QStack<int> getStack() const { return stack; }\n"
+                               "    QQueue<int> getQueue() const { return queue; }\n"
+                               "    QSet<int> getSet() const { return set; }\n"
+                               "    QMap<QString, QList<int>> getMap() const { return map; }\n"
+                               "    QMultiMap<int, int> getMultiMap() const { return multiMap; }\n"
+                               "    QHash<int, int> getHash() const { return hash; }\n"
+                               "    QMultiHash<int, int> getMultiHash() const { return multiHash; }\n"
+                               "    QContiguousCache<int> getCache() const { return cache; }\n"
+                               "    QVarLengthArray<int> getArray() const { return array; }\n"
+                               "};\n", settings);
+        ASSERT_EQUALS("[test.cpp:31:26]: (performance) Function 'getArray()' should return member 'array' by const reference. [returnByReference]\n",
+                      errout_str());
+    }
+
+    void returnByReferenceGlobalQualification() {
+        const Settings settings = settingsBuilder().severity(Severity::performance).library("std.cfg").library("qt.cfg").build();
+        checkReturnByReference("struct S {\n"
+                               "    ::QString string;\n"
+                               "    ::QList<int> list;\n"
+                               "    ::QString getString() const { return string; }\n"
+                               "    ::QList<int> getList() const { return list; }\n"
+                               "};\n", settings);
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void returnByReferenceScopedTypes() {
+        const Settings settings = settingsBuilder().severity(Severity::performance).library("std.cfg").library("qt.cfg").build();
+        checkReturnByReference("namespace N {\n"
+                               "    struct QString { int data[10]; };\n"
+                               "    struct S {\n"
+                               "        QString string;\n"
+                               "        QString getString() const { return string; }\n"
+                               "    };\n"
+                               "}\n", settings);
+        ASSERT_EQUALS("[test.cpp:5:17]: (performance) Function 'getString()' should return member 'string' by const reference. [returnByReference]\n",
+                      errout_str());
+
+        checkReturnByReference("namespace {\n"
+                               "    struct QImage { int data[10]; };\n"
+                               "    struct S {\n"
+                               "        QImage image;\n"
+                               "        QImage getImage() const { return image; }\n"
+                               "    };\n"
+                               "}\n", settings);
+        ASSERT_EQUALS("[test.cpp:5:16]: (performance) Function 'getImage()' should return member 'image' by const reference. [returnByReference]\n",
+                      errout_str());
     }
 
     void returnByReference() {
