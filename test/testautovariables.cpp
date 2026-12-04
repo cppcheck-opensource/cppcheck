@@ -1802,12 +1802,22 @@ private:
               "const int& h(char c) {\n"
               "    return c;\n"
               "}\n"
-              "T& f(U u) {\n"
+              "U*& i() {\n"
+              "    U* p = nullptr;\n"
+              "    return p;\n"
+              "}\n"
+              "class C;\n"
+              "C& j(C c) {\n"
+              "    return c;\n"
+              "}\n"
+              "T& k(U u) {\n"
               "    return const_cast<T&>(u);\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:2:12]: (error) Reference to local variable returned. [returnReference]\n"
                       "[test.cpp:5:12]: (error) Reference to temporary returned. [returnTempReference]\n"
-                      "[test.cpp:8:12]: (error) Reference to local variable returned. [returnReference]\n", // TODO: temporary
+                      "[test.cpp:8:12]: (error) Reference to local variable returned. [returnReference]\n" // TODO: temporary
+                      "[test.cpp:12:12]: (error) Reference to local variable returned. [returnReference]\n"
+                      "[test.cpp:16:12]: (error) Reference to local variable returned. [returnReference]\n",
                       errout_str());
     }
 
