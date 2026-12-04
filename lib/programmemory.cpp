@@ -1704,6 +1704,28 @@ namespace {
             return !values.empty() && values.front().isImpossible();
         }
 
+        // Is the value of the pointer the address of an object, so that it is not null? It is when the
+        // pointer was made with &, or when its value refers to a string literal or to an expression
+        // that cannot be 0, such as &x or an array
+        static bool isObjectAddress(const Token* expr, const Values& values)
+        {
+            if (!expr->valueType() || expr->valueType()->pointer == 0 || values.size() != 1)
+                return false;
+            const ValueFlow::Value& value = values.front();
+            if (value.isLifetimeValue() && value.lifetimeKind == ValueFlow::Value::LifetimeKind::Address)
+                return true;
+            if (!value.isLifetimeValue() && !value.isTokValue() && !(value.isSymbolicValue() && value.intvalue == 0))
+                return false;
+            const Token* tok = value.tokvalue;
+            if (!tok)
+                return false;
+            if (tok->tokType() == Token::eString)
+                return true;
+            return std::any_of(tok->values().cbegin(), tok->values().cend(), [](const ValueFlow::Value& v) {
+                return v.isImpossible() && v.isIntValue() && v.intvalue == 0;
+            });
+        }
+
         // The value of a condition: constraints that exclude zero are true, a value stands for itself
         static ValueFlow::Value conditionValue(Values values)
         {
@@ -2135,6 +2157,12 @@ namespace {
                 const Values* stored = pm->getValues(expr->exprId());
                 if (!stored || *stored != *tracked)
                     pm->setValues(expr, *tracked);
+                // A pointer to an object is true as a bool
+                if (isObjectAddress(expr, *tracked) && isUsedAsBool(expr, settings)) {
+                    ValueFlow::Value result{1};
+                    result.setKnown();
+                    return single(std::move(result));
+                }
                 return *tracked;
             }
             if (const Values* stored = getStoredValues(expr)) {
