@@ -1824,6 +1824,8 @@ private:
                                 "int ( * ( * N :: h ( char c ) ) ( int ) ) ( float ) { return nullptr ; }";
         ASSERT_EQUALS(expected, tok(code));
         ASSERT_EQUALS("", errout_str());
+
+        ASSERT_THROW_INTERNAL(tok("using D = int(*(*)(int))(float);\nD d"), SYNTAX);
     }
 
     void scopeInfo1() {

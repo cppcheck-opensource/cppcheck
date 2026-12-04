@@ -3456,6 +3456,8 @@ bool Tokenizer::simplifyUsing()
                         nameEnd = nameEnd->tokAt(2);
                     if (Token::simpleMatch(nameEnd->next(), "("))
                         nameEnd = nameEnd->linkAt(1);
+                    if (!nameEnd->next())
+                        syntaxError(nameEnd);
                     TokenList::copyTokens(tok1, start, usingEnd->previous());
                     tok1->deleteThis();
                     // the name goes into the innermost parenthesized declarator
