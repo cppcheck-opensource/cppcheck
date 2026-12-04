@@ -548,6 +548,8 @@ private:
         TEST_CASE(simplifyEnum1);
 
         TEST_CASE(simplifyEnum2);
+
+        TEST_CASE(nonStandardCharLiteral);
     }
 
     class TokenizerTest final : public Tokenizer
@@ -9553,6 +9555,18 @@ private:
         ASSERT(tok);
         ASSERT_EQUALS(tok->column(), 24);
         ASSERT_EQUALS(tok->next()->column(), 16);
+    }
+
+    void nonStandardCharLiteral() {
+        const Settings s = settingsBuilder(settings2).severity(Severity::portability).build();
+        (void)tokenizeAndStringify("int a = '\\s';\n", s, false);
+        ASSERT_EQUALS("[test.c:1:9]: (portability) Non-standard character literal '\\s'. invalid escape sequence [nonStandardCharLiteral]\n", errout_str());
+
+        (void)tokenizeAndStringify("void f(char c) { switch (c) { case '\\s' ... 'z': break; } }\n", s, false);
+        ASSERT_EQUALS("[test.c:1:36]: (portability) Non-standard character literal '\\s'. invalid escape sequence [nonStandardCharLiteral]\n", errout_str());
+
+        (void)tokenizeAndStringify("int n = sizeof(char['\\s']);\n", s, false);
+        ASSERT_EQUALS("[test.c:1:21]: (portability) Non-standard character literal '\\s'. invalid escape sequence [nonStandardCharLiteral]\n", errout_str());
     }
 };
 

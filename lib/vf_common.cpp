@@ -19,6 +19,7 @@
 #include "vf_common.h"
 
 #include "astutils.h"
+#include "errortypes.h"
 #include "library.h"
 #include "mathlib.h"
 #include "path.h"
@@ -136,6 +137,8 @@ namespace ValueFlow
                     value.setKnown();
                 setTokenValue(tok, std::move(value), settings);
             } catch (const std::exception & /*e*/) {
+                // Bad character literal
+            } catch (const InternalError & /*e*/) {
                 // Bad character literal
             }
         } else if (tok->isNumber() && MathLib::isFloat(tok->str())) {
@@ -322,6 +325,9 @@ namespace ValueFlow
                         }
                         catch (const std::exception& /*e*/) {
                             // Bad integer literal
+                        }
+                        catch (const InternalError& /*e*/) {
+                            // Bad character literal
                         }
                     }
                     sz = 0;

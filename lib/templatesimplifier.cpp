@@ -2766,7 +2766,11 @@ bool TemplateSimplifier::simplifyCalculations(Token* frontToken, const Token *ba
 
         if (validTokenEnd(bounded, tok, backToken, 3) &&
             Token::Match(tok->previous(), "(|&&|%oror% %char% %comp% %num% &&|%oror%|)")) {
-            tok->str(MathLib::toString(MathLib::toBigNumber(tok)));
+            try {
+                tok->str(MathLib::toString(MathLib::toBigNumber(tok)));
+            } catch (const InternalError & /*e*/) {
+                // Bad character literal
+            }
         }
 
         if (validTokenEnd(bounded, tok, backToken, 5) &&
