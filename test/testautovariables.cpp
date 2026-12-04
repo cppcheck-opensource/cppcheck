@@ -1801,6 +1801,9 @@ private:
               "}\n"
               "const int& h(char c) {\n"
               "    return c;\n"
+              "}\n"
+              "T& f(U u) {\n"
+              "    return const_cast<T&>(u);\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:2:12]: (error) Reference to local variable returned. [returnReference]\n"
                       "[test.cpp:5:12]: (error) Reference to temporary returned. [returnTempReference]\n"
