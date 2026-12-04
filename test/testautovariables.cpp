@@ -134,6 +134,7 @@ private:
         TEST_CASE(returnReference28);
         TEST_CASE(returnReference29);
         TEST_CASE(returnReference30); // #15094
+        TEST_CASE(returnReference31);
         TEST_CASE(returnReferenceFunction);
         TEST_CASE(returnReferenceContainer);
         TEST_CASE(returnReferenceLiteral);
@@ -1788,6 +1789,36 @@ private:
               "int& f5(FP fp) { return fp(); }\n"
               "int* f6(int& (*fp)()) { return &fp(); }\n");
         ASSERT_EQUALS("", errout_str());
+    }
+
+    void returnReference31() // #15291
+    {
+        check("int& f(int i) {\n"
+              "    return (int&)i;\n"
+              "}\n"
+              "const int& g(char c) {\n"
+              "    return (int)c;\n"
+              "}\n"
+              "const int& h(char c) {\n"
+              "    return c;\n"
+              "}\n"
+              "U*& i() {\n"
+              "    U* p = nullptr;\n"
+              "    return p;\n"
+              "}\n"
+              "class C;\n"
+              "C& j(C c) {\n"
+              "    return c;\n"
+              "}\n"
+              "T& k(U u) {\n"
+              "    return const_cast<T&>(u);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:2:12]: (error) Reference to local variable returned. [returnReference]\n"
+                      "[test.cpp:5:12]: (error) Reference to temporary returned. [returnTempReference]\n"
+                      "[test.cpp:8:12]: (error) Reference to local variable returned. [returnReference]\n" // TODO: temporary
+                      "[test.cpp:12:12]: (error) Reference to local variable returned. [returnReference]\n"
+                      "[test.cpp:16:12]: (error) Reference to local variable returned. [returnReference]\n",
+                      errout_str());
     }
 
     void returnReferenceFunction() {
@@ -4429,6 +4460,12 @@ private:
         ASSERT_EQUALS(
             "[test.cpp:3:12] -> [test.cpp:2:13] -> [test.cpp:4:16] -> [test.cpp:8:16] -> [test.cpp:8:16] -> [test.cpp:9:12]: (error) Using object that is a temporary. [danglingTemporaryLifetime]\n",
             errout_str());
+
+        check("int f(int i) {\n"
+              "    const int* p = &(int) { i };\n"
+              "    return *p;\n"
+              "}\n", dinit(CheckOptions, $.cpp = false));
+        ASSERT_EQUALS("", errout_str());
     }
 
     void danglingLifetimeBorrowedMembers()
