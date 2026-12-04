@@ -443,7 +443,7 @@ static std::string detectPython(const CppCheck::ExecuteCmdFn &executeCommand)
             continue;
         }
 #endif
-        if (executeCommand(py_exe, split("--version"), "2>&1", out) == EXIT_SUCCESS && startsWith(out, "Python ") && std::isdigit(out[7])) {
+        if (executeCommand(py_exe, splitShellArgs("--version"), "2>&1", out) == EXIT_SUCCESS && startsWith(out, "Python ") && std::isdigit(out[7])) {
             return py_exe;
         }
     }
@@ -490,7 +490,7 @@ static std::vector<picojson::value> executeAddon(const AddonInfo &addonInfo,
     args += fileArg;
 
     std::string result;
-    if (const int exitcode = executeCommand(pythonExe, split(args), "2>&1", result)) {
+    if (const int exitcode = executeCommand(pythonExe, splitShellArgs(args), "2>&1", result)) {
         std::string message("Failed to execute addon '" + addonInfo.name + "' - exitcode is " + std::to_string(exitcode));
         std::string details = pythonExe + " " + args;
         if (result.size() > 2) {
@@ -723,7 +723,7 @@ unsigned int CppCheck::checkClang(const FileWithDetails &file)
     const std::string args2 = "-fsyntax-only -Xclang -ast-dump -fno-color-diagnostics " +
                               getClangFlags(mSettings, file.lang()) +
                               file.spath();
-    const std::string redirect2 = clangStderr.empty() ? "2>&1" : ("2> " + clangStderr);
+    const std::string redirect2 = clangStderr.empty() ? "2>&1" : ("2> " + shellQuote(clangStderr));
     if (mSettings.verbose && !mSettings.quiet) {
         mErrorLogger.reportOut(exe + " " + args2, Color::Reset);
     }
@@ -734,7 +734,7 @@ unsigned int CppCheck::checkClang(const FileWithDetails &file)
     }
 
     std::string output2;
-    const int exitcode = mExecuteCommand(exe,split(args2),redirect2,output2);
+    const int exitcode = mExecuteCommand(exe,splitShellArgs(args2),redirect2,output2);
     if (mSettings.debugClangOutput) {
         std::cout << output2 << std::endl;
     }
@@ -1833,7 +1833,7 @@ void CppCheck::analyseClangTidy(const FileSettings &fileSettings)
     // TODO: get rid of hard-coded checks
     const std::string args = "-quiet -checks=*,-clang-analyzer-*,-llvm* \"" + fileSettings.filename() + "\" -- " + allIncludes + allDefines;
     std::string output;
-    if (const int exitcode = mExecuteCommand(exe, split(args), "2>&1", output)) {
+    if (const int exitcode = mExecuteCommand(exe, splitShellArgs(args), "2>&1", output)) {
         // TODO: needs to be a proper error
         std::cerr << "Failed to execute '" << exe << "' (exitcode: " << std::to_string(exitcode) << ")" << std::endl;
         return;

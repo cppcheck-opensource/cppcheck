@@ -45,6 +45,8 @@ private:
         TEST_CASE(as_const);
         TEST_CASE(memoize);
         TEST_CASE(endsWith);
+        TEST_CASE(shellQuote);
+        TEST_CASE(splitShellArgs);
     }
 
     void isValidGlobPattern() const {
@@ -600,6 +602,80 @@ private:
         ASSERT_EQUALS(1, count);
         ASSERT_EQUALS(1, callF());
         ASSERT_EQUALS(1, count);
+    }
+
+    void shellQuote() const {
+#ifdef _WIN32
+        ASSERT_EQUALS("\"\"", ::shellQuote(""));
+        ASSERT_EQUALS("\"test\"", ::shellQuote("test"));
+        ASSERT_EQUALS("\"a b\"", ::shellQuote("a b"));
+        ASSERT_EQUALS("\"a&b\"", ::shellQuote("a&b"));
+        ASSERT_EQUALS("\"a\\\"b\"", ::shellQuote("a\"b"));
+#else
+        ASSERT_EQUALS("''", ::shellQuote(""));
+        ASSERT_EQUALS("'test'", ::shellQuote("test"));
+        ASSERT_EQUALS("'a b'", ::shellQuote("a b"));
+        ASSERT_EQUALS("'a$(b)'", ::shellQuote("a$(b)"));
+        ASSERT_EQUALS("'a`b`'", ::shellQuote("a`b`"));
+        ASSERT_EQUALS("'a'\\''b'", ::shellQuote("a'b"));
+#endif
+    }
+
+    void splitShellArgs() const {
+        {
+            const auto l = ::splitShellArgs("");
+            ASSERT_EQUALS(0, l.size());
+        }
+        {
+            const auto l = ::splitShellArgs("  ");
+            ASSERT_EQUALS(0, l.size());
+        }
+        {
+            const auto l = ::splitShellArgs("--cli");
+            ASSERT_EQUALS(1, l.size());
+            ASSERT_EQUALS("--cli", l[0]);
+        }
+        {
+            const auto l = ::splitShellArgs(" --cli  test.dump ");
+            ASSERT_EQUALS(2, l.size());
+            ASSERT_EQUALS("--cli", l[0]);
+            ASSERT_EQUALS("test.dump", l[1]);
+        }
+        {
+            // the quotes are removed and do not separate arguments
+            const auto l = ::splitShellArgs("--rule-texts=\"a b.txt\" \"c d.dump\"");
+            ASSERT_EQUALS(2, l.size());
+            ASSERT_EQUALS("--rule-texts=a b.txt", l[0]);
+            ASSERT_EQUALS("c d.dump", l[1]);
+        }
+        {
+            const auto l = ::splitShellArgs("\"\" test");
+            ASSERT_EQUALS(2, l.size());
+            ASSERT_EQUALS("", l[0]);
+            ASSERT_EQUALS("test", l[1]);
+        }
+        {
+            // an unterminated quote consumes the rest of the command line
+            const auto l = ::splitShellArgs("--cli \"a b");
+            ASSERT_EQUALS(2, l.size());
+            ASSERT_EQUALS("--cli", l[0]);
+            ASSERT_EQUALS("a b", l[1]);
+        }
+#ifndef _WIN32
+        {
+            const auto l = ::splitShellArgs("--rule-texts='a b.txt'");
+            ASSERT_EQUALS(1, l.size());
+            ASSERT_EQUALS("--rule-texts=a b.txt", l[0]);
+        }
+#else
+        {
+            // cmd.exe does not remove single quotes
+            const auto l = ::splitShellArgs("--rule-texts='a b.txt'");
+            ASSERT_EQUALS(2, l.size());
+            ASSERT_EQUALS("--rule-texts='a", l[0]);
+            ASSERT_EQUALS("b.txt'", l[1]);
+        }
+#endif
     }
 
     void endsWith() const

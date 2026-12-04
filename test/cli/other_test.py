@@ -864,6 +864,31 @@ extern void f()
     assert stderr == '{}:4:28: style: String concatenation in array initialization, missing comma? [misc-stringConcatInArrayInit]\n'.format(test_file)
 
 
+@pytest.mark.skipif(sys.platform == 'win32', reason='command substitution is a POSIX shell feature')
+def test_addon_file_name_command_substitution(tmp_path):
+    # the name of the file being checked must not be interpreted by the shell which runs the addon
+    addon_file = tmp_path / 'addon1.py'
+    with open(addon_file, 'wt'):
+        pass
+
+    test_file = tmp_path / 'a$(touch marker.txt).c'
+    with open(test_file, 'wt') as f:
+        f.write('void f() {}\n')
+
+    args = [
+        '--addon={}'.format(addon_file),
+        str(test_file)
+    ]
+
+    exitcode, stdout, stderr = cppcheck(args, cwd=str(tmp_path))
+    assert exitcode == 0, stdout if stdout else stderr
+    assert stdout.splitlines() == [
+        'Checking {} ...'.format(test_file)
+    ]
+    assert stderr == ''
+    assert not (tmp_path / 'marker.txt').exists()
+
+
 def test_invalid_addon_json(tmpdir):
     addon_file = os.path.join(tmpdir, 'addon1.json')
     with open(addon_file, 'wt') as f:

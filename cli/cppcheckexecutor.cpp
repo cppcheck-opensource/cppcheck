@@ -766,10 +766,7 @@ int CppCheckExecutor::executeCommand(std::string exe, std::vector<std::string> a
     for (const std::string &arg : args) {
         if (!joinedArgs.empty())
             joinedArgs += " ";
-        if (arg.find(' ') != std::string::npos)
-            joinedArgs += '"' + arg + '"';
-        else
-            joinedArgs += arg;
+        joinedArgs += shellQuote(arg);
     }
 
     std::string cmd = exe + " " + joinedArgs + " " + redirect;
