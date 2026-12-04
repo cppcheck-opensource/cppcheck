@@ -3472,21 +3472,35 @@ bool Tokenizer::simplifyUsing()
                         nameEnd = nameEnd->tokAt(2);
                     if (Token::simpleMatch(nameEnd->next(), "("))
                         nameEnd = nameEnd->linkAt(1);
+                    else {
+                        while (Token::simpleMatch(nameEnd->next(), "["))
+                            nameEnd = nameEnd->linkAt(1);
+                    }
                     if (!nameEnd->next())
                         syntaxError(nameEnd);
                     TokenList::copyTokens(tok1, start, usingEnd->previous());
                     tok1->deleteThis();
-                    // the name goes into the innermost parenthesized declarator
-                    Token* decl = tok1->tokAt(tokDistance(start, fpQual));
+                    // a parenthesis starting with a ptr-operator is a nested declarator, otherwise it is a parameter list
+                    const auto isNestedDeclarator = [](const Token* paren) {
+                        if (!Token::simpleMatch(paren, "("))
+                            return false;
+                        const Token* t = paren->next();
+                        if (Token::simpleMatch(t, "::"))
+                            t = t->next();
+                        while (Token::Match(t, "%name% ::"))
+                            t = t->tokAt(2);
+                        return Token::Match(t, "*|&|&&");
+                    };
+                    // the name goes after the ptr-operators of the innermost nested declarator
+                    Token* pos = tok1->tokAt(tokDistance(start, fpQual))->next();
                     for (;;) {
-                        Token* inner = decl->next();
-                        while (inner != decl->link() && inner->str() != "(")
-                            inner = inner->next();
-                        if (inner == decl->link())
+                        while (Token::Match(pos, "%name%|::|*|&|&&"))
+                            pos = pos->next();
+                        if (!isNestedDeclarator(pos))
                             break;
-                        decl = inner;
+                        pos = pos->next();
                     }
-                    Token::move(nameStart, nameEnd, decl->link()->previous());
+                    Token::move(nameStart, nameEnd, pos->previous());
                     substitute = true;
                 } else if (fpArgList && fpQual && Token::Match(tok1->next(), "%name%")) {
                     // function pointer
