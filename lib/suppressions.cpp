@@ -32,6 +32,7 @@
 #include <cctype>   // std::isdigit, std::isalnum, etc
 #include <cstring>
 #include <exception>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -887,7 +888,8 @@ std::list<SuppressionList::Suppression> polyspace::Parser::parse(const std::stri
             if (rangeValue > 0) {
                 suppr.type = SuppressionList::Type::block;
                 suppr.lineBegin = line;
-                suppr.lineEnd = line + rangeValue;
+                // line can be negative, so limit the lhs; rangeValue > 0 keeps the sum <= INT_MAX
+                suppr.lineEnd = std::min(line, std::numeric_limits<int>::max() - rangeValue) + rangeValue;
             }
             else if (polyspaceKind == polyspace::CommentKind::Regular)
                 suppr.type = SuppressionList::Type::unique;
@@ -923,7 +925,11 @@ int polyspace::Parser::parseRange(const std::string& comment, std::string::size_
         int ret = std::stoi(range);
         pos = endpos;
         return ret;
-    } catch (const std::invalid_argument &) {}
+    } catch (const std::invalid_argument &) {
+        // not a number
+    } catch (const std::out_of_range &) {
+        // does not fit in an int
+    }
     return 0;
 }
 
