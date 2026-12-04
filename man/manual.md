@@ -1637,7 +1637,7 @@ Full clone:
 If a "full clone" is too large you can clone like this. The file data is not cloned then, which
 means that the "lines of code" can't be calculated:
 
-    git clone --bare --filter=blob:none URL
+    git clone --no-checkout --filter=blob:none URL
 
 ## Usage on Windows
 
@@ -1646,8 +1646,7 @@ Start the tool:
 ![Git License Metrics start window](images/git-license-metrics-start.png)
 
 Click on "Select repository" and select the folder that contains your project code. The folder
-you choose should contain the `.git` folder. If you made a bare clone, there is no `.git` folder; select
-the cloned folder itself.
+you choose should contain the `.git` folder.
 
 ![Selecting the repository folder](images/git-license-metrics-select.png)
 
