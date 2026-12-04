@@ -5106,6 +5106,14 @@ private:
               "}\n", settings0);
         ASSERT_EQUALS("", errout_str());
 
+        // the size of a union is the size of its largest member, a union that fits keeps its size
+        check("union U { char a[0x6000000000000000]; char b[0x6000000000000000]; };\n"
+              "void f() {\n"
+              "    U u;\n"
+              "    memset(&u, 0, 0x7000000000000000);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("[test.cpp:4:12]: (error) Buffer is accessed out of bounds: &u [bufferAccessOutOfBounds]\n", errout_str());
+
         // sizeof of an array variable must not wrap around
         check("int f() {\n"
               "    int a[0x4000000000000001];\n"

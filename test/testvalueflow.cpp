@@ -2057,6 +2057,20 @@ private:
         ASSERT_EQUALS(1U, values.size());
         ASSERT_EQUALS(0x2000000000000004LL, values.back().intvalue);
 
+        // the size of a union is the size of its largest member, the members must not be summed
+        code = "union U { char a[0x6000000000000000]; char b[0x6000000000000000]; };\n"
+               "x = sizeof(U);\n";
+        values = tokenValues(code, "( U");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(0x6000000000000000LL, values.back().intvalue);
+
+        // a union member whose own size does not fit is still an overflow
+        code = "union U { char a[0x100000000][0x100000000]; int i; };\n"
+               "x = sizeof(U);\n";
+        values = tokenValues(code, "( U");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT(values.back().isImpossible());
+
         // the size in bytes of an array variable does not fit in a MathLib::bigint
         code = "void f() {\n"
                "    int a[0x4000000000000001];\n"

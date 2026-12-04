@@ -8869,8 +8869,10 @@ size_t ValueType::getSizeOf( const Settings& settings, Accuracy accuracy, SizeOf
                 return accuracy == Accuracy::ExactOrZero ? 0 : total;
             }
             n *= dim;
-            size_t padding = (a - (total % a)) % a;
-            if (total + padding > maxSize || n > maxSize - total - padding) {
+            // the size of a union is max(total, n), so only n has to fit there
+            const bool isUnion = typeScope->type == ScopeType::eUnion;
+            const size_t padding = isUnion ? 0 : (a - (total % a)) % a;
+            if (isUnion ? (n > maxSize) : (total + padding > maxSize || n > maxSize - total - padding)) {
                 overflow = true;
                 return accuracy == Accuracy::ExactOrZero ? 0 : total;
             }
@@ -8887,7 +8889,7 @@ size_t ValueType::getSizeOf( const Settings& settings, Accuracy accuracy, SizeOf
                 currentBitfieldAlloc = 0;
                 currentBitCount = 0;
             }
-            return typeScope->type == ScopeType::eUnion ? std::max(total, n) : total + padding + n;
+            return isUnion ? std::max(total, n) : total + padding + n;
         };
         Result result = accumulateStructMembers(typeScope, accHelper, accuracy, settings);
         overflow = overflow || result.overflow;
