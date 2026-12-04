@@ -4088,6 +4088,101 @@ private:
                "}\n";
         ASSERT_EQUALS(false, testValueOfX(code, 4U, 0));
         ASSERT_EQUALS(true, testValueOfXImpossible(code, 4U, 0));
+
+        // the path that sets w changes x, the other path keeps it
+        code = "bool g();\n"
+               "int f(int x) {\n"
+               "    if (x == 0) {\n"
+               "        bool w = false;\n"
+               "        if (g()) w = true;\n"
+               "        if (w) x = 1;\n"
+               "    }\n"
+               "    return x;\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfX(code, 8U, 0));
+        ASSERT_EQUALS(false, testValueOfXKnown(code, 8U, 0));
+
+        // .. x is not known afterwards when the else block returns
+        code = "bool g();\n"
+               "int f(int x) {\n"
+               "    if (x == 0) {\n"
+               "        bool w = false;\n"
+               "        if (g()) w = true;\n"
+               "        if (w) x = 1;\n"
+               "    } else {\n"
+               "        return 0;\n"
+               "    }\n"
+               "    return x;\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfX(code, 10U, 0));
+        ASSERT_EQUALS(false, testValueOfXKnown(code, 10U, 0));
+
+        // the path that sets w stops at the switch, the other path keeps x
+        code = "bool g();\n"
+               "void use(int);\n"
+               "int f(int x, int n) {\n"
+               "    if (x == 0) {\n"
+               "        bool w = false;\n"
+               "        if (g()) w = true;\n"
+               "        if (w) { switch (n) { case 1: use(n); break; } }\n"
+               "    }\n"
+               "    return x;\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfX(code, 9U, 0));
+        ASSERT_EQUALS(false, testValueOfXKnown(code, 9U, 0));
+
+        // the path that keeps x returns
+        code = "bool g();\n"
+               "int f(int x) {\n"
+               "    if (x == 0) {\n"
+               "        bool w = false;\n"
+               "        if (g()) w = true;\n"
+               "        if (w) x = 1;\n"
+               "        if (!w) return 0;\n"
+               "    }\n"
+               "    return x;\n"
+               "}\n";
+        ASSERT_EQUALS(false, testValueOfX(code, 9U, 0));
+
+        // w is set in a loop, where the paths do not part: the condition on w is undecided
+        code = "bool g();\n"
+               "int f(int x, int n) {\n"
+               "    if (x == 0) {\n"
+               "        bool w = false;\n"
+               "        for (int i = 0; i < n; i++) { if (g()) w = true; }\n"
+               "        if (w) x = 1;\n"
+               "    }\n"
+               "    return x;\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfX(code, 8U, 0));
+        ASSERT_EQUALS(false, testValueOfXKnown(code, 8U, 0));
+
+        // .. and the value is gone when the path that keeps x returns
+        code = "bool g();\n"
+               "int f(int x, int n) {\n"
+               "    if (x == 0) {\n"
+               "        bool w = false;\n"
+               "        for (int i = 0; i < n; i++) { if (g()) w = true; }\n"
+               "        if (w) x = 1;\n"
+               "        else return 0;\n"
+               "    }\n"
+               "    return x;\n"
+               "}\n";
+        ASSERT_EQUALS(false, testValueOfX(code, 9U, 0));
+
+        // one path through the loop body stops at the switch: x is still known after the loop,
+        // which is only left when the condition is false
+        code = "bool g();\n"
+               "void use(int);\n"
+               "int f(int x, int n) {\n"
+               "    while (x != 0) {\n"
+               "        bool w = false;\n"
+               "        if (g()) w = true;\n"
+               "        if (w) { switch (n) { case 1: use(n); } }\n"
+               "    }\n"
+               "    return x;\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfXKnown(code, 9U, 0));
     }
 
     void valueFlowAfterConditionTernary()
@@ -4662,6 +4757,30 @@ private:
         ASSERT_EQUALS(true, testValueOfX(code, 4U, 1));
         ASSERT_EQUALS(false, testValueOfX(code, 5U, 1));
 
+        // inside a block one path goes on past the if: the then path, as the else path stopped
+        code = "void f(int n, bool d) {\n"
+               "    int x = 1;\n"
+               "    if (d) {\n"
+               "        if (n > 5) { n = 5; } else { return; }\n"
+               "        if (n == 5) { int a = x; }\n"
+               "        if (n != 5) { int b = x; }\n"
+               "    }\n"
+               "    int c = x;\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfX(code, 5U, 1));
+        ASSERT_EQUALS(false, testValueOfX(code, 6U, 1));
+        ASSERT_EQUALS(true, testValueOfXKnown(code, 8U, 1));
+
+        code = "void f(int n, bool d) {\n"
+               "    int x = 1;\n"
+               "    while (d) {\n"
+               "        if (n > 5) {} else { return; }\n"
+               "        int a = x;\n"
+               "        d = g();\n"
+               "    }\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfX(code, 5U, 1));
+
         // the main path continues with the else block's assignments (then escapes)
         code = "void f(int n) {\n"
                "    int x = 1;\n"
@@ -4801,7 +4920,7 @@ private:
         ASSERT_EQUALS(true, testValueOfX(code, 5U, 5));
         ASSERT_EQUALS(false, testValueOfX(code, 6U, 5));
 
-        // no fork: the main path still knows the condition is false
+        // no fork: the then block makes the condition false, so it is false on both outcomes
         /*const*/ Settings s(settings);
         s.vfOptions.maxForwardConditionForkDepth = 0;
         code = "void f(int n) {\n"
@@ -4812,6 +4931,39 @@ private:
                "}\n";
         ASSERT_EQUALS(false, testValueOfX(code, 4U, 1, &s));
         ASSERT_EQUALS(true, testValueOfX(code, 5U, 1, &s));
+
+        // no fork: a condition that is false on one outcome only is not recorded
+        code = "bool g();\n"
+               "void f() {\n"
+               "    int x = 1;\n"
+               "    bool w = false;\n"
+               "    if (g()) w = true;\n"
+               "    if (w) { int a = x; }\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfX(code, 6U, 1, &s));
+
+        // the path through 'if (c)' stops at the branch limit and the other path returns, so no
+        // path walks 'x = 5'
+        const Settings normal = settingsBuilder(settings).checkLevel(Settings::CheckLevel::normal).build();
+        code = "void use();\n"
+               "void f(bool o, bool c, bool d1, bool d2, bool d3, bool d4) {\n"
+               "    int x = 0;\n"
+               "    if (o) {\n"
+               "        if (c) {\n"
+               "            if (d1) { use(); }\n"
+               "            if (d2) { use(); }\n"
+               "            if (d3) { use(); }\n"
+               "            if (d4) { use(); }\n"
+               "        } else {\n"
+               "            return;\n"
+               "        }\n"
+               "        x = 5;\n"
+               "    }\n"
+               "    if (x == 0) {}\n"
+               "}\n";
+        const ValueFlow::Value value = valueOfTok(code, "x ==", &normal);
+        ASSERT_EQUALS(0, value.intvalue);
+        ASSERT(value.isPossible());
     }
 
     void valueFlowForwardAfterCondition()
