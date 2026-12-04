@@ -1616,3 +1616,57 @@ If you have `cppcheck-premium-loc` files in your project folders, those should b
 If such files are generated during analysis, then review your scripts to check why those files are generated.
 
 :::
+
+::: {.content-visible when-profile="premium"}
+
+# Git License Metrics
+
+## Installing the tool
+
+The tool is installed together with Cppcheck Premium. The installation folder contains a file
+`git-license-metrics` that you can execute.
+
+## Clone your repositories
+
+If you don't have your source code locally, you need to clone your repositories.
+
+Full clone:
+
+    git clone URL
+
+If a "full clone" is too large you can clone like this. The file data is not cloned then, which
+means that the "lines of code" can't be calculated:
+
+    git clone --bare --filter=blob:none URL
+
+## Usage on Windows
+
+Start the tool:
+
+![Git License Metrics start window](images/git-license-metrics-start.png)
+
+Click on "Select repository" and select the folder that contains your project code. The folder
+you choose should contain the `.git` folder.
+
+![Selecting the repository folder](images/git-license-metrics-select.png)
+
+When you click on the "Select Folder" button the report will be shown. Here is an example
+report for the simplecpp repo (open source preprocessor project):
+
+![Git License Metrics report](images/git-license-metrics-report.png)
+
+## Usage on Linux
+
+On Linux, `git-license-metrics` is a command line tool. Point it to the root of the repository,
+copy the `[summary]` portion of the output, and send it to cppcheck sales:
+
+    $ ./git-license-metrics ../cppcheck
+    Path: ../cppcheck
+    [summary]
+      unique authors (last year): 65
+      ids:
+        * 9761353d7534333
+        * 766f7b48652cc16
+      >ae601cbc6b23b02
+
+:::

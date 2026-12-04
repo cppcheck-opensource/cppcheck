@@ -2,6 +2,19 @@
 \usepackage{fancyvrb,newverbs,xcolor}
 \usepackage{xcolor}
 
+% Keep figures where they are placed in the text
+\usepackage{float}
+\floatplacement{figure}{H}
+
+% Wider number columns in the table of contents so that numbers such as
+% "20" and "A.318" do not run into the titles
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\l@chapter}{\setlength\@tempdima{1.5em}}{\setlength\@tempdima{2.2em}}{}{}
+\renewcommand*\l@section{\@dottedtocline{1}{2.2em}{3.9em}}
+\renewcommand*\l@subsection{\@dottedtocline{2}{6.1em}{4.1em}}
+\makeatother
+
 \titleformat{\chapter}[display]   
 {\normalfont\huge\bfseries}{\chaptertitlename\ \thechapter}{20pt}{\Huge}   
 \titlespacing*{\chapter}{0pt}{-20pt}{20pt}
