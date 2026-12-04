@@ -870,7 +870,7 @@ private:
         ASSERT_THROW_INTERNAL_EQUALS(checkCode("{ xs :: i(:) ! ! x/5 ! !\n"
                                                "i, :: a :: b integer, } foo2(x) :: j(:)\n"
                                                "b type(*), d(:), a x :: end d(..), foo end\n"
-                                               "foo4 b d(..), a a x type(*), b foo2 b\n"), SYNTAX, "syntax error");
+                                               "foo4 b d(..), a a x type(*), b foo2 b\n"), SYNTAX, "syntax error: ..");
     }
 
     void garbageCode100() { // #6840
