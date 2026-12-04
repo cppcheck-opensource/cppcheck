@@ -3463,6 +3463,29 @@ bool Tokenizer::simplifyUsing()
                         tok1->deleteThis();
                         substitute = true;
                     }
+                } else if (fpArgList && fpQual && Token::Match(tok1->next(), "%name%") &&
+                           Token::findsimplematch(fpQual->next(), "(", fpQual->link())) {
+                    // nested declarator, e.g. function returning function pointer: int (*(*)(int))(float)
+                    Token* const nameStart = tok1->next();
+                    Token* nameEnd = nameStart;
+                    while (Token::Match(nameEnd, "%name% :: %name%"))
+                        nameEnd = nameEnd->tokAt(2);
+                    if (Token::simpleMatch(nameEnd->next(), "("))
+                        nameEnd = nameEnd->linkAt(1);
+                    TokenList::copyTokens(tok1, start, usingEnd->previous());
+                    tok1->deleteThis();
+                    // the name goes into the innermost parenthesized declarator
+                    Token* decl = tok1->tokAt(tokDistance(start, fpQual));
+                    for (;;) {
+                        Token* inner = decl->next();
+                        while (inner != decl->link() && inner->str() != "(")
+                            inner = inner->next();
+                        if (inner == decl->link())
+                            break;
+                        decl = inner;
+                    }
+                    Token::move(nameStart, nameEnd, decl->link()->previous());
+                    substitute = true;
                 } else if (fpArgList && fpQual && Token::Match(tok1->next(), "%name%")) {
                     // function pointer
                     const bool isFuncDecl = Token::simpleMatch(tok1->tokAt(2), "(");
