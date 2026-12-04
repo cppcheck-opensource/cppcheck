@@ -414,7 +414,7 @@ tags:
 install: cppcheck
 	install -d ${BIN}
 	install cppcheck ${BIN}
-	install htmlreport/cppcheck-htmlreport ${BIN}
+	install reports/htmlreport/cppcheck-htmlreport ${BIN}
 ifdef FILESDIR
 	install -d ${DESTDIR}${FILESDIR}
 	install -d ${DESTDIR}${FILESDIR}/addons

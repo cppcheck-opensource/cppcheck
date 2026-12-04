@@ -1274,6 +1274,13 @@ void SymbolDatabase::createSymbolDatabaseSetFunctionPointers(bool firstPass)
         }
     }
 
+    // Is tok the name in an elaborated type specifier, i.e. "struct S" or "struct N::S"?
+    auto isElaboratedTypeName = [](const Token* tok) {
+        while (Token::Match(tok->tokAt(-2), "%name% ::"))
+            tok = tok->tokAt(-2);
+        return Token::Match(tok, "class|struct|union|enum") || Token::Match(tok->previous(), "class|struct|union|enum");
+    };
+
     // Set function call pointers
     const Token* inTemplateArg = nullptr;
     for (Token* tok = mTokenizer.list.front(); tok != mTokenizer.list.back(); tok = tok->next()) {
@@ -1281,7 +1288,7 @@ void SymbolDatabase::createSymbolDatabaseSetFunctionPointers(bool firstPass)
             inTemplateArg = tok->link();
         if (inTemplateArg == tok)
             inTemplateArg = nullptr;
-        if (tok->isName() && !tok->function() && tok->varId() == 0 && ((tok->astParent() && tok->astParent()->isComparisonOp()) || Token::Match(tok, "%name% [{}(,)>;:]]")) && !isReservedName(tok)) {
+        if (tok->isName() && !tok->function() && tok->varId() == 0 && !isElaboratedTypeName(tok) && ((tok->astParent() && tok->astParent()->isComparisonOp()) || Token::Match(tok, "%name% [{}(,)>;:]]")) && !isReservedName(tok)) {
             if (tok->strAt(1) == ">" && !tok->linkAt(1))
                 continue;
 
@@ -3062,6 +3069,13 @@ const Type* Variable::iteratorType() const
 bool Variable::isStlStringViewType() const
 {
     return getFlag(fIsStlType) && valueType() && valueType()->container && valueType()->container->stdStringLike && valueType()->container->view;
+}
+
+bool Variable::isDecayedArrayArgument() const
+{
+    if (!isArray() || !isArgument() || isReference())
+        return false;
+    return !(isStlType() && getTypeName() == "std::array") || Token::simpleMatch(nameToken()->next(), "[");
 }
 
 std::string Variable::getTypeName() const
@@ -8430,14 +8444,15 @@ void SymbolDatabase::setValueTypeInTokenList(bool reportDebugWarnings, Token* to
                     } else break;
                 }
                 if (mSettings.platform.type != Platform::Type::Unspecified) {
+                    const bool isDecimal = MathLib::isDec(tokStr) && !MathLib::isOct(tokStr);
                     if (type <= ValueType::Type::INT && mSettings.platform.isIntValue(unsignedSuffix ? (value >> 1) : value))
                         type = ValueType::Type::INT;
-                    else if (type <= ValueType::Type::INT && !MathLib::isDec(tokStr) && mSettings.platform.isIntValue(value >> 2)) {
+                    else if (type <= ValueType::Type::INT && !isDecimal && mSettings.platform.isIntValue(value >> 1)) {
                         type = ValueType::Type::INT;
                         sign = ValueType::Sign::UNSIGNED;
                     } else if (type <= ValueType::Type::LONG && mSettings.platform.isLongValue(unsignedSuffix ? (value >> 1) : value))
                         type = ValueType::Type::LONG;
-                    else if (type <= ValueType::Type::LONG && !MathLib::isDec(tokStr) && mSettings.platform.isLongValue(value >> 2)) {
+                    else if (type <= ValueType::Type::LONG && !isDecimal && mSettings.platform.isLongValue(value >> 1)) {
                         type = ValueType::Type::LONG;
                         sign = ValueType::Sign::UNSIGNED;
                     } else if (mSettings.platform.isLongLongValue(unsignedSuffix ? (value >> 1) : value))

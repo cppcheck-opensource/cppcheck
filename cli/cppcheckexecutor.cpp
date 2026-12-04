@@ -59,6 +59,9 @@
 #include <memory>
 #include <set>
 #include <sstream>
+#include <stdexcept>
+#include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -138,7 +141,43 @@ namespace {
 
         void reportMetric(const std::string &metric) override
         {
-            mFileMetrics.push_back(metric);
+            if (mSettings.emitDuplicates) {
+                mFileMetrics.push_back(metric);
+                return;
+            }
+
+            // Metrics for code in headers are reported once per translation unit.
+            // HISCalling values are summed, other metrics are de-duplicated.
+            if (metric.find(" id=\"HISCalling\"") != std::string::npos) {
+                static const std::string valueAttr = " value=\"";
+                const std::string::size_type valueStart = metric.find(valueAttr);
+                if (valueStart != std::string::npos) {
+                    const std::string::size_type numStart = valueStart + valueAttr.size();
+                    const std::string::size_type numEnd = metric.find('"', numStart);
+                    if (numEnd != std::string::npos) {
+                        try {
+                            const long long value = std::stoll(metric.substr(numStart, numEnd - numStart));
+                            const std::string before = metric.substr(0, numStart);
+                            const std::string after = metric.substr(numEnd);
+                            const std::string key = before + after;
+                            const auto it = mSummedMetrics.find(key);
+                            if (it == mSummedMetrics.end()) {
+                                mSummedMetrics.emplace(key, std::make_pair(mFileMetrics.size(), value));
+                                mFileMetrics.push_back(metric);
+                            } else {
+                                it->second.second += value;
+                                mFileMetrics[it->second.first] = before + std::to_string(it->second.second) + after;
+                            }
+                            return;
+                        } catch (const std::exception &) {
+                            // not a number => fall through to de-duplication
+                        }
+                    }
+                }
+            }
+
+            if (mShownMetrics.insert(metric).second)
+                mFileMetrics.push_back(metric);
         }
 
         void reportMetrics()
@@ -247,6 +286,17 @@ namespace {
          * File metrics
          */
         std::vector<std::string> mFileMetrics;
+
+        /**
+         * Used to filter out duplicate metrics
+         */
+        std::unordered_set<std::string> mShownMetrics;
+
+        /**
+         * Metrics whose values are summed (HISCalling).
+         * Key is the metric without its value, mapped to index in mFileMetrics and summed value.
+         */
+        std::unordered_map<std::string, std::pair<std::size_t, long long>> mSummedMetrics;
 
         /**
          * The file the cached active checkers are stored in
@@ -363,23 +413,38 @@ bool CppCheckExecutor::reportUnmatchedSuppressions(const Settings &settings, con
         supprlist.addSuppression(std::move(s));
     }
 
-    const auto reportErrorsFn = [&](const std::string& sourcefile, std::size_t fsFileId, const std::vector<ErrorMessage>& errors) -> bool {
+    using AnalyzerInfoId = std::pair<std::string, std::size_t>;
+    const auto getAnalyzerInfoIds = [&](const std::string &sourcefile) {
+        std::vector<AnalyzerInfoId> ids;
+        for (const FileSettings &fs : fileSettings) {
+            if (fs.file.spath() == Path::simplifyPath(sourcefile))
+                ids.emplace_back(fs.cfg, fs.file.fsFileId());
+        }
+        if (ids.empty())
+            ids.emplace_back("", 0);
+        return ids;
+    };
+
+    const auto reportErrorsFn = [&](const std::string &sourcefile, const std::vector<AnalyzerInfoId> &ids, const std::vector<ErrorMessage> &errors) -> bool {
         if (errors.empty())
             return false;
 
         // TODO: what if sourcefile is empty?
 
-        AnalyzerInformation analyzerInfo;
-        // FIXME: this is a horrible hack
-        // we need to "re-open" the file so we can add the unmatchedSuppression findings.
-        // we cannot keep it open conditionally because the whole program analysis reads the XML.
-        // re-ordering the code is also not an option because the unmatched suppression reporting needs to be run after all other checks.
-        analyzerInfo.reopen(settings.buildDir, sourcefile, /*cfgname*/ "", fsFileId);
+        for (const AnalyzerInfoId &id : ids) {
+            AnalyzerInformation analyzerInfo;
+            // FIXME: this is a horrible hack
+            // we need to "re-open" the file so we can add the unmatchedSuppression findings.
+            // we cannot keep it open conditionally because the whole program analysis reads the XML.
+            // re-ordering the code is also not an option because the unmatched suppression reporting needs to be run after all other checks.
+            analyzerInfo.reopen(settings.buildDir, sourcefile, id.first, id.second);
 
-        for (const auto& errmsg : errors) {
-            analyzerInfo.reportErr(errmsg);
-            errorLogger.reportErr(errmsg);
+            for (const auto &errmsg : errors)
+                analyzerInfo.reportErr(errmsg);
         }
+
+        for (const auto &errmsg : errors)
+            errorLogger.reportErr(errmsg);
         return true;
     };
 
@@ -387,12 +452,12 @@ bool CppCheckExecutor::reportUnmatchedSuppressions(const Settings &settings, con
 
     for (auto i = files.cbegin(); i != files.cend(); ++i) {
         const std::vector<ErrorMessage> errors = getUnmatchedSuppressions(supprlist.getUnmatchedLocalSuppressions(*i), settings.unmatchedSuppressionFilters);
-        err |= reportErrorsFn(i->spath(), i->fsFileId(), errors);
+        err |= reportErrorsFn(i->spath(), {{"", i->fsFileId()}}, errors);
     }
 
     for (auto i = fileSettings.cbegin(); i != fileSettings.cend(); ++i) {
         const std::vector<ErrorMessage> errors = getUnmatchedSuppressions(supprlist.getUnmatchedLocalSuppressions(i->file), settings.unmatchedSuppressionFilters);
-        err |= reportErrorsFn(i->file.spath(), i->file.fsFileId(), errors);
+        err |= reportErrorsFn(i->file.spath(), {{i->cfg, i->file.fsFileId()}}, errors);
     }
 
     if (settings.inlineSuppressions) {
@@ -401,7 +466,7 @@ bool CppCheckExecutor::reportUnmatchedSuppressions(const Settings &settings, con
             std::string sourcefile;
             if (!errmsg.callStack.empty())
                 sourcefile = errmsg.callStack.cbegin()->getfile(false); // TODO: simplify path?
-            err |= reportErrorsFn(sourcefile, 0, {errmsg});
+            err |= reportErrorsFn(sourcefile, getAnalyzerInfoIds(sourcefile), {errmsg});
         }
     }
 
@@ -410,7 +475,7 @@ bool CppCheckExecutor::reportUnmatchedSuppressions(const Settings &settings, con
         std::string sourcefile;
         if (!errmsg.callStack.empty())
             sourcefile = errmsg.callStack.cbegin()->getfile(false); // TODO: simplify path?
-        err |= reportErrorsFn(sourcefile, 0, {errmsg});
+        err |= reportErrorsFn(sourcefile, getAnalyzerInfoIds(sourcefile), {errmsg});
     }
     return err;
 }
@@ -750,4 +815,3 @@ int CppCheckExecutor::executeCommand(std::string exe, std::vector<std::string> a
 #endif
     return res;
 }
-

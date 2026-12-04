@@ -1,7 +1,4 @@
 ---
-title: Cppcheck manual
-subtitle: Version 2.23 dev
-author: Cppcheck team
 lang: en
 documentclass: report
 ---
@@ -1184,6 +1181,8 @@ Cppcheck is distributed with a few addons which are listed below.
 
 ## Supported addons
 
+::: {.content-visible when-profile="opensource"}
+
 ### `misra.py`
 
 [`misra.py`](https://github.com/cppcheck-opensource/cppcheck/blob/main/addons/misra.py) is used to verify compliance with MISRA C 2012, a proprietary set of guidelines to avoid questionable code, developed for embedded systems.
@@ -1205,6 +1204,8 @@ To use that `misra.json` in Cppcheck analysis, use option `--addon=misra.json`:
     cppcheck --addon=misra.json --enable=style somefile.c
 
 Misra checkers in open source Cppcheck only cover MISRA rules partially and for full coverage use Cppcheck Premium.
+
+:::
 
 ### `namingng.py`
 
@@ -1340,11 +1341,22 @@ The `.cfg` file format is documented in the `Reference: Cppcheck .cfg format` (<
 
 # HTML report
 
-You can convert the XML output from Cppcheck into a HTML report. You'll need Python and the pygments module (<http://pygments.org/>) for this to work. In the Cppcheck source tree there is a folder htmlreport that contains a script that transforms a Cppcheck XML file into HTML output.
+## Overview
+
+Using AI, you can easily and quickly create a script that converts the Cppcheck XML output into a nice-looking HTML report with any features you want.
+
+We provide 2 ready made scripts:
+
+ * htmlreport: results view
+ * explorer: dashboard, results view, metrics (if available)
+
+## htmlreport
+
+The script `cppcheck-htmlreport` converts a Cppcheck XML file into a HTML output. You'll need Python and the pygments module (<http://pygments.org/>) for this to work.
 
 This command generates the help screen:
 
-    htmlreport/cppcheck-htmlreport -h
+    reports/htmlreport/cppcheck-htmlreport -h
 
 The output screen says:
 
@@ -1373,7 +1385,7 @@ or
     cppcheck-htmlreport --file=err.xml --report-dir=test1 \
          --source-dir=https://github.com/<username>/<repo>/blob/<branch>/
 
-## Choosing between local annotated HTML and remote repository links
+### Choosing between local annotated HTML and remote repository links
 
 `cppcheck-htmlreport` supports two modes for linking to source files:
 
@@ -1392,6 +1404,81 @@ distributed but the source code should remain private, since access control is
 handled by the hosting service.
 In general, local mode fits air-gapped environments, while remote mode works
 best for CI workflows and large or private repositories.
+
+## Explorer report
+
+The script `reports/explorer/report.py` creates a Cppcheck Explorer report. The report has a dashboard with graphs, and a results view where you can filter the warnings and see the related source code. If the XML file contains metrics, these are shown as well. The report is designed to be responsive also when there are thousands of warnings.
+
+You only need Python to run the script, no extra modules are required.
+
+### Generating a report
+
+First analyze the code and save the results in an XML file, then generate the report:
+
+    cppcheck --enable=style --xml src 2> results.xml
+    python3 reports/explorer/report.py results.xml -o cppcheck-report
+
+Open `cppcheck-report/index.html` in a browser. To share the report, copy the whole `cppcheck-report` folder. Note that the report contains the source code.
+
+The source files are searched for in the current folder and in the folder of the XML file. Use `--source-dir` if they are located somewhere else:
+
+    python3 reports/explorer/report.py results.xml --source-dir=path/to/project -o cppcheck-report
+
+### New and old warnings
+
+If you provide the XML results from an earlier analysis as a baseline, then the report shows which warnings are new:
+
+    # Analyze the code and save the results as a baseline
+    cppcheck --enable=style --xml src 2> baseline.xml
+
+    # Later: analyze the code again and compare with the baseline
+    cppcheck --enable=style --xml src 2> results.xml
+    python3 reports/explorer/report.py results.xml --baseline=baseline.xml -o cppcheck-report
+
+### Trend graphs
+
+Save the XML results from each analysis in a folder and use `--history` to get trend graphs. The results are ordered by the date in the filename:
+
+    mkdir -p history
+    cppcheck --enable=style --xml src 2> history/results-2026-05-01.xml
+
+    # Later: analyze the code again and show the trend
+    cppcheck --enable=style --xml src 2> results.xml
+    python3 reports/explorer/report.py results.xml --history=history -o cppcheck-report
+
+If no `--baseline` is given, then the newest report in the history is used as baseline.
+
+::: {.content-visible when-profile="premium"}
+
+### Metrics
+
+To generate metrics, add option `--premium=metrics`. The metrics are saved in the XML v3 report.
+Example:
+
+    cppcheck --premium=metrics test.c --xml-version=3 2> res.xml
+    python3 reports/explorer/report.py res.xml -o cppcheck-report
+
+The dashboard shows a summary of the metrics and the metrics view shows the values for each
+function and file. Values that exceed the thresholds are highlighted.
+
+The default thresholds are the HIS limits. You can change them by providing a JSON file. Example `thresholds.json`:
+
+    {
+        "cyclomaticComplexity": {"max": 15},
+        "HISCOMF": {"min": 10}
+    }
+
+Use the option `--metrics-thresholds` to load the file:
+
+    python3 reports/explorer/report.py res.xml --metrics-thresholds=thresholds.json -o cppcheck-report
+
+:::
+
+### All options
+
+To see all options, run:
+
+    python3 reports/explorer/report.py -h
 
 # Check level
 
@@ -1448,3 +1535,169 @@ In the GUI:
 - In the "Analysis" tab there are several options.
 
 If you want to use these limitations on the command line too, you can import the GUI project file with `--project`.
+
+::: {.content-visible when-profile="premium"}
+
+# Cppcheck Premium
+
+## Bug hunting
+
+This is analysis that is more noisy than normal analysis. Most warnings will be false positives (Cppcheck will wrongly claim that there are bugs). The design goal is to not have more than roughly 5 to 10 false positives in each file.
+
+It is not intended to be used in normal CI or regular static analysis by developers. The noise makes it useless for that.
+
+It is intended to be used when you are looking for bugs and you really can accept noise. For example:
+
+- You have developed a brand new feature and want to ensure that there are no bugs.
+- Maybe as part of release testing your product you can run bug hunting on modified files.
+- Etc.
+
+Technically, analysis that is "sound" will detect all bugs. Analysis that is "soundy" has the goal to detect most bugs and it tries to keep the noise at an reasonable level.
+
+The Cppcheck bug hunting analysis is "soundy".
+
+Command:
+
+    cppcheck --premium=bughunting ...
+
+## Coding standards
+
+Command to activate Autosar checkers:
+
+    cppcheck --premium=autosar ...
+
+Command to activate Cert C checkers:
+
+    cppcheck --premium=cert-c ...
+
+Command to activate Cert C++ checkers:
+
+    cppcheck --premium=cert-c++ ...
+
+Command to activate Misra C 2012 checkers:
+
+    cppcheck --premium=misra-c-2012 ...
+
+Command to activate Misra C 2023 checkers:
+
+    cppcheck --premium=misra-c-2023 ...
+
+Command to activate Misra C 2025 checkers:
+
+    cppcheck --premium=misra-c-2025 ...
+
+Command to activate Misra C++ 2008 checkers:
+
+    cppcheck --premium=misra-c++-2008 ...
+
+Command to activate Misra C++ 2023 checkers:
+
+    cppcheck --premium=misra-c++-2023 ...
+
+### Checking all C and C++ files
+
+The `cert-c` and `misra-c-*` coding standards target C and therefore the checkers only check C files by default.
+
+The `autosar`, `cert-c++` and `misra-c++-*` coding standards target C++ and therefore the checkers only check C++ files by default.
+
+If you want to check all files, you can append `:all` to the coding standard. Example:
+
+    # Misra C checkers are executed on C files, not on C++ files
+    cppcheck --premium=misra-c-2025 path
+
+    # Misra C checkers are executed on C and C++ files
+    cppcheck --premium=misra-c-2025:all path
+
+## Compliance report
+
+### Command line
+
+There is a tool `compliance-report` that is distributed with Cppcheck Premium. To see
+all available options, run `compliance-report` in a terminal with no options.
+
+Below is example usage to generate a Misra C 2012 compliance report.
+
+`cppcheck --premium=misra-c-2012 --xml-version=3 src 2> results.xml`
+
+`compliance-report --misra-c-2012 --project-name=Device --project-version=2.3 --output-file=report.html results.xml`
+
+Description of the options:
+
+- `--misra-c-2012`: Generate a compliance report for misra-c-2012
+- `--project-name`: The name of the project
+- `--project-version`: The version of the project
+- `--output-file`: HTML filename that the report should be written to
+- `results.xml`: The XML output from Cppcheck
+
+## Metrics
+
+To generate metrics, add option `--premium=metrics`. The metrics are saved in the XML v3 report.
+Example:
+
+    cppcheck --premium=metrics test.c --xml-version=3 2> res.xml
+
+A report that shows the metrics can be created, for example see the chapter [Explorer report](#explorer-report).
+
+If you want the metrics in CSV format, we provide a small simple python script for that:
+
+    python3 HISReport.py -f res.xml -j path/to/cppcheck-id-mapping.json -o test.csv
+
+The `cppcheck-id-mapping.json` is provided in the Cppcheck premium installation folder, i.e.
+`/opt/cppcheckpremium` or `C:\Program Files\Cppcheck Premium`.
+
+## Licenses
+
+### Commercial terms
+
+Information about Cppcheck Premium licenses:
+<https://www.cppcheck.com/plans-pricing>
+
+### Installation / registration
+
+This is described on the Cppcheck Premium website:
+<https://www.cppcheck.com>
+
+### License file path
+
+There are predefined paths where the premium addon search for license files. If you want to
+provide an arbitrary license file path on the command line, you can use the option
+`--premium-license-file`. Example:
+
+    cppcheck --premium-license-file=path/to/file.lic test.cpp
+
+If an explicit path is provided like this, then premium addon does not search for license
+files in the predefined paths.
+
+### Troubleshooting
+
+#### Step 1: check `premiumaddon` debug output
+
+If your license does not work, you can get some details about the license validation by executing
+`premiumaddon` binary with the `--debug` option.
+
+Windows:
+
+    premiumaddon.exe --debug
+
+Linux/Mac:
+
+    premiumaddon --debug
+
+These commands can be executed from an arbitrary folder.
+
+#### Step 2: clean up Cppcheck build dir
+
+Command line:
+If you use `--cppcheck-build-dir`, then remove all files in the specified folder and recheck.
+
+Cppcheck GUI:
+The GUI normally by default creates a Cppcheck build dir. Clear all results and recheck.
+You can clear all results by clicking on the brush icon in the toolbar. Or by open `Edit` menu and selecting menu item `Clear results`.
+
+#### Step 3: remove `cppcheck-premium-loc` files
+
+If you have `cppcheck-premium-loc` files in your project folders, those should be removed.
+
+If such files are generated during analysis, then review your scripts to check why those files are generated.
+
+:::

@@ -2820,6 +2820,28 @@ namespace {
             tok2 = tok2->tokAt(-2);
         }
 
+        // qualified destructor name, i.e. "~C" in "C::~C()" or "N::C::~C()"
+        // (the unqualified "~C()" inside the class is handled below)
+        if (Token::Match(tok1->tokAt(-3), "%name% :: ~ %name% (") && tok1->strAt(-3) == tok1->str())
+            return false;
+
+        // Inside a class the unqualified class name is the injected-class-name,
+        // it hides any type alias with the same name declared outside the class.
+        if (qualification.empty() && tok1->strAt(-1) != "::") {
+            for (const ScopeInfo3 *s = memberClassScope ? memberClassScope : currentScope; s; s = s->parent) {
+                if (s->type != ScopeInfo3::Record)
+                    continue;
+                // the record name is qualified if the class is defined as "class N::C {"
+                const std::string::size_type pos = s->name.rfind(" :: ");
+                const std::string className = (pos == std::string::npos) ? s->name : s->name.substr(pos + 4);
+                if (className != tok1->str())
+                    continue;
+                if (scope != s->fullName && scope.compare(0, s->fullName.size() + 4, s->fullName + " :: ") != 0)
+                    return false;
+                break;
+            }
+        }
+
         std::string fullScope1 = scope1;
         if (!scope1.empty() && !qualification.empty())
             fullScope1 += " :: ";
@@ -3786,7 +3808,7 @@ void Tokenizer::concatenateNegativeNumberAndAnyPositive()
         if (tok->findOpeningBracket())
             continue;
 
-        if (!tok->tokAt(2) || (tok->tokAt(2)->isOp() && !Token::Match(tok->tokAt(2), "[+-*]")))
+        if (!tok->tokAt(2) || (tok->tokAt(2)->isOp() && !Token::Match(tok->tokAt(2), "+|-|*|!|~|&|--|++")))
             syntaxError(tok);
 
         while ((tok->isArithmeticalOp() || tok->isComparisonOp()) && tok->str() != ">" && tok->next() && tok->strAt(1) == "+" &&
@@ -7718,6 +7740,7 @@ void Tokenizer::simplifyVarDecl(const bool only_k_r_fpar)
     simplifyVarDecl(list.front(), nullptr, only_k_r_fpar);
 }
 
+// Returns the closing parenthesis of the parameter list if tok ends a trailing return type
 static Token* isTrailingReturnType(Token* tok)
 {
     while (Token::Match(tok, "%name%|::|>")) {
@@ -7726,8 +7749,20 @@ static Token* isTrailingReturnType(Token* tok)
         else
             tok = tok->tokAt(-1);
     }
-    if (tok && Token::simpleMatch(tok->tokAt(-1), ") ."))
-        return tok->tokAt(-1);
+    if (!Token::simpleMatch(tok, "."))
+        return nullptr;
+    // Skip the specifiers between the parameter list and the trailing return type
+    tok = tok->previous();
+    while (tok) {
+        if (Token::Match(tok, "const|volatile|&|&&|noexcept|mutable|constexpr|consteval|static"))
+            tok = tok->previous();
+        else if (tok->str() == ")" && Token::Match(tok->link()->previous(), "noexcept|throw"))
+            tok = tok->link()->tokAt(-2);
+        else
+            break;
+    }
+    if (Token::simpleMatch(tok, ")"))
+        return tok;
     return nullptr;
 }
 
@@ -7788,7 +7823,8 @@ void Tokenizer::simplifyVarDecl(Token * tokBegin, const Token * const tokEnd, co
         if (only_k_r_fpar && finishedwithkr) {
             if (Token::Match(tok, "(|[|{")) {
                 tok = tok->link();
-                if (tok->next() && Token::Match(tok, ") !!{"))
+                // Don't step onto tokEnd: the loop increment would then step past it
+                if (tok->next() && tok->next() != tokEnd && Token::Match(tok, ") !!{"))
                     tok = tok->next();
                 else
                     continue;
@@ -7968,7 +8004,7 @@ void Tokenizer::simplifyVarDecl(Token * tokBegin, const Token * const tokEnd, co
                 varName = varName->link()->previous();
                 endDecl->insertToken(";");
                 endDecl = endDecl->next();
-                endDecl->next()->isSplittedVarDeclEq(true);
+                endDecl->isSplittedVarDeclEq(true);
                 endDecl->insertToken(varName->str());
                 if (!varName->getMacroName().empty())
                     endDecl->next()->setMacroName(varName->getMacroName());
