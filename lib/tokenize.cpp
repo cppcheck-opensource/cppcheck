@@ -2988,6 +2988,19 @@ static unsigned int tokDistance(const Token* tok1, const Token* tok2) { // use w
     return dist;
 }
 
+// a parenthesis starting with a ptr-operator is a nested declarator, otherwise it is a parameter list
+static bool isNestedDeclarator(const Token* paren)
+{
+    if (!Token::simpleMatch(paren, "("))
+        return false;
+    const Token* tok = paren->next();
+    if (Token::simpleMatch(tok, "::"))
+        tok = tok->next();
+    while (Token::Match(tok, "%name% ::"))
+        tok = tok->tokAt(2);
+    return Token::Match(tok, "*|&|&&");
+}
+
 static const Token* skipConstVolatileBackwards(const Token* tok) {
     while (Token::Match(tok, "const|volatile"))
         tok = tok->previous();
@@ -3480,18 +3493,8 @@ bool Tokenizer::simplifyUsing()
                         syntaxError(nameEnd);
                     TokenList::copyTokens(tok1, start, usingEnd->previous());
                     tok1->deleteThis();
-                    // a parenthesis starting with a ptr-operator is a nested declarator, otherwise it is a parameter list
-                    const auto isNestedDeclarator = [](const Token* paren) {
-                        if (!Token::simpleMatch(paren, "("))
-                            return false;
-                        const Token* t = paren->next();
-                        if (Token::simpleMatch(t, "::"))
-                            t = t->next();
-                        while (Token::Match(t, "%name% ::"))
-                            t = t->tokAt(2);
-                        return Token::Match(t, "*|&|&&");
-                    };
-                    // the name goes after the ptr-operators of the innermost nested declarator
+                    // the name goes after the ptr-operators of the innermost nested declarator.
+                    // after deleteThis() tok1 is the first copied token, so this is the copy of fpQual
                     Token* pos = tok1->tokAt(tokDistance(start, fpQual))->next();
                     for (;;) {
                         while (Token::Match(pos, "%name%|::|*|&|&&"))
