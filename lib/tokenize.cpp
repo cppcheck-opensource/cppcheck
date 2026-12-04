@@ -4783,7 +4783,7 @@ void Tokenizer::setVarId()
 #define NOTSTART_C "NOT", "case", "default", "goto", "not", "return", "sizeof", "typedef"
 static const std::unordered_set<std::string> notstart_c = { NOTSTART_C };
 static const std::unordered_set<std::string> notstart_cpp = { NOTSTART_C,
-                                                              "delete", "friend", "new", "throw", "using", "virtual", "explicit", "const_cast", "dynamic_cast", "reinterpret_cast", "static_cast", "template", "requires"
+                                                              "delete", "friend", "new", "throw", "using", "virtual", "explicit", "const_cast", "dynamic_cast", "reinterpret_cast", "static_cast", "template"
 };
 
 // Returns the end of the lambda that starts at tok in a constructor initializer list, or nullptr
@@ -4826,6 +4826,9 @@ void Tokenizer::setVarIdPass1()
     const bool cpp = isCPP();
     // Variable declarations can't start with "return" etc.
     const std::unordered_set<std::string>& notstart = (isC()) ? notstart_c : notstart_cpp;
+    const auto isNotstart = [&notstart](const Token* t) {
+        return notstart.find(t->str()) != notstart.end() || (t->str() == "requires" && t->isKeyword());
+    };
 
     VariableMap variableMap;
     std::map<nonneg int, std::map<std::string, nonneg int>> structMembers;
@@ -4989,7 +4992,8 @@ void Tokenizer::setVarIdPass1()
             (tok->str() == "(" && TokenList::isFunctionHead(tok, "{"))) {
 
             // No variable declarations in sizeof and static_assert
-            if (Token::Match(tok->previous(), "sizeof|static_assert|_Static_assert (")) {
+            if (Token::Match(tok->previous(), "sizeof|_Static_assert (") ||
+                (Token::simpleMatch(tok->previous(), "static_assert (") && tok->previous()->isKeyword())) {
                 continue;
             }
 
@@ -5007,7 +5011,7 @@ void Tokenizer::setVarIdPass1()
                 break;
 
             // Variable declaration can't start with "return", etc
-            if (notstart.find(tok2->str()) != notstart.end())
+            if (isNotstart(tok2))
                 continue;
 
             if (!isC() && Token::simpleMatch(tok2, "const new"))
@@ -5104,7 +5108,7 @@ void Tokenizer::setVarIdPass1()
                                                          !isPointerToArrayDeclarator(tok3->next(), variableMap)))) ||
                                     tok3->isOp() ||
                                     tok3->str() == "(" ||
-                                    notstart.find(tok3->str()) != notstart.end()) {
+                                    isNotstart(tok3)) {
                                     decl = true;
                                     break;
                                 }
@@ -5205,7 +5209,7 @@ void Tokenizer::setVarIdPass1()
                 for (end = tok->next(); Token::Match(end, "%name%|*|&|,|[|]|%num%"); end = end->next()) {}
 
                 // there are tokens which can't appear at the begin of a function declaration such as "return"
-                const bool isNotstartKeyword = start->next() && notstart.find(start->strAt(1)) != notstart.end();
+                const bool isNotstartKeyword = start->next() && isNotstart(start->next());
 
                 // now check if it is a function (pointer) declaration
                 if ((Token::simpleMatch(start, ") (") || Token::Match(start, "[;{}] %type% %name%|*")) && par && Token::Match(end, ") [;=]") && !isNotstartKeyword) {
