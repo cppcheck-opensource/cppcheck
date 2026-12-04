@@ -2972,6 +2972,19 @@ static unsigned int tokDistance(const Token* tok1, const Token* tok2) { // use w
     return dist;
 }
 
+// a parenthesis starting with a ptr-operator is a nested declarator, otherwise it is a parameter list
+static bool isNestedDeclarator(const Token* paren)
+{
+    if (!Token::simpleMatch(paren, "("))
+        return false;
+    const Token* tok = paren->next();
+    if (Token::simpleMatch(tok, "::"))
+        tok = tok->next();
+    while (Token::Match(tok, "%name% ::"))
+        tok = tok->tokAt(2);
+    return Token::Match(tok, "*|&|&&");
+}
+
 static const Token* skipConstVolatileBackwards(const Token* tok) {
     while (Token::Match(tok, "const|volatile"))
         tok = tok->previous();
@@ -3447,6 +3460,35 @@ bool Tokenizer::simplifyUsing()
                         tok1->deleteThis();
                         substitute = true;
                     }
+                } else if (fpArgList && fpQual && Token::Match(tok1->next(), "%name%") &&
+                           Token::findsimplematch(fpQual->next(), "(", fpQual->link())) {
+                    // nested declarator, e.g. function returning function pointer: int (*(*)(int))(float)
+                    Token* const nameStart = tok1->next();
+                    Token* nameEnd = nameStart;
+                    while (Token::Match(nameEnd, "%name% :: %name%"))
+                        nameEnd = nameEnd->tokAt(2);
+                    if (Token::simpleMatch(nameEnd->next(), "("))
+                        nameEnd = nameEnd->linkAt(1);
+                    else {
+                        while (Token::simpleMatch(nameEnd->next(), "["))
+                            nameEnd = nameEnd->linkAt(1);
+                    }
+                    if (!nameEnd->next())
+                        syntaxError(nameEnd);
+                    TokenList::copyTokens(tok1, start, usingEnd->previous());
+                    tok1->deleteThis();
+                    // the name goes after the ptr-operators of the innermost nested declarator.
+                    // after deleteThis() tok1 is the first copied token, so this is the copy of fpQual
+                    Token* pos = tok1->tokAt(tokDistance(start, fpQual))->next();
+                    for (;;) {
+                        while (Token::Match(pos, "%name%|::|*|&|&&"))
+                            pos = pos->next();
+                        if (!isNestedDeclarator(pos))
+                            break;
+                        pos = pos->next();
+                    }
+                    Token::move(nameStart, nameEnd, pos->previous());
+                    substitute = true;
                 } else if (fpArgList && fpQual && Token::Match(tok1->next(), "%name%")) {
                     // function pointer
                     const bool isFuncDecl = Token::simpleMatch(tok1->tokAt(2), "(");
