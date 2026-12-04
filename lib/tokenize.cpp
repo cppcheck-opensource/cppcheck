@@ -4783,7 +4783,7 @@ void Tokenizer::setVarId()
 #define NOTSTART_C "NOT", "case", "default", "goto", "not", "return", "sizeof", "typedef"
 static const std::unordered_set<std::string> notstart_c = { NOTSTART_C };
 static const std::unordered_set<std::string> notstart_cpp = { NOTSTART_C,
-                                                              "delete", "friend", "new", "throw", "using", "virtual", "explicit", "const_cast", "dynamic_cast", "reinterpret_cast", "static_cast", "template"
+                                                              "delete", "friend", "new", "throw", "using", "virtual", "explicit", "const_cast", "dynamic_cast", "reinterpret_cast", "static_cast", "template", "requires"
 };
 
 // Returns the end of the lambda that starts at tok in a constructor initializer list, or nullptr
@@ -4988,8 +4988,8 @@ void Tokenizer::setVarIdPass1()
               (tok->isName() && endsWith(tok->str(), ':')))) ||
             (tok->str() == "(" && TokenList::isFunctionHead(tok, "{"))) {
 
-            // No variable declarations in sizeof
-            if (Token::simpleMatch(tok->previous(), "sizeof (")) {
+            // No variable declarations in sizeof and static_assert
+            if (Token::Match(tok->previous(), "sizeof|static_assert|_Static_assert (")) {
                 continue;
             }
 
@@ -5126,7 +5126,7 @@ void Tokenizer::setVarIdPass1()
 
                     if (Token::simpleMatch(tok->previous(), "for (") && Token::Match(prev2, "%name% [=[({,]")) {
                         for (const Token *tok3 = prev2->next(); tok3 && tok3->str() != ";"; tok3 = tok3->next()) {
-                            if (Token::Match(tok3, "[([]"))
+                            if (Token::Match(tok3, "[([{]"))
                                 tok3 = tok3->link();
                             if (Token::Match(tok3, ", %name% [=[({,;]"))
                                 variableMap.addVariable(tok3->strAt(1), false);

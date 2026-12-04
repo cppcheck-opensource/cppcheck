@@ -106,6 +106,9 @@ private:
         TEST_CASE(varid_for_1);
         TEST_CASE(varid_for_2);
         TEST_CASE(varid_for_3);
+        TEST_CASE(varid_for_4);
+        TEST_CASE(varid_static_assert);
+        TEST_CASE(varid_requires);
         TEST_CASE(varid_cpp_keywords_in_c_code);
         TEST_CASE(varid_cpp_keywords_in_c_code2); // #5373: varid=0 for argument called "delete"
         TEST_CASE(varid_cpp_keywords_in_c_code3);
@@ -1459,6 +1462,32 @@ private:
                                  "4: for ( int a@7 = 1 , b@8 { 2 } , c@9 ( 3 ) ; a@7 < b@8 + c@9 ; ++ a@7 ) { }\n"
                                  "5: }\n";
         ASSERT_EQUALS(expected2, tokenize(code2));
+    }
+
+    void varid_for_4() {
+        const char code[] = "void f(int x) {\n"
+                            "    for (V v{ 1, x, true }; ;) { x = 1; }\n"
+                            "}\n";
+        const char expected[] = "1: void f ( int x@1 ) {\n"
+                                "2: for ( V v@2 { 1 , x@1 , true } ; ; ) { x@1 = 1 ; }\n"
+                                "3: }\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+    }
+
+    void varid_static_assert() {
+        const char code[] = "struct S { static const bool v = false; };\n"
+                            "static_assert(S::v && true, \"\");\n";
+        const char expected[] = "1: struct S { static const bool v@1 = false ; } ;\n"
+                                "2: static_assert ( S :: v@1 && true , \"\" ) ;\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+    }
+
+    void varid_requires() {
+        const char code[] = "template<class T>\n"
+                            "concept C = requires (T x) { requires true; };\n";
+        const char expected[] = "1: template < class T >\n"
+                                "2: concept C = requires ( T x@1 ) { requires true ; } ;\n";
+        ASSERT_EQUALS(expected, tokenize(code));
     }
 
     void varid_cpp_keywords_in_c_code() {
