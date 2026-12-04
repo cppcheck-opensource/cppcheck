@@ -467,6 +467,7 @@ private:
         // Make sure the Tokenizer::findGarbageCode() does not have false positives
         // The TestGarbage ensures that there are true positives
         TEST_CASE(findGarbageCode);
+        TEST_CASE(nameBraceAtNamespaceScope);
         TEST_CASE(checkEnableIf);
         TEST_CASE(checkTemplates);
         TEST_CASE(checkNamespaces);
@@ -8068,6 +8069,14 @@ private:
                                      "There is an unknown macro here somewhere. Configuration is required. If PROTO_XT_CALLBACK_ARGS is a macro then please configure it.");
 
         ignore_errout();
+    }
+
+    void nameBraceAtNamespaceScope() {
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("x{a}\n"), SYNTAX, "syntax error");
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("ABC { void f() {} }\n"),
+                                     UNKNOWN_MACRO,
+                                     "There is an unknown macro here somewhere. Configuration is required. If ABC is a macro then please configure it.");
+        ASSERT_NO_THROW(tokenizeAndStringify("DECLARE_FUNCTION { return 0; }\n"));
     }
 
     void findGarbageCode() { // Test Tokenizer::findGarbageCode()

@@ -9492,6 +9492,29 @@ void Tokenizer::findGarbageCode() const
         if (Token::Match(tok, "[;{}] [ %name% %name% ] ;"))
             syntaxError(tok->next());
     }
+
+    bool statementStart = true;
+    for (const Token *tok = tokens(); tok; tok = tok->next()) {
+        if (tok->str() == "{") {
+            const Token *prev = tok->previous();
+            while (Token::Match(prev, "%name%|::") && prev->str() != "namespace")
+                prev = prev->previous();
+            if (Token::simpleMatch(prev, "namespace") || Token::Match(tok->tokAt(-2), "extern %str% {")) {
+                statementStart = true;
+                continue;
+            }
+            tok = tok->link();
+            statementStart = false;
+            continue;
+        }
+        if (statementStart && Token::Match(tok, "%name% { !!}") && !tok->isKeyword() &&
+            !Token::findsimplematch(tok->next(), ";", tok->linkAt(1))) {
+            if (tok->isUpperCaseName())
+                unknownMacroError(tok);
+            syntaxError(tok);
+        }
+        statementStart = Token::Match(tok, ";|}");
+    }
 }
 
 
