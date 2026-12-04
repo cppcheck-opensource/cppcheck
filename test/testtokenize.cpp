@@ -490,6 +490,7 @@ private:
         TEST_CASE(checkConfiguration);
 
         TEST_CASE(unknownMacroBeforeReturn);
+        TEST_CASE(unknownMacroBracedArgument);
 
         TEST_CASE(cppKeywordInCSource);
 
@@ -8851,6 +8852,12 @@ private:
 
     void unknownMacroBeforeReturn() {
         ASSERT_THROW_INTERNAL(tokenizeAndStringify("int f() { X return 0; }\n"), UNKNOWN_MACRO);
+    }
+
+    void unknownMacroBracedArgument() {
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("F(a, { float y = p.y; return 0 });\n"),
+                                     UNKNOWN_MACRO,
+                                     "There is an unknown macro here somewhere. Configuration is required. If F is a macro then please configure it.");
     }
 
     void cppKeywordInCSource() {
