@@ -462,6 +462,8 @@ bool isUnevaluated(const Token *tok);
 
 bool isExhaustiveSwitch(const Token *startbrace);
 
+bool isExhaustiveIfChain(const Token *ifTok);
+
 bool isUnreachableOperand(const Token *tok);
 
 const Token *skipUnreachableBranch(const Token *tok);

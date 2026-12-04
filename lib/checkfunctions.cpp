@@ -413,8 +413,20 @@ static const Token *checkMissingReturnScope(const Token *tok, const Library &lib
                 const Token *condition = paren->astOperand2();
                 if (condition && condition->hasKnownIntValue() && condition->getKnownIntValue() == 1)
                     return checkMissingReturnScope(tok, library);
+                const Token *ifTok = paren->previous();
+                while (Token::simpleMatch(ifTok->tokAt(-3), "} else {") && ifTok->previous()->isInsertedBrace())
+                    ifTok = ifTok->linkAt(-3)->linkAt(-1)->previous();
+                if (isExhaustiveIfChain(ifTok))
+                    return checkMissingReturnScope(tok, library);
                 return tok;
             } else if (tok->scope()->type == ScopeType::eElse) {
+                const Token *ifEnd = tok->link()->tokAt(-2);
+                if (Token::simpleMatch(ifEnd, "} else {")) {
+                    // else branch is unreachable if condition is always true
+                    const Token *condition = ifEnd->link()->linkAt(-1)->astOperand2();
+                    if (condition && condition->hasKnownIntValue() && condition->getKnownIntValue() != 0)
+                        return checkMissingReturnScope(ifEnd, library);
+                }
                 const Token *errorToken = checkMissingReturnScope(tok, library);
                 if (errorToken)
                     return errorToken;
