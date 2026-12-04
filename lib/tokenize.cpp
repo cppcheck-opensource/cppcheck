@@ -8559,7 +8559,7 @@ bool Tokenizer::isScopeNoReturn(const Token *endScopeToken, bool *unknown) const
 {
     std::string unknownFunc;
     const bool ret = mSettings.library.isScopeNoReturn(endScopeToken,&unknownFunc);
-    if (!unknownFunc.empty() && mSettings.summaryReturn.find(unknownFunc) != mSettings.summaryReturn.end()) {
+    if (!unknownFunc.empty() && mSettings.summaryReturn && mSettings.summaryReturn->count(unknownFunc) != 0) {
         return false;
     }
     if (unknown)

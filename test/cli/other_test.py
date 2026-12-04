@@ -5196,7 +5196,7 @@ void f(int x) {
     assert stderr.splitlines()[-1].strip() == f'{expected} total'.encode('utf-8')
 
 
-def __test_builddir_summary(tmp_path, filename, extra_args):
+def __test_builddir_summary(tmp_path, filename, extra_args, use_compdb=False):
     with open(tmp_path / filename, 'wt') as f:
         f.write('void bar(void) {}\n')
     with open(tmp_path / 'test.c', 'wt') as f:
@@ -5213,10 +5213,17 @@ void f(void) {
     args = [
         '-q',
         '--template=simple',
-        '--cppcheck-build-dir={}'.format(build_dir),
-        filename,
-        'test.c'
-    ] + extra_args
+        '--cppcheck-build-dir={}'.format(build_dir)
+    ]
+    if use_compdb:
+        compdb_file = tmp_path / 'compile_commands.json'
+        create_compile_commands(compdb_file, [tmp_path / filename, tmp_path / 'test.c'])
+        args.append('--project={}'.format(compdb_file))
+        test_file = tmp_path / 'test.c'
+    else:
+        args += [filename, 'test.c']
+        test_file = 'test.c'
+    args += extra_args
 
     exitcode, stdout, stderr = cppcheck(args, cwd=tmp_path)
     assert exitcode == 0, stdout
@@ -5238,12 +5245,16 @@ void f(void) {
     exitcode, stdout, stderr = cppcheck(args, cwd=tmp_path)
     assert exitcode == 0, stdout
     assert stderr.splitlines() == [
-        'test.c:5:1: error: Memory leak: p [memleak]'
+        '{}:5:1: error: Memory leak: p [memleak]'.format(test_file)
     ]
 
 
 def test_builddir_summary(tmp_path):
     __test_builddir_summary(tmp_path, 'bar.c', [])
+
+
+def test_builddir_summary_compdb(tmp_path):
+    __test_builddir_summary(tmp_path, 'bar.c', [], use_compdb=True)
 
 
 def test_builddir_summary_define(tmp_path):
