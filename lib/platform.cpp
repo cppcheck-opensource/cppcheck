@@ -350,7 +350,9 @@ bool Platform::loadFromXmlDocument(const tinyxml2::XMLDocument *doc)
                 defaultSign = *str;
         } else if (std::strcmp(name, "char_bit") == 0) {
             const unsigned int bits = xmlTextAsUInt(node, error);
-            if (bits == 0 || bits > std::numeric_limits<std::uint8_t>::max())
+            // unsignedCharMax()/getLimitsDefines() pass char_bit + 1 to max_value(std::uint8_t),
+            // so the maximum value itself has to be rejected as well - it would wrap to 0 there.
+            if (bits == 0 || bits >= std::numeric_limits<std::uint8_t>::max())
                 error = true;
             else
                 char_bit = bits;
