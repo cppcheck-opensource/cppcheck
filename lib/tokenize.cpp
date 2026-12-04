@@ -467,11 +467,18 @@ const Token *Tokenizer::processFunc(const Token *tok2, bool inOperator) const
                 while (Token::Match(tok2, "%name% ::"))
                     tok2 = tok2->tokAt(2);
 
-                if (Token::simpleMatch(tok2, "const"))
+                if (Token::simpleMatch(tok2, "const") && !Token::Match(tok2->next(), "[,)]"))
                     tok2 = tok2->next();
 
                 if (!tok2)
                     return nullptr;
+
+                // unnamed array parameter: void f(FN * const [])
+                if (Token::simpleMatch(tok2, "[")) {
+                    tok2 = tok2->link();
+                    while (Token::simpleMatch(tok2->next(), "["))
+                        tok2 = tok2->linkAt(1);
+                }
 
                 if (tok2->str() == "(" &&
                     tok2->link()->next() &&
