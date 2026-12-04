@@ -1826,6 +1826,16 @@ private:
         ASSERT_EQUALS("", errout_str());
 
         ASSERT_THROW_INTERNAL(tok("using D = int(*(*)(int))(float);\nD d"), SYNTAX);
+
+        const char code2[] = "using F = int (*())(float);\n"
+                             "F f;\n"
+                             "using G = int (*(std::string))(float);\n"
+                             "G g;\n";
+        ASSERT_EQUALS("int * f ( ) ; int * g ( std :: string ) ;", tok(code2));
+
+        const char code3[] = "using D = int (*(*)(int))(float);\n"
+                             "D a[2];\n";
+        ASSERT_EQUALS("int ( * ( * a [ 2 ] ) ( int ) ) ( float ) ;", tok(code3));
     }
 
     void scopeInfo1() {
