@@ -5299,7 +5299,11 @@ static bool valueFlowForLoop2(const Token *tok,
 
     memory1.swap(startMemory);
     if (!error) {
-        memory2.swap(endMemory);
+        // When the limit of iterations was reached because only the loop body changes the condition,
+        // the last iteration is not known either
+        const Token* bodyStart = tok->linkAt(1)->next();
+        if (result == 0 || !findExpressionChanged(secondExpression, bodyStart, bodyStart->link(), settings))
+            memory2.swap(endMemory);
         // The state after the loop is only known when the condition became false. When the limit of
         // iterations was reached the loop runs on, or exits later in a state that is not known.
         if (result == 0)
