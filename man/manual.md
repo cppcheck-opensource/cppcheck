@@ -1521,7 +1521,12 @@ Add a "Cppcheck File" command:
 
 - Title: anything you like, for instance `Cppcheck File`
 - Command: the path to the Cppcheck executable, for instance `C:\Program Files\Cppcheck\cppcheck.exe`
-- Arguments: `--enable=style -q --template=vs $(ItemPath)`
+- Arguments:
+
+  ```
+  --enable=style -q --template=vs "$(ItemPath)"
+  ```
+
 - Ensure that "Use Output window" is selected.
 
 Add a "Cppcheck Project" command:
@@ -1530,7 +1535,12 @@ Add a "Cppcheck Project" command:
 
 - Title: anything you like, for instance `Cppcheck Project`
 - Command: the path to the Cppcheck executable, for instance `C:\Program Files\Cppcheck\cppcheck.exe`
-- Arguments: `--enable=style -j12 -q --template=vs --project=$(ProjectDir)$(ProjectFileName)`
+- Arguments:
+
+  ```
+  --enable=style -j12 -q --template=vs --project="$(ProjectDir)$(ProjectFileName)"
+  ```
+
 - Modify `-j12` so that the desired number of threads is used.
 - Ensure that "Use Output window" is selected.
 
