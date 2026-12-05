@@ -8795,7 +8795,7 @@ static size_t getAlignOf(const ValueType& vt, const Settings& settings, ValueTyp
     return 0;
 }
 
-size_t ValueType::getSizeOf( const Settings& settings, Accuracy accuracy, SizeOf sizeOf, int maxRecursion) const
+size_t ValueType::getSizeOf( const Settings& settings, Accuracy accuracy, SizeOf sizeOf, int maxRecursion, bool* sizeOverflow) const
 {
     if (maxRecursion > settings.vfOptions.maxSizeOfRecursion) {
         // TODO: add bailout message
@@ -8832,10 +8832,15 @@ size_t ValueType::getSizeOf( const Settings& settings, Accuracy accuracy, SizeOf
         bool overflow = false;
         auto accHelper = [&](size_t total, const ValueType& vt2, size_t dim, MathLib::bigint nBits) -> size_t {
             const size_t charBit = settings.platform.char_bit;
-            size_t n = vt2.getSizeOf(settings, accuracy, SizeOf::Pointer, ++maxRecursion);
+            bool memberOverflow = false;
+            size_t n = vt2.getSizeOf(settings, accuracy, SizeOf::Pointer, ++maxRecursion, &memberOverflow);
             size_t a = getAlignOf(vt2, settings, accuracy, SizeOf::Pointer);
-            if (n == 0 || a == 0)
+            if (n == 0 || a == 0) {
+                // the member is a record whose own size does not fit, that is an overflow and not an unknown size
+                if (memberOverflow)
+                    overflow = true;
                 return accuracy == Accuracy::ExactOrZero ? 0 : total;
+            }
             if (nBits >= 0 && n > maxSize / charBit) {
                 overflow = true;
                 return accuracy == Accuracy::ExactOrZero ? 0 : total;
@@ -8908,8 +8913,9 @@ size_t ValueType::getSizeOf( const Settings& settings, Accuracy accuracy, SizeOf
                 return v;
             });
         }
-        // the member sizes are not known exactly, the base class sizes must not be returned alone
-        if (accuracy == Accuracy::ExactOrZero && (overflow || !result.success))
+        if (overflow && sizeOverflow)
+            *sizeOverflow = true;
+        if (accuracy == Accuracy::ExactOrZero && (overflow || (total == 0 && !result.success)))
             return 0;
         total = std::max(size_t{1}, total);
         size_t align = getAlignOf(*this, settings, accuracy, sizeOf);

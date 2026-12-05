@@ -2049,6 +2049,15 @@ private:
         ASSERT_EQUALS(1U, values.size());
         ASSERT(values.back().isImpossible());
 
+        // a zero-length array member is not an overflow, the derived class size stays known
+        code = "struct B { int i; int j; };\n"
+               "struct D : B { char d[0]; int k; };\n"
+               "x = sizeof(D);\n";
+        values = tokenValues(code, "( D");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(2 * settings.platform.sizeof_int, values.back().intvalue);
+        ASSERT_EQUALS_ENUM(ValueFlow::Value::ValueKind::Known, values.back().valueKind);
+
         // the number of bits of an array after a bitfield does not fit in a size_t,
         // the array must not be counted as part of the bitfield
         code = "struct S { int a : 8; char c[0x2000000000000000]; };\n"

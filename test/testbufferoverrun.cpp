@@ -5098,6 +5098,23 @@ private:
               "}\n", settings0);
         ASSERT_EQUALS("", errout_str());
 
+        // a zero-length or flexible array member is not an overflow, the derived class size is still used
+        check("struct B { int i; int j; };\n"
+              "struct D : B { char d[]; };\n"
+              "void f() {\n"
+              "    D d;\n"
+              "    memset(&d, 0, 100);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("[test.cpp:5:12]: (error) Buffer is accessed out of bounds: &d [bufferAccessOutOfBounds]\n", errout_str());
+
+        check("struct B { int i; int j; };\n"
+              "struct D : B { char d[0]; int k; };\n"
+              "void f() {\n"
+              "    D d;\n"
+              "    memset(&d, 0, 100);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("[test.cpp:5:12]: (error) Buffer is accessed out of bounds: &d [bufferAccessOutOfBounds]\n", errout_str());
+
         // an array after a bitfield must not be counted as part of the bitfield
         check("struct S { int a : 8; char c[0x2000000000000000]; };\n"
               "void f() {\n"
