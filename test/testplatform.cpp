@@ -45,6 +45,8 @@ private:
         TEST_CASE(invalid_config_file_3);
         TEST_CASE(invalid_config_file_4);
         TEST_CASE(invalid_config_file_5);
+        TEST_CASE(invalid_config_file_6);
+        TEST_CASE(invalid_config_file_7);
         TEST_CASE(empty_elements);
         TEST_CASE(default_platform);
         TEST_CASE(limitsDefines);
@@ -393,6 +395,57 @@ private:
                                    "    <int>1</int>\n"
                                    "    <long>1</long>\n"
                                    "    <long-long>1</long-long>\n"
+                                   "    <float>1</float>\n"
+                                   "    <double>1</double>\n"
+                                   "    <long-double>1</long-double>\n"
+                                   "    <pointer>1</pointer>\n"
+                                   "    <size_t>1</size_t>\n"
+                                   "    <wchar_t>1</wchar_t>\n"
+                                   "  </sizeof>\n"
+                                   " </platform>";
+        PlatformTest platform;
+        ASSERT(!readPlatform(platform, xmldata));
+    }
+
+    void invalid_config_file_6() const {
+        // getLimitsDefines() evaluates max_value(short_bit + 1) for USHRT_MAX, and the
+        // parameter is a std::uint8_t, so a short width of 255 wraps to 0 there.
+        constexpr char xmldata[] = "<?xml version=\"1.0\"?>\n"
+                                   "<platform>\n"
+                                   "  <windows>false</windows>\n"
+                                   "  <char_bit>85</char_bit>\n"
+                                   "  <default-sign>signed</default-sign>\n"
+                                   "  <sizeof>\n"
+                                   "    <bool>1</bool>\n"
+                                   "    <short>3</short>\n"
+                                   "    <int>1</int>\n"
+                                   "    <long>1</long>\n"
+                                   "    <long-long>1</long-long>\n"
+                                   "    <float>1</float>\n"
+                                   "    <double>1</double>\n"
+                                   "    <long-double>1</long-double>\n"
+                                   "    <pointer>1</pointer>\n"
+                                   "    <size_t>1</size_t>\n"
+                                   "    <wchar_t>1</wchar_t>\n"
+                                   "  </sizeof>\n"
+                                   " </platform>";
+        PlatformTest platform;
+        ASSERT(!readPlatform(platform, xmldata));
+    }
+
+    void invalid_config_file_7() const {
+        // The same for max_value(int_bit + 1), which getLimitsDefines() uses for UINT_MAX.
+        constexpr char xmldata[] = "<?xml version=\"1.0\"?>\n"
+                                   "<platform>\n"
+                                   "  <windows>false</windows>\n"
+                                   "  <char_bit>1</char_bit>\n"
+                                   "  <default-sign>signed</default-sign>\n"
+                                   "  <sizeof>\n"
+                                   "    <bool>1</bool>\n"
+                                   "    <short>1</short>\n"
+                                   "    <int>255</int>\n"
+                                   "    <long>255</long>\n"
+                                   "    <long-long>255</long-long>\n"
                                    "    <float>1</float>\n"
                                    "    <double>1</double>\n"
                                    "    <long-double>1</long-double>\n"
