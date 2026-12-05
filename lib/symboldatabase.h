@@ -554,6 +554,13 @@ public:
     }
 
     /**
+     * Get the number of array elements, the product of all dimension lengths.
+     * @param[out] product the number of elements
+     * @return false if the product does not fit in a MathLib::bigint
+     */
+    bool dimensionsProduct(MathLib::bigint &product) const;
+
+    /**
      * Get array dimension length.
      * @return length of dimension
      */
@@ -1339,7 +1346,8 @@ public:
         Pointer,
         Pointee,
     };
-    size_t getSizeOf(const Settings& settings, Accuracy accuracy, SizeOf sizeOf, int maxRecursion = 0) const;
+    /** @param sizeOverflow if given, set to true when the size of a record does not fit in a MathLib::bigint */
+    size_t getSizeOf(const Settings& settings, Accuracy accuracy, SizeOf sizeOf, int maxRecursion = 0, bool* sizeOverflow = nullptr) const;
 
     /// Check if type is the same ignoring const and references
     bool isTypeEqual(const ValueType* that) const;
