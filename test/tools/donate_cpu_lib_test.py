@@ -255,7 +255,9 @@ def test_unpack_package_link_in_readonly_dir(tmpdir):
             assert os.path.commonpath([real_temp_path, os.path.realpath(path)]) == real_temp_path
     assert os.listdir(outside_path) == ['secret.c']
 
-def test_unpack_package_link_in_unreadable_dir(tmpdir):
+# 0o311 cannot be listed, 0o644 can be listed but its entries cannot be told apart from links
+@pytest.mark.parametrize('dirmode', [0o311, 0o644])
+def test_unpack_package_link_in_inaccessible_dir(tmpdir, dirmode):
     work_path = str(tmpdir)
     outside_path = os.path.join(work_path, 'outside')
     os.mkdir(outside_path)
@@ -267,15 +269,19 @@ def test_unpack_package_link_in_unreadable_dir(tmpdir):
         # redirected out of temp by the next member, like in test_unpack_package_link_redirected_later
         _add_tar_member(tf, 'pkg/q.h/l.h', linkname='d.h/../../../outside')
         _add_tar_member(tf, 'pkg/q.h/d.h', linkname='.')
-        # a directory member with a header-like name makes the folder unlistable after the links exist
-        _add_tar_member(tf, 'pkg/q.h', dirmode=0o311)
+        # a directory member with a header-like name takes the read or search bit off the folder
+        # that holds the links, after they have been extracted
+        _add_tar_member(tf, 'pkg/q.h', dirmode=dirmode)
 
     temp_path, source_found = unpack_package(work_path, tgz)
     assert source_found
     assert os.path.isfile(os.path.join(temp_path, 'pkg', 'main.c'))
     real_temp_path = os.path.realpath(temp_path)
+    # the folder has to be accessible to see whether an escaping link was left in it
+    dir_path = os.path.join(temp_path, 'pkg', 'q.h')
+    os.chmod(dir_path, 0o755)
     for name in ('l.h', 'd.h'):
-        path = os.path.join(temp_path, 'pkg', 'q.h', name)
+        path = os.path.join(dir_path, name)
         if os.path.lexists(path):
             assert os.path.commonpath([real_temp_path, os.path.realpath(path)]) == real_temp_path
     assert os.listdir(outside_path) == ['secret.c']

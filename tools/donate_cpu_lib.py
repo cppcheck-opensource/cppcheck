@@ -363,22 +363,33 @@ def __remove_link(path):
 
 def __find_escaping_links(real_temp_path):
     # Returns the links below real_temp_path that resolve outside of it, and whether a folder had to
-    # be made readable to list it. Raises OSError for a folder that cannot be listed even then.
+    # be made accessible to look at its content. Raises OSError for a folder that is inaccessible
+    # even then.
     import stat
     fixed = False
 
-    def onerror(e):
-        # a directory member extracted after the links can have made its folder unreadable
+    def make_accessible(path):
+        # A directory member extracted after the links can have taken the owner read or search bit
+        # off its folder. Without the read bit it cannot be listed, and without the search bit its
+        # entries cannot be told apart from links.
         nonlocal fixed
-        mode = stat.S_IMODE(os.lstat(e.filename).st_mode)
+        mode = stat.S_IMODE(os.lstat(path).st_mode)
         missing = (stat.S_IRUSR | stat.S_IXUSR) & ~mode
         if not missing:
-            raise e
-        os.chmod(e.filename, mode | missing)
+            return False
+        os.chmod(path, mode | missing)
         fixed = True
+        return True
+
+    def onerror(e):
+        if not make_accessible(e.filename):
+            raise e
 
     links = []
     for root, dirs, files in os.walk(real_temp_path, onerror=onerror):
+        if make_accessible(root):
+            # the entries were listed without the search bit needed to stat them, so start over
+            break
         for name in dirs + files:
             path = os.path.join(root, name)
             if os.path.islink(path) and not __is_inside_path(real_temp_path, os.path.realpath(path)):
@@ -396,7 +407,7 @@ def __remove_escaping_links(real_temp_path):
     while True:
         links, fixed = __find_escaping_links(real_temp_path)
         if fixed:
-            # a folder that was skipped by the walk is readable now, so look at its content as well
+            # a folder whose content the walk could not see is accessible now, so look again
             continue
         if not links:
             return removed
