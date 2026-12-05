@@ -509,7 +509,11 @@ Library::Error Library::load(const tinyxml2::XMLDocument &doc)
                 if (!argString)
                     return Error(ErrorCode::MISSING_ATTRIBUTE, "arg");
 
-                mData->mReflection[reflectionnode->GetText()] = strToInt<int>(argString);
+                int arg = 0;
+                if (!strToInt(argString, arg))
+                    return Error(ErrorCode::BAD_ATTRIBUTE_VALUE, argString);
+
+                mData->mReflection[reflectionnode->GetText()] = arg;
             }
         }
 
@@ -584,8 +588,10 @@ Library::Error Library::load(const tinyxml2::XMLDocument &doc)
                                 mData->mExecutableBlocks[extension].setEnd(end);
                             const char * offset = blocknode->Attribute("offset");
                             if (offset) {
-                                // cppcheck-suppress templateInstantiation - TODO: fix this - see #11631
-                                mData->mExecutableBlocks[extension].setOffset(strToInt<int>(offset));
+                                int offsetValue = 0;
+                                if (!strToInt(offset, offsetValue))
+                                    return Error(ErrorCode::BAD_ATTRIBUTE_VALUE, offset);
+                                mData->mExecutableBlocks[extension].setOffset(offsetValue);
                             }
                         }
 
@@ -680,8 +686,8 @@ Library::Error Library::load(const tinyxml2::XMLDocument &doc)
 
                     if (containerNodeName == "size") {
                         const char* const templateArg = containerNode->Attribute("templateParameter");
-                        if (templateArg)
-                            container.size_templateArgNo = strToInt<int>(templateArg);
+                        if (templateArg && !strToInt(templateArg, container.size_templateArgNo))
+                            return Error(ErrorCode::BAD_ATTRIBUTE_VALUE, templateArg);
                     } else if (containerNodeName == "access") {
                         const char* const indexArg = containerNode->Attribute("indexOperator");
                         if (indexArg)
@@ -689,8 +695,8 @@ Library::Error Library::load(const tinyxml2::XMLDocument &doc)
                     }
                 } else if (containerNodeName == "type") {
                     const char* const templateArg = containerNode->Attribute("templateParameter");
-                    if (templateArg)
-                        container.type_templateArgNo = strToInt<int>(templateArg);
+                    if (templateArg && !strToInt(templateArg, container.type_templateArgNo))
+                        return Error(ErrorCode::BAD_ATTRIBUTE_VALUE, templateArg);
 
                     const char* const string = containerNode->Attribute("string");
                     if (string)
@@ -712,7 +718,9 @@ Library::Error Library::load(const tinyxml2::XMLDocument &doc)
                         const char *memberTemplateParameter = memberNode->Attribute("templateParameter");
                         Container::RangeItemRecordTypeItem member;
                         member.name = memberName ? memberName : "";
-                        member.templateParameter = memberTemplateParameter ? strToInt<int>(memberTemplateParameter) : -1;
+                        member.templateParameter = -1;
+                        if (memberTemplateParameter && !strToInt(memberTemplateParameter, member.templateParameter))
+                            return Error(ErrorCode::BAD_ATTRIBUTE_VALUE, memberTemplateParameter);
                         container.rangeItemRecordType.emplace_back(std::move(member));
                     }
                 } else
@@ -774,8 +782,8 @@ Library::Error Library::load(const tinyxml2::XMLDocument &doc)
                     podType.stdtype = PodType::Type::LONGLONG;
             }
             const char * const size = node->Attribute("size");
-            if (size)
-                podType.size = strToInt<unsigned int>(size);
+            if (size && !strToInt(size, podType.size))
+                return Error(ErrorCode::BAD_ATTRIBUTE_VALUE, size);
             const char * const sign = node->Attribute("sign");
             if (sign)
                 podType.sign = *sign;
@@ -901,8 +909,12 @@ Library::Error Library::loadFunction(const tinyxml2::XMLElement * const node, co
                 mData->mReturnValue[name] = expr;
             if (const char *type = functionnode->Attribute("type"))
                 mData->mReturnValueType[name] = type;
-            if (const char *container = functionnode->Attribute("container"))
-                mData->mReturnValueContainer[name] = strToInt<int>(container);
+            if (const char *container = functionnode->Attribute("container")) {
+                int containerId = 0;
+                if (!strToInt(container, containerId))
+                    return Error(ErrorCode::BAD_ATTRIBUTE_VALUE, container);
+                mData->mReturnValueContainer[name] = containerId;
+            }
             // cppcheck-suppress shadowFunction - TODO: fix this
             if (const char *unknownReturnValues = functionnode->Attribute("unknownValues")) {
                 if (std::strcmp(unknownReturnValues, "all") == 0) {
@@ -916,7 +928,9 @@ Library::Error Library::loadFunction(const tinyxml2::XMLElement * const node, co
                 return Error(ErrorCode::MISSING_ATTRIBUTE, "nr");
             const bool bAnyArg = strcmp(argNrString, "any") == 0;
             const bool bVariadicArg = strcmp(argNrString, "variadic") == 0;
-            const int nr = (bAnyArg || bVariadicArg) ? -1 : strToInt<int>(argNrString);
+            int nr = -1;
+            if (!bAnyArg && !bVariadicArg && !strToInt(argNrString, nr))
+                return Error(ErrorCode::BAD_ATTRIBUTE_VALUE, argNrString);
             ArgumentChecks &ac = func.argumentChecks[nr];
             ac.optional  = functionnode->Attribute("default") != nullptr;
             ac.variadic = bVariadicArg;
@@ -932,8 +946,8 @@ Library::Error Library::loadFunction(const tinyxml2::XMLElement * const node, co
                     dir = ArgumentChecks::Direction::DIR_INOUT;
                 }
                 if (const char* const argIndirect = functionnode->Attribute("indirect")) {
-                    const int indirect = strToInt<int>(argIndirect);
-                    if (indirect < 0 || indirect >= static_cast<int>(ac.direction.size()))
+                    int indirect = 0;
+                    if (!strToInt(argIndirect, indirect) || indirect < 0 || indirect >= static_cast<int>(ac.direction.size()))
                         return Error(ErrorCode::BAD_ATTRIBUTE_VALUE, argIndirect);
                     ac.direction[indirect] = dir; // TODO: handle multiple directions/indirect levels
                 }
@@ -944,8 +958,8 @@ Library::Error Library::loadFunction(const tinyxml2::XMLElement * const node, co
                 const std::string argnodename = argnode->Name();
                 int indirect = 0;
                 const char * const indirectStr = argnode->Attribute("indirect");
-                if (indirectStr)
-                    indirect = strToInt<int>(indirectStr);
+                if (indirectStr && !strToInt(indirectStr, indirect))
+                    return Error(ErrorCode::BAD_ATTRIBUTE_VALUE, indirectStr);
                 if (argnodename == "not-bool")
                     ac.notbool = true;
                 else if (argnodename == "not-null")
