@@ -1716,6 +1716,11 @@ warning to open the location in the editor.
 
 ## Eclipse-based IDEs
 
+The plugin "cppcheclipse" runs Cppcheck in Eclipse CDT and in other Eclipse-based IDEs. The warnings
+are shown in the editor and in the "Problems" view.
+
+### Installation and setup
+
 In the "Help" menu, click on "Eclipse Marketplace...":
 
 ![The Help menu in Eclipse](images/ide-eclipse-help-menu.png)
@@ -1728,9 +1733,14 @@ Open the "Window" menu and click on "Preferences":
 
 ![The Window menu in Eclipse](images/ide-eclipse-window-menu.png)
 
-Configure the path to the Cppcheck executable:
+The cppcheclipse preferences are found under "C/C++". Configure the path to the Cppcheck executable:
 
 ![cppcheclipse preferences](images/ide-eclipse-preferences.png)
+
+Below "cppcheclipse" in the preferences there are also the pages "Settings" and "Problems". These are
+the workspace settings, which are used by all projects that do not have their own project settings.
+
+### Project settings
 
 Adjust the cppcheclipse options in the project properties. Open the "Project" menu and click on
 "Properties":
@@ -1739,7 +1749,47 @@ Adjust the cppcheclipse options in the project properties. Open the "Project" me
 
 ![cppcheclipse project properties](images/ide-eclipse-project-properties.png){width=70%}
 
-Problems will be shown in the editor:
+Select "Use project settings" to configure the project, or "Use workspace settings" to use the
+workspace settings. The main options are:
+
+- Project file: a Cppcheck project file, for instance a `.cppcheck` file created by the Cppcheck GUI
+  or a `compile_commands.json`. See the chapter "Importing a project".
+- Number of threads to use: the number of threads Cppcheck uses (`-j`).
+- Checks: the checks that are enabled (`--enable`).
+
+Further down on the page there are options for inline suppressions (`--inline-suppr`), inconclusive
+checks, the target platform, the language standards and the include paths from the CDT settings.
+Inline suppressions are not enabled by default.
+
+Below "cppcheclipse" in the project properties there are more pages:
+
+- Build: run Cppcheck when the project is built. See below.
+- Problems: select which problems are reported, and with which severity they are shown in Eclipse.
+- Suppressions: the suppressions of the project.
+- Symbols: the preprocessor configurations that are checked. Symbols can be taken from the CDT
+  settings.
+- Advanced Settings: extra command line arguments for Cppcheck.
+
+The project settings are stored in the `.settings` folder of the project. If you commit that folder
+to version control, everybody who checks out the project gets the same cppcheclipse settings.
+
+### Running Cppcheck
+
+Right-click on a file, a folder or the project, or in the editor, and select "cppcheck" and then
+"Run cppcheck". The keyboard shortcut is `Ctrl+Shift+C` (`Cmd+Shift+C` on macOS).
+
+To run Cppcheck automatically, enable "Run on build" on the "Build" page of the project properties.
+Then Cppcheck checks the files that have changed every time the project is built.
+
+To remove the warnings, select "cppcheck" and then "Clear cppcheck Markers" in the same menu, or press
+`Ctrl+Shift+M` (`Cmd+Shift+M` on macOS).
+
+The output of Cppcheck, including the command line, is shown in the "cppcheck" console in the
+"Console" view.
+
+### Results
+
+Problems will be shown in the editor and in the "Problems" view:
 
 ![Cppcheck warnings in Eclipse](images/ide-eclipse-problems.png)
 
@@ -1747,6 +1797,39 @@ Problems will be shown in the editor:
 
 In the above screenshot Misra C 2023 is enabled in the project properties, and there are Misra
 violations on line 2 and 6.
+
+:::
+
+By default the Cppcheck severities are shown like this in Eclipse:
+
+- error: Error
+- warning, style: Warning
+- performance, portability, information: Info
+
+You can change this on the "Problems" page.
+
+### Suppressing warnings
+
+Select a warning in the "Problems" view and open "Quick Fix" in the context menu, or click on the
+marker in the editor. These quick fixes are available:
+
+- Ignore this problem in this line in the future
+- Ignore problem in this whole file
+- Exclude file from checking
+- Go to check description
+
+The suppressions are stored in the project settings. You can see and remove them on the
+"Suppressions" page of the project properties.
+
+::: {.content-visible when-profile="premium"}
+
+### Cppcheck Premium
+
+cppcheclipse detects Cppcheck Premium and adds `--premium=safety-off`. You can enable coding
+standards such as Misra C 2023 and Cert C 2016 in the "Premium" group in the project properties.
+
+If the project file is a `.cppcheck` file, the coding standards are taken from the project file and
+the "Premium" options in the project properties are not used.
 
 :::
 
