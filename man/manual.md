@@ -532,6 +532,89 @@ A possible Cppcheck command to check a Zephyr application:
              --project=<builddir>/compile_commands.json \
              --enable=style
 
+# Scanning Yocto project
+
+Yocto is a popular open source project for building custom embedded Linux distributions: https://www.yoctoproject.org/
+
+A Yocto build consists of many recipes, and each recipe builds one software component. It is
+recommended that you scan your own recipes one by one rather than trying to scan the whole image.
+
+Just like for Zephyr, the analysis must be configured for the target, not for the host: the
+cross compiler, its predefined macros, and the headers in the target sysroot are what matter.
+
+## Build directory of a recipe
+
+Each recipe is built in its own work directory, below `tmp/work/` in your Yocto build directory.
+You can find the source directory `S` and build directory `B` of a recipe like this:
+
+    bitbake -e <recipe> | grep -E '^(S|B)='
+
+The target sysroot that the recipe is compiled against is the `recipe-sysroot` folder in the work
+directory of the recipe.
+
+## Compile database
+
+It is recommended that you generate a compile database file (`compile_commands.json`) for the
+recipe. Then Cppcheck will get the same include paths and defines as the compiler.
+
+For recipes that use CMake (`inherit cmake`), add this to the recipe or to a `.bbappend` file:
+
+    EXTRA_OECMAKE += "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
+
+For recipes that use Meson (`inherit meson`), a `compile_commands.json` is generated automatically.
+
+After the recipe has been compiled (`bitbake -c compile <recipe>`), the file `compile_commands.json`
+is located in the build directory `B`.
+
+For recipes that use plain Makefiles or autotools, you can generate the compile database with a
+tool such as `bear`. One way is to open a development shell for the recipe and rebuild it there:
+
+    bitbake -c devshell <recipe>
+    # in the devshell:
+    bear -- make
+
+The compile commands in a Yocto build use `--sysroot` and `-isystem` flags to point at the target
+sysroot. Cppcheck does not use these flags by default. You can use the script described in
+[`-isystem`, `-I`, `--sysroot`](#isystem--i---sysroot) to tweak the `compile_commands.json` file
+so the target headers are used in the analysis.
+
+## Macros defined in the compiler
+
+The cross compiler defines various preprocessor macros automatically, and some of them depend on
+the CPU flags (for instance `-march` and `-mcpu`). Extract the macros using the same compiler and
+flags that Yocto uses for the recipe. In the devshell the variable `CC` contains the compiler
+command with all the target flags:
+
+    bitbake -c devshell <recipe>
+    # in the devshell:
+    echo x > dummy.c
+    $CC -E -dM dummy.c > gcc-macros.h
+
+If you use a Yocto SDK (generated with `bitbake -c populate_sdk <image>`) you can do the same after
+sourcing the `environment-setup-*` script of the SDK.
+
+Use the resulting `gcc-macros.h` file during Cppcheck analysis like this:
+
+    cppcheck --include=gcc-macros.h ...
+
+## Libraries
+
+Most Yocto recipes are Linux user space programs. Use the configuration files for the libraries
+that the recipe uses, for instance:
+
+    cppcheck --library=posix ...
+
+See [Library configuration](#library-configuration) for more information.
+
+## Conclusion
+
+A possible Cppcheck command to check a Yocto recipe:
+
+    cppcheck --include=gcc-macros.h \
+             --library=posix \
+             --project=<B>/compile_commands.json \
+             --enable=style
+
 # Cppcheck build dir
 
 It's a good idea to use a Cppcheck build dir. On the command line use `--cppcheck-build-dir`. In
