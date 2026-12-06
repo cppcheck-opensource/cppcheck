@@ -1041,9 +1041,15 @@ static bool isSameToken(const Token* tok1, const Token* tok2)
     return false;
 }
 
-static void valueFlowImpossibleValues(TokenList& tokenList, const Settings& settings)
+static void valueFlowImpossibleValues(TokenList& tokenList, const Settings& settings, const std::set<const Scope*>& unchangedFunctions)
 {
     for (Token* tok = tokenList.front(); tok; tok = tok->next()) {
+        // Skip functions where no value changed in the previous iteration
+        if (!unchangedFunctions.empty() && tok->str() == "{" && tok->scope() && tok->scope()->bodyStart == tok &&
+            unchangedFunctions.count(tok->scope())) {
+            tok = tok->link();
+            continue;
+        }
         if (tok->hasKnownIntValue())
             continue;
         if (Token::Match(tok, "%bool%"))
@@ -7346,6 +7352,8 @@ struct ValueFlowState {
     RefThunk<ErrorLogger> errorLogger;
     RefThunk<const Settings> settings;
     std::set<const Scope*> skippedFunctions;
+    // Functions where no value changed in the previous iteration
+    std::set<const Scope*> unchangedFunctions;
 };
 
 struct ValueFlowPass {
@@ -7390,10 +7398,13 @@ struct ValueFlowPassRunner {
             if (!first) {
                 std::vector<std::size_t> newFunctionValues = getFunctionValues();
                 state.skippedFunctions = skippedFunctions;
+                state.unchangedFunctions.clear();
                 const std::vector<const Scope*>& functionScopes = state.symboldatabase().functionScopes;
                 for (std::size_t i = 0; i < functionScopes.size(); ++i) {
-                    if (newFunctionValues[i] == functionValues[i])
+                    if (newFunctionValues[i] == functionValues[i]) {
                         state.skippedFunctions.insert(functionScopes[i]);
+                        state.unchangedFunctions.insert(functionScopes[i]);
+                    }
                 }
                 functionValues = std::move(newFunctionValues);
             }
@@ -7411,6 +7422,7 @@ struct ValueFlowPassRunner {
             --n;
         }
         state.skippedFunctions = skippedFunctions;
+        state.unchangedFunctions.clear();
         if (state.settings().debugwarnings) {
             if (n == 0 && values != getTotalValues()) {
                 ErrorMessage::FileLocation loc(state.tokenlist().getFiles()[0], 0, 0);
@@ -7531,7 +7543,7 @@ struct ValueFlowPassAdaptor : ValueFlowPass {
     }
     void run(const ValueFlowState& state) const override
     {
-        mRun(state.tokenlist, state.symboldatabase, state.errorLogger, state.settings, state.skippedFunctions);
+        mRun(state.tokenlist, state.symboldatabase, state.errorLogger, state.settings, state.skippedFunctions, state.unchangedFunctions);
     }
     bool cpp() const override {
         return mCPP;
@@ -7551,12 +7563,14 @@ static ValueFlowPassAdaptor<F> makeValueFlowPassAdaptor(const char* name, bool c
                                 SymbolDatabase& symboldatabase,                                                        \
                                 ErrorLogger& errorLogger,                                                              \
                                 const Settings& settings,                                                              \
-                                const std::set<const Scope*>& skippedFunctions) {                                      \
+                                const std::set<const Scope*>& skippedFunctions,                                        \
+                                const std::set<const Scope*>& unchangedFunctions) {                                    \
         (void)tokenlist;                                                                      \
         (void)symboldatabase;                                                                 \
         (void)errorLogger;                                                                    \
         (void)settings;                                                                       \
         (void)skippedFunctions;                                                               \
+        (void)unchangedFunctions;                                                             \
         __VA_ARGS__;                                                                          \
     })
 
@@ -7606,7 +7620,7 @@ void ValueFlow::setValues(TokenList& tokenlist,
     });
 
     runner.run({
-        VFA(valueFlowImpossibleValues(tokenlist, settings)),
+        VFA(valueFlowImpossibleValues(tokenlist, settings, unchangedFunctions)),
         VFA(valueFlowSymbolicOperators(symboldatabase, settings)),
         VFA(valueFlowCondition(SymbolicConditionHandler{}, tokenlist, symboldatabase, errorLogger, settings, skippedFunctions)),
         VFA(valueFlowSymbolicInfer(symboldatabase, settings)),
