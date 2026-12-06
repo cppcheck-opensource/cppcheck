@@ -2131,6 +2131,47 @@ If you have `cppcheck-premium-loc` files in your project folders, those should b
 
 If such files are generated during analysis, then review your scripts to check why those files are generated.
 
+## Crash dump files on Windows
+
+If Cppcheck Premium crashes on Windows, a dump file of the crash is very helpful when reporting the
+problem to us. Windows can be configured to write such dump files automatically.
+
+### Setup registry
+
+Configure the registry to generate dump files according to the Microsoft instructions
+[Collecting User-Mode Dumps](https://learn.microsoft.com/en-us/windows/win32/wer/collecting-user-mode-dumps).
+
+Create the registry key
+`HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps` with these values:
+
+| Name | Type | Data |
+| --- | --- | --- |
+| `DumpFolder` | `REG_EXPAND_SZ` | `C:\Dump` |
+| `DumpCount` | `REG_DWORD` | `0x00000010` (16) |
+| `DumpType` | `REG_DWORD` | `0x00000001` (1) |
+| `CustomDumpFlags` | `REG_DWORD` | `0x00000000` (0) |
+
+Alternatively, save the following text in a `.reg` file and import it:
+
+    Windows Registry Editor Version 5.00
+
+    [HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps]
+    "DumpFolder"=hex(2):43,00,3a,00,5c,00,44,00,75,00,6d,00,70,00,00,00
+    "DumpCount"=dword:00000010
+    "DumpType"=dword:00000001
+    "CustomDumpFlags"=dword:00000000
+
+The `hex(2)` data for `DumpFolder` is the string `C:\Dump`.
+
+### Run Cppcheck
+
+Clear the dump folder, for instance `C:\Dump`. Then run the Cppcheck analysis.
+
+### Collect dump files
+
+If there were crashes, there should be dump files in the dump folder, for instance
+`premiumaddon.exe.19432.dmp`. Send these files to us together with a description of the problem.
+
 :::
 
 ::: {.content-visible when-profile="premium"}
