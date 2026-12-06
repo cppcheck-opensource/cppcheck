@@ -484,6 +484,45 @@ The available options are:
 - c++23: C++ code is C++23 compatible
 - c++26: C++ code is C++26 compatible (default)
 
+# Scanning Zephyr project
+
+Zephyr is a popular open source project used in embedded applications: https://www.zephyrproject.org/
+
+Scanning an embedded project can be trickier than scanning a regular desktop project. The low level
+API has to be configured properly, such as which specific CPU is used, what macros the compiler
+defines by default, etc.
+
+## Compile database
+
+Zephyr applications include a lot of headers that are crucial for proper Cppcheck analysis. It is
+recommended that you generate a compile database file (`compile_commands.json`). This is generated
+when you compile the application.
+
+## Macros defined in the compiler
+
+Every compiler defines various preprocessor macros automatically. For example gcc defines a macro
+`__GNUC__`. For gcc you can easily extract the macros like this:
+
+    echo x > dummy.c
+    gcc -E -dM dummy.c > gcc-macros.h
+
+It creates a file `dummy.c` and then invokes gcc with flags `-E` and `-dM`. Use the target gcc
+compiler, i.e. use the gcc that you use to compile your target binaries. You can use the resulting
+`gcc-macros.h` file during Cppcheck analysis like this:
+
+    cppcheck --include=gcc-macros.h ...
+
+## Generated code
+
+When a Zephyr application is built, a file called `autoconf.h` is generated in the build directory.
+Make sure that this file is included in the Cppcheck analysis using `--include=autoconf.h`.
+
+## Conclusion
+
+A possible Cppcheck command to check a Zephyr application:
+
+    cppcheck --include=gcc-macros.h --include=autoconf.h --project=path/compile_commands.json --enable=style
+
 # Cppcheck build dir
 
 It's a good idea to use a Cppcheck build dir. On the command line use `--cppcheck-build-dir`. In
