@@ -515,13 +515,22 @@ compiler, i.e. use the gcc that you use to compile your target binaries. You can
 ## Generated code
 
 When a Zephyr application is built, a file called `autoconf.h` is generated in the build directory.
-Make sure that this file is included in the Cppcheck analysis using `--include=autoconf.h`.
+It defines the `CONFIG_*` macros. Make sure that this file is included in the Cppcheck analysis.
+
+The file is generated in the build tree, on recent Zephyr versions it is
+`<builddir>/zephyr/include/generated/zephyr/autoconf.h`. Pass the path to `--include`:
+
+    cppcheck --include=<builddir>/zephyr/include/generated/zephyr/autoconf.h ...
+
 
 ## Conclusion
 
 A possible Cppcheck command to check a Zephyr application:
 
-    cppcheck --include=gcc-macros.h --include=autoconf.h --project=path/compile_commands.json --enable=style
+    cppcheck --include=gcc-macros.h \
+             --include=<builddir>/zephyr/include/generated/zephyr/autoconf.h \
+             --project=<builddir>/compile_commands.json \
+             --enable=style
 
 # Cppcheck build dir
 
