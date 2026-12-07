@@ -2030,12 +2030,22 @@ point at the target sysroot. Cppcheck does not use these flags, so the target sy
 not included in the analysis. Normally that is fine, it is recommended to use `--library` for the
 system libraries instead (see [Libraries](#libraries)).
 
-If you do want to include target headers in the analysis, you can use the script described in
-[`-isystem`, `-I`, `--sysroot`](#isystem--i---sysroot) to tweak the `compile_commands.json` file.
-Note that the script only adds sysroot paths for existing `-isystem` flags. If there are no
-`-isystem` flags you can add include paths into the target sysroot manually, for instance:
+If you do want to include target headers in the analysis, the include paths must be added in the
+`compile_commands.json` file. Include paths that are given with `-I` on the Cppcheck command line
+are not used when `--project` is used.
 
-    cppcheck -I <recipe-sysroot>/usr/include ...
+If the compile commands have `-isystem` flags, you can use the script described in
+[`-isystem`, `-I`, `--sysroot`](#isystem--i---sysroot) with the option `--isystem-to-i`. Cppcheck
+does not use `-isystem` paths, so they must be converted to `-I` paths:
+
+    tools/tweak-compile-commands.py -i <B>/compile_commands.json --isystem-to-i
+
+The script only adds sysroot paths for existing `-isystem` flags. If there are no `-isystem` flags
+you can add an include path into the target sysroot to every compile command, for instance:
+
+    sed -i 's|--sysroot=\([^ "]*\)|-I\1/usr/include|' <B>/compile_commands.json
+
+Note that the file `compile_commands.json` is regenerated when the recipe is compiled again.
 
 ### Macros defined in the compiler
 
