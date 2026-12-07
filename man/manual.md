@@ -2034,16 +2034,14 @@ If you do want to include target headers in the analysis, the include paths must
 `compile_commands.json` file. Include paths that are given with `-I` on the Cppcheck command line
 are not used when `--project` is used.
 
-If the compile commands have `-isystem` flags, you can use the script described in
-[`-isystem`, `-I`, `--sysroot`](#isystem--i---sysroot) with the option `--isystem-to-i`. Cppcheck
-does not use `-isystem` paths, so they must be converted to `-I` paths:
+You can use the script described in [`-isystem`, `-I`, `--sysroot`](#isystem--i---sysroot) to do
+that:
 
     tools/tweak-compile-commands.py -i <B>/compile_commands.json --isystem-to-i
 
-The script only adds sysroot paths for existing `-isystem` flags. If there are no `-isystem` flags
-you can add an include path into the target sysroot to every compile command, for instance:
-
-    sed -i 's|--sysroot=\([^ "]*\)|-I\1/usr/include|' <B>/compile_commands.json
+The script replaces the `--sysroot` flag with the include path `<sysroot>/usr/include`, and makes
+the `-isystem` paths relative to the sysroot. With the option `--isystem-to-i` the `-isystem` paths
+are converted to `-I` paths, because Cppcheck does not use `-isystem` paths.
 
 Note that the file `compile_commands.json` is regenerated when the recipe is compiled again.
 
