@@ -4991,9 +4991,9 @@ void Tokenizer::setVarIdPass1()
               (tok->isName() && endsWith(tok->str(), ':')))) ||
             (tok->str() == "(" && TokenList::isFunctionHead(tok, "{"))) {
 
-            // No variable declarations in sizeof and static_assert
+            // No variable declarations in sizeof, static_assert and noexcept
             if (Token::Match(tok->previous(), "sizeof|_Static_assert (") ||
-                (Token::simpleMatch(tok->previous(), "static_assert (") && tok->previous()->isKeyword())) {
+                (Token::Match(tok->previous(), "static_assert|noexcept (") && tok->previous()->isKeyword())) {
                 continue;
             }
 

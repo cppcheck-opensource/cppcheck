@@ -108,6 +108,7 @@ private:
         TEST_CASE(varid_for_3);
         TEST_CASE(varid_for_4);
         TEST_CASE(varid_static_assert);
+        TEST_CASE(varid_noexcept);
         TEST_CASE(varid_requires);
         TEST_CASE(varid_cpp_keywords_in_c_code);
         TEST_CASE(varid_cpp_keywords_in_c_code2); // #5373: varid=0 for argument called "delete"
@@ -1492,6 +1493,25 @@ private:
         ASSERT_EQUALS(expected2, tokenize(code2, s1, false));
         const Settings s2 = settingsBuilder(settings).cpp(Standards::CPP03).build();
         ASSERT_EQUALS(expected2, tokenize(code2, s2));
+    }
+
+    void varid_noexcept() {
+        const char code[] = "struct S { static const bool v = false; };\n"
+                            "void k() noexcept(S::v && true);\n";
+        const char expected[] = "1: struct S { static const bool v@1 = false ; } ;\n"
+                                "2: void k ( ) noexcept ( S :: v@1 && true ) ;\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+
+        // noexcept is not a keyword in C and C++03
+        const char code2[] = "int noexcept(int x) {\n"
+                             "    return x;\n"
+                             "}\n";
+        const char expected2[] = "1: int noexcept ( int x@1 ) {\n"
+                                 "2: return x@1 ;\n"
+                                 "3: }\n";
+        ASSERT_EQUALS(expected2, tokenize(code2, dinit(TokenizeOptions, $.cpp = false)));
+        const Settings s = settingsBuilder(settings).cpp(Standards::CPP03).build();
+        ASSERT_EQUALS(expected2, tokenize(code2, s));
     }
 
     void varid_requires() {
