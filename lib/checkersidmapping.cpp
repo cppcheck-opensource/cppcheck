@@ -55,7 +55,6 @@ std::vector<checkers::IdMapping> checkers::idMappingAutosar{
     {"m10-2-1", "duplInheritedMember"},
     {"a12-1-1", "uninitMemberVar"},
     {"m12-1-1", "virtualCallInConstructor"},
-    {"a12-1-4", "noExplicitConstructor"},
     {"a12-6-1", "useInitializationList"},
     {"a12-8-3", "accessMoved"},
     {"a15-1-4", "memleak"},
@@ -123,7 +122,7 @@ std::vector<checkers::IdMapping> checkers::idMappingMisraC{
     {"1.1", "syntaxError"},
     {"1.3", "error"},
     {"2.1", "duplicateBreak,unreachableCode"},
-    {"2.2", "constStatement,redundantCondition,redundantAssignment,redundantAssignInSwitch,unreadVariable,unusedFunction"},
+    {"2.2", "constStatement,redundantCondition,redundantAssignment,redundantAssignInSwitch,unreadVariable"},
     {"2.6", "unusedLabel"},
     {"2.8", "unusedVariable"},
     {"5.3", "shadowVariable"},
@@ -215,5 +214,5 @@ std::vector<checkers::IdMapping> checkers::idMappingMisraCpp2023{
     {"Dir 15.8.1", "operatorEqToSelf"},
     {"19.3.5", "preprocessorErrorDirective"},
     {"28.6.3", "accessForwarded,accessMoved"},
-    {"28.6.4", "ignoredReturnValue"},
+    {"28.6.4", "ignoredReturnValue,uselessCallsRemove"},
 };
