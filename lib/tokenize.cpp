@@ -2988,12 +2988,14 @@ static unsigned int tokDistance(const Token* tok1, const Token* tok2) { // use w
     return dist;
 }
 
-// a parenthesis starting with a ptr-operator is a nested declarator, otherwise it is a parameter list
+// a parenthesis starting with a ptr-operator or another parenthesis is a nested declarator, otherwise it is a parameter list
 static bool isNestedDeclarator(const Token* paren)
 {
     if (!Token::simpleMatch(paren, "("))
         return false;
     const Token* tok = paren->next();
+    if (Token::simpleMatch(tok, "("))
+        return true;
     if (Token::simpleMatch(tok, "::"))
         tok = tok->next();
     while (Token::Match(tok, "%name% ::"))
@@ -3483,9 +3485,20 @@ bool Tokenizer::simplifyUsing()
                     Token* nameEnd = nameStart;
                     while (Token::Match(nameEnd, "%name% :: %name%"))
                         nameEnd = nameEnd->tokAt(2);
-                    if (Token::simpleMatch(nameEnd->next(), "("))
+                    if (Token::simpleMatch(nameEnd->next(), "(")) {
                         nameEnd = nameEnd->linkAt(1);
-                    else {
+                        // cv-, ref- and exception qualifiers belong to the function declarator
+                        for (;;) {
+                            if (Token::Match(nameEnd->next(), "const|volatile|&|&&"))
+                                nameEnd = nameEnd->next();
+                            else if (Token::Match(nameEnd->next(), "noexcept|throw ("))
+                                nameEnd = nameEnd->linkAt(2);
+                            else if (Token::simpleMatch(nameEnd->next(), "noexcept"))
+                                nameEnd = nameEnd->next();
+                            else
+                                break;
+                        }
+                    } else {
                         while (Token::simpleMatch(nameEnd->next(), "["))
                             nameEnd = nameEnd->linkAt(1);
                     }

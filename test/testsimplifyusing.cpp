@@ -1836,6 +1836,24 @@ private:
         const char code3[] = "using D = int (*(*)(int))(float);\n"
                              "D a[2];\n";
         ASSERT_EQUALS("int ( * ( * a [ 2 ] ) ( int ) ) ( float ) ;", tok(code3));
+
+        // redundant parentheses around the nested declarator
+        const char code4[] = "using D = int (*((*))(int))(float);\n"
+                             "D d;\n";
+        ASSERT_EQUALS("int ( * ( * d ) ( int ) ) ( float ) ;", tok(code4));
+
+        // function qualifiers stay with the function declarator
+        const char code5[] = "using D = int (*(*)(int))(float);\n"
+                             "D g(int) noexcept;\n"
+                             "struct A {\n"
+                             "    D h(int) const &;\n"
+                             "    virtual D i(int) const = 0;\n"
+                             "};\n";
+        ASSERT_EQUALS("int ( * ( * g ( int ) noexcept ( true ) ) ( int ) ) ( float ) ; "
+                      "struct A { "
+                      "int ( * ( * h ( int ) const & ) ( int ) ) ( float ) ; "
+                      "virtual int ( * ( * i ( int ) const ) ( int ) ) ( float ) = 0 ; "
+                      "} ;", tok(code5));
     }
 
     void scopeInfo1() {
