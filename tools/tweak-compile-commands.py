@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
 #
 # Tweaks a compile_commands.json file: for every build command that has a
-# --sysroot argument, each existing -isystem argument gets a matching extra
-# -isystem argument pointing into the sysroot, the default system include
-# directory of the sysroot (SYSROOT/usr/include) is added as an -isystem
-# argument, and the --sysroot argument itself is then removed. This is useful
-# when a compiler resolves include paths relative to --sysroot internally (as
-# part of its built-in search path handling) but a tool consuming
-# compile_commands.json (such as Cppcheck) does not, so the sysroot-relative
-# paths need to be spelled out explicitly instead.
+# --sysroot argument, the sysroot-relative include paths are spelled out
+# explicitly and the --sysroot argument itself is then removed. This is
+# useful since a compiler resolves these paths relative to --sysroot
+# internally, but a tool consuming compile_commands.json (such as Cppcheck)
+# does not.
 #
-# Include paths that start with '=' or '$SYSROOT' are sysroot-relative; the
-# prefix is replaced with the sysroot.
+#  * -I and -isystem paths that start with '=' or '$SYSROOT' get that prefix
+#    replaced with the sysroot (like gcc does).
+#  * The default system include directory of the sysroot (SYSROOT/usr/include)
+#    is added as an -isystem argument.
+#
+# Other -I and -isystem paths are not changed; like gcc, they are not
+# relative to the sysroot.
 #
 # Example:
 #   --sysroot /a/b -isystem /opt/x -I=/usr/include/foo
 #   =>
-#   -isystem /opt/x -isystem /a/b/opt/x -I/a/b/usr/include/foo -isystem /a/b/usr/include
+#   -isystem /opt/x -I/a/b/usr/include/foo -isystem /a/b/usr/include
 #
 # Optionally, --isystem-to-i converts -isystem arguments to -I, which can be
 # useful since Cppcheck otherwise treats -isystem headers as "system"
@@ -58,15 +60,6 @@ def find_sysroot(tokens):
 
 def join_sysroot(sysroot, path):
     return sysroot.rstrip('/') + '/' + path.lstrip('/')
-
-
-def is_in_sysroot(path, sysroot):
-    root = sysroot.rstrip('/')
-    return path == root or path.startswith(root + '/')
-
-
-def needs_sysroot_copy(path, sysroot):
-    return sysroot_relative_path(path) is None and not is_in_sysroot(path, sysroot)
 
 
 def sysroot_relative_path(path):
@@ -159,33 +152,6 @@ def remove_sysroot_arg(tokens):
     return result
 
 
-def add_isystem_sysroot(tokens, sysroot):
-    result = []
-    i = 0
-    n = len(tokens)
-    while i < n:
-        tok = tokens[i]
-        if tok == '-isystem' and i + 1 < n:
-            path = tokens[i + 1]
-            result.append(tok)
-            result.append(path)
-            if needs_sysroot_copy(path, sysroot):
-                result.append('-isystem')
-                result.append(join_sysroot(sysroot, path))
-            i += 2
-            continue
-        if tok.startswith('-isystem') and tok != '-isystem':
-            path = tok[len('-isystem'):]
-            result.append(tok)
-            if needs_sysroot_copy(path, sysroot):
-                result.append('-isystem' + join_sysroot(sysroot, path))
-            i += 1
-            continue
-        result.append(tok)
-        i += 1
-    return result
-
-
 def is_excluded(path, exclude_folders):
     parts = path.replace('\\', '/').split('/')
     return any(part in exclude_folders for part in parts if part)
@@ -258,7 +224,6 @@ def tweak_entry(entry, isystem_to_i, exclude_folders, remove_include_path):
 
     sysroot = find_sysroot(tokens)
     if sysroot is not None:
-        tokens = add_isystem_sysroot(tokens, sysroot)
         tokens = resolve_sysroot_include_prefixes(tokens, sysroot)
         tokens = add_sysroot_default_include(tokens, sysroot)
         tokens = remove_sysroot_arg(tokens)

@@ -29,27 +29,34 @@ analysis. And you need to have handling of `--sysroot` and
 Example build command such as:
 
 ```
-gcc --sysroot /a/b -isystem /opt/x -c foo.c
+gcc --sysroot /a/b -isystem /opt/x -isystem =/opt/y -c foo.c
 ```
 
-gcc searches both `/opt/x` *and* `/a/b/opt/x` for headers.
+gcc searches these folders for headers:
 
-gcc also searches the system include directory of the sysroot,
-`/a/b/usr/include`.
+ * `/opt/x`: a plain `-isystem` path is not relative to the sysroot
+ * `/a/b/opt/y`: a path that starts with `=` (or `$SYSROOT`) is relative
+   to the sysroot
+ * `/a/b/usr/include`: the system include directory of the sysroot
 
 `tweak-compile-commands.py` rewrites each build command in a
 `compile_commands.json` file so this implicit behaviour is spelled out
 explicitly. For every command that has a `--sysroot` argument:
 
- * every existing `-isystem PATH` argument gets a matching, explicit
-   `-isystem SYSROOT/PATH` argument added right after it (unless `PATH` is
-   already inside the sysroot)
- * `-I` and `-isystem` paths that start with `=` or `$SYSROOT` (gcc syntax
-   for sysroot-relative paths) get that prefix replaced with the sysroot
+ * `-I` and `-isystem` paths that start with `=` or `$SYSROOT` get that
+   prefix replaced with the sysroot
  * `-isystem SYSROOT/usr/include` is added after the last include argument
    (unless that path is already there)
  * the `--sysroot` argument is removed (it is no longer needed since the
    sysroot-relative paths are now spelled out explicitly)
+
+Other `-I` and `-isystem` paths are not changed.
+
+The example above becomes:
+
+```
+gcc -isystem /opt/x -isystem /a/b/opt/y -isystem /a/b/usr/include -c foo.c
+```
 
 Commands without a `--sysroot` argument are left unchanged.
 
@@ -142,13 +149,12 @@ the last command above produces:
 
 ```json
 {
-  "command": "gcc -I /opt/x -I /a/b/opt/x -isystem /path/lib1/include -isystem /a/b/path/lib1/include -I /a/b/usr/include -c foo.c -o foo.o"
+  "command": "gcc -I /opt/x -isystem /path/lib1/include -I /a/b/usr/include -c foo.c -o foo.o"
 }
 ```
 
 Note that `/path/lib1/include` is kept as `-isystem` (matching
-`--exclude-folder lib1`), and so is its sysroot-relative duplicate
-`/a/b/path/lib1/include`, since it also contains a `lib1` folder component.
+`--exclude-folder lib1`).
 
 A typical cross compilation command (for instance in a Yocto build) has a
 `--sysroot` argument but no `-isystem` arguments:
