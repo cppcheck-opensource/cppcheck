@@ -1089,13 +1089,12 @@ bool isAliasOf(const Token* tok, const Token* expr, nonneg int* indirect)
         return false;
     const Token* r = nullptr;
     for (const ReferenceToken& ref : tok->refs()) {
-        const bool pointer = astIsPointer(ref.token);
         const bool deref = expr && ref.token != tok && ref.token->isUnaryOp("*") && expr->exprId() == ref.token->astOperand1()->exprId();
         std::vector<const Token*> aliasValues;
         for (const ValueFlow::Value& val : ref.token->values()) {
             if (val.isImpossible())
                 continue;
-            if (val.isLocalLifetimeValue() || (pointer && val.isSymbolicValue() && val.intvalue == 0))
+            if (val.isLocalLifetimeValue() || (val.isSymbolicValue() && val.intvalue == 0 && astIsPointer(ref.token)))
                 aliasValues.push_back(val.tokvalue);
         }
         if (!deref && aliasValues.empty())
@@ -3109,13 +3108,14 @@ static const Token* findExpressionChangedImpl(const Token* expr,
         }
 
         if (tok->exprId() > 0 || global) {
+            int exprIndirect = 0;
+            if (const ValueType* vt = tok->valueType()) {
+                exprIndirect = vt->pointer;
+                if (vt->type == ValueType::ITERATOR)
+                    ++exprIndirect;
+            }
             const Token* modifedTok = find(start, end, [&](const Token* tok2) {
-                int indirect = 0;
-                if (const ValueType* vt = tok->valueType()) {
-                    indirect = vt->pointer;
-                    if (vt->type == ValueType::ITERATOR)
-                        ++indirect;
-                }
+                int indirect = exprIndirect;
                 if (indirect == 0 && tok2->astParent() && tok2->astParent()->isUnaryOp("*"))
                     ++indirect;
                 for (int i = 0; i <= indirect; ++i) {
