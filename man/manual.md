@@ -2025,10 +2025,17 @@ tool such as `bear`. One way is to open a development shell for the recipe and r
     # in the devshell:
     bear -- make
 
-The compile commands in a Yocto build use `--sysroot` and `-isystem` flags to point at the target
-sysroot. Cppcheck does not use these flags by default. You can use the script described in
-[`-isystem`, `-I`, `--sysroot`](#isystem--i---sysroot) to tweak the `compile_commands.json` file
-so the target headers are used in the analysis.
+The compile commands in a Yocto build use a `--sysroot` flag (and sometimes `-isystem` flags) to
+point at the target sysroot. Cppcheck does not use these flags, so the target system headers are
+not included in the analysis. Normally that is fine, it is recommended to use `--library` for the
+system libraries instead (see [Libraries](#libraries)).
+
+If you do want to include target headers in the analysis, you can use the script described in
+[`-isystem`, `-I`, `--sysroot`](#isystem--i---sysroot) to tweak the `compile_commands.json` file.
+Note that the script only adds sysroot paths for existing `-isystem` flags. If there are no
+`-isystem` flags you can add include paths into the target sysroot manually, for instance:
+
+    cppcheck -I <recipe-sysroot>/usr/include ...
 
 ### Macros defined in the compiler
 
