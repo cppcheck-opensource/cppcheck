@@ -6773,13 +6773,15 @@ private:
                              "    return p->x && requires (T t) { t.foo(); } &&\n"
                              "           a[0]->x && requires (T t) { t.foo(); } &&\n"
                              "           (*a)->x && requires (T t) { t.foo(); } &&\n"
-                             "           static_cast<P*>(q)->x && requires (T t) { t.foo(); };\n"
+                             "           static_cast<P*>(q)->x && requires (T t) { t.foo(); } &&\n"
+                             "           sizeof (*a)->x && requires (T t) { t.foo(); };\n"
                              "}";
         const char expected2[] = "template < class T > bool f ( P * p , P * * a , void * q ) { "
                                  "return p . x && requires ( T t ) { t . foo ( ) ; } && "
                                  "a [ 0 ] . x && requires ( T t ) { t . foo ( ) ; } && "
                                  "( * a ) . x && requires ( T t ) { t . foo ( ) ; } && "
-                                 "static_cast < P * > ( q ) . x && requires ( T t ) { t . foo ( ) ; } ; "
+                                 "static_cast < P * > ( q ) . x && requires ( T t ) { t . foo ( ) ; } && "
+                                 "sizeof ( * a ) . x && requires ( T t ) { t . foo ( ) ; } ; "
                                  "}";
         ASSERT_EQUALS(expected2, tok(code2));
 

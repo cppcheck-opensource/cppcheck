@@ -96,7 +96,7 @@ static bool isTrailingReturnTypeEnd(const Token *tok)
     if (!Token::simpleMatch(prev, ")"))
         return false;
     // the '(' of a parameter list follows the function name, 'noexcept', template parameters or a lambda
-    // introducer, the '(' of an object as in '(*p)->x' follows an operator or a keyword like 'return'.
+    // introducer, the '(' of an object as in '(*p)->x' follows an operator or a keyword like 'return' or 'sizeof'.
     // A call result as in 'f()->x' is not told apart.
     const Token *beforeParen = prev->link()->previous();
     if (Token::simpleMatch(beforeParen, ">")) {
@@ -104,7 +104,8 @@ static bool isTrailingReturnTypeEnd(const Token *tok)
         const Token *opening = beforeParen->findOpeningBracket();
         return opening && !Token::Match(opening->previous(), "static_cast|dynamic_cast|reinterpret_cast|const_cast");
     }
-    return Token::Match(beforeParen, "%name%|]") && !Token::Match(beforeParen, "return|throw|co_return|co_yield|co_await");
+    return Token::Match(beforeParen, "%name%|]") &&
+           !Token::Match(beforeParen, "return|throw|co_return|co_yield|co_await|sizeof|alignof|typeid|delete");
 }
 
 namespace {
