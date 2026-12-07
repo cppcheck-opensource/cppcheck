@@ -236,6 +236,7 @@ private:
         TEST_CASE(buffer_overrun_38);
         TEST_CASE(buffer_overrun_39);
         TEST_CASE(buffer_overrun_40);
+        TEST_CASE(buffer_overrun_41);
         TEST_CASE(buffer_overrun_errorpath);
         TEST_CASE(buffer_overrun_bailoutIfSwitch);  // ticket #2378 : bailoutIfSwitch
         TEST_CASE(buffer_overrun_function_array_argument);
@@ -3867,6 +3868,26 @@ private:
               "    memcpy(&p->data[0], src, 10);\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+    }
+
+    void buffer_overrun_41() {
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f(char *p) {\n"
+              "    if constexpr (4 < sizeof(arr)) {\n"
+              "        memcpy(p, arr, 10);\n"
+              "        char buf[2];\n"
+              "        strcpy(buf, \"hello\");\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f(char *p) {\n"
+              "    if constexpr (4 == sizeof(arr)) {\n"
+              "        memcpy(p, arr, 10);\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:19]: (error) Buffer is accessed out of bounds: arr [bufferAccessOutOfBounds]\n", errout_str());
     }
 
     void buffer_overrun_errorpath() {
