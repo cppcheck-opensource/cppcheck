@@ -467,6 +467,7 @@ private:
         // Make sure the Tokenizer::findGarbageCode() does not have false positives
         // The TestGarbage ensures that there are true positives
         TEST_CASE(findGarbageCode);
+        TEST_CASE(memberAccessWithoutName);
         TEST_CASE(checkEnableIf);
         TEST_CASE(checkTemplates);
         TEST_CASE(checkNamespaces);
@@ -8068,6 +8069,16 @@ private:
                                      "There is an unknown macro here somewhere. Configuration is required. If PROTO_XT_CALLBACK_ARGS is a macro then please configure it.");
 
         ignore_errout();
+    }
+
+    void memberAccessWithoutName() {
+        const char code[] = "void f(void) {\n"
+                            "\ti = x->(a, b);\n"
+                            "}\n";
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify(code, dinit(TokenizeOptions, $.cpp = false)), SYNTAX, "syntax error: ->(");
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("void f(P *p) { p->1; }\n"), SYNTAX, "syntax error: ->1");
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("void f(P p) { p.; }\n"), SYNTAX, "syntax error: .;");
+        ASSERT_NO_THROW(tokenizeAndStringify("void f(P *p) { p.operator->(); }\n"));
     }
 
     void findGarbageCode() { // Test Tokenizer::findGarbageCode()
