@@ -4525,6 +4525,18 @@ private:
         const char code3[] = "typedef int (FN)(void*);\n"
                              "void f(FN * const, int);\n";
         ASSERT_EQUALS("void f ( int ( * const ) ( void * ) , int ) ;", simplifyTypedefC(code3));
+
+        const char code4[] = "typedef int (FN)(void*);\n"
+                             "std::vector<FN * const> v;\n";
+        ASSERT_EQUALS("std :: vector < int ( * const ) ( void * ) > v ;", simplifyTypedef(code4));
+
+        const char code5[] = "typedef int (FN)(void*);\n"
+                             "void f(FN * const = nullptr);\n";
+        ASSERT_EQUALS("void f ( int ( * const ) ( void * ) = nullptr ) ;", simplifyTypedef(code5));
+
+        const char code6[] = "typedef int (FN)(void*);\n"
+                             "void f(FN * = nullptr);\n";
+        ASSERT_EQUALS("void f ( int ( * ) ( void * ) = nullptr ) ;", simplifyTypedef(code6));
     }
 
     void simplifyTypedefStruct() {

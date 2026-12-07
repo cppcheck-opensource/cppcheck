@@ -460,14 +460,14 @@ const Token *Tokenizer::processFunc(const Token *tok2, bool inOperator) const
                 tok2 = tok2->next();
 
                 while (Token::Match(tok2, "*|&") &&
-                       !Token::Match(tok2->next(), "[)>,]"))
+                       !Token::Match(tok2->next(), "[)>,=]"))
                     tok2 = tok2->next();
 
                 // skip over namespace
                 while (Token::Match(tok2, "%name% ::"))
                     tok2 = tok2->tokAt(2);
 
-                if (Token::simpleMatch(tok2, "const") && !Token::Match(tok2->next(), "[,)]"))
+                if (Token::simpleMatch(tok2, "const") && !Token::Match(tok2->next(), "[,)>=]"))
                     tok2 = tok2->next();
 
                 if (!tok2)
