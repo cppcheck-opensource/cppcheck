@@ -3495,7 +3495,7 @@ bool Tokenizer::simplifyUsing()
                     tok1->deleteThis();
                     // the name goes after the ptr-operators of the innermost nested declarator.
                     // after deleteThis() tok1 is the first copied token, so this is the copy of fpQual
-                    Token* pos = tok1->tokAt(tokDistance(start, fpQual))->next();
+                    Token* pos = tok1->tokAt(tokDistance(start, fpQual) + 1);
                     for (;;) {
                         while (Token::Match(pos, "%name%|::|*|&|&&"))
                             pos = pos->next();
