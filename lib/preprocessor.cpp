@@ -1080,23 +1080,17 @@ void Preprocessor::report(const simplecpp::Location& loc, const std::string &msg
 }
 
 // Report that include is missing
-void Preprocessor::missingInclude(const simplecpp::Location& loc, const std::string &header, HeaderTypes headerType)
+void Preprocessor::missingInclude(const simplecpp::Location& loc, const std::string &header, HeaderTypes headerType) const
 {
     if (!mSettings.checks.isEnabled(Checks::missingInclude))
         return;
 
-    std::list<ErrorMessage::FileLocation> locationList;
-    if (!mTokens.file(loc).empty()) {
-        // TODO: add relative path handling?
-        locationList.emplace_back(mTokens.file(loc), loc.line, loc.col);
-    }
-    ErrorMessage errmsg(std::move(locationList), mFile0, Severity::information,
-                        (headerType==SystemHeader) ?
-                        "Include file: <" + header + "> not found. Please note: Standard library headers do not need to be provided to get proper results." :
-                        "Include file: \"" + header + "\" not found.",
-                        (headerType==SystemHeader) ? "missingIncludeSystem" : "missingInclude",
-                        Certainty::normal);
-    mErrorLogger.reportErr(errmsg);
+    report(loc,
+           (headerType==SystemHeader) ?
+           "Include file: <" + header + "> not found. Please note: Standard library headers do not need to be provided to get proper results." :
+           "Include file: \"" + header + "\" not found.",
+           (headerType==SystemHeader) ? "missingIncludeSystem" : "missingInclude",
+           Severity::information);
 }
 
 void Preprocessor::invalidSuppression(const simplecpp::Location& loc, const std::string &msg) const
