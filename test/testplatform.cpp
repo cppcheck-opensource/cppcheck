@@ -47,6 +47,7 @@ private:
         TEST_CASE(invalid_config_file_5);
         TEST_CASE(invalid_config_file_6);
         TEST_CASE(invalid_config_file_7);
+        TEST_CASE(invalid_config_file_unchanged);
         TEST_CASE(empty_elements);
         TEST_CASE(default_platform);
         TEST_CASE(limitsDefines);
@@ -456,6 +457,41 @@ private:
                                    " </platform>";
         PlatformTest platform;
         ASSERT(!readPlatform(platform, xmldata));
+    }
+
+    void invalid_config_file_unchanged() const {
+        // A rejected file must not leave the values it read behind - gui/mainwindow.cpp
+        // ignores the return value of loadFromFile(). Here int_bit would be 0 and
+        // long_bit would be 8 * 40 == 320 truncated to 64.
+        constexpr char xmldata[] = "<?xml version=\"1.0\"?>\n"
+                                   "<platform>\n"
+                                   "  <windows>true</windows>\n"
+                                   "  <char_bit>8</char_bit>\n"
+                                   "  <default-sign>unsigned</default-sign>\n"
+                                   "  <sizeof>\n"
+                                   "    <bool>1</bool>\n"
+                                   "    <short>2</short>\n"
+                                   "    <int>0</int>\n"
+                                   "    <long>40</long>\n"
+                                   "    <long-long>8</long-long>\n"
+                                   "    <float>4</float>\n"
+                                   "    <double>8</double>\n"
+                                   "    <long-double>8</long-double>\n"
+                                   "    <pointer>8</pointer>\n"
+                                   "    <size_t>8</size_t>\n"
+                                   "    <wchar_t>4</wchar_t>\n"
+                                   "  </sizeof>\n"
+                                   " </platform>";
+        PlatformTest platform;
+        const PlatformTest unchanged;
+        ASSERT(!readPlatform(platform, xmldata));
+        ASSERT_EQUALS(Platform::Type::Native, platform.type);
+        ASSERT(!platform.isWindows());
+        ASSERT_EQUALS(unchanged.defaultSign, platform.defaultSign);
+        ASSERT_EQUALS(unchanged.sizeof_int, platform.sizeof_int);
+        ASSERT_EQUALS(unchanged.sizeof_long, platform.sizeof_long);
+        ASSERT_EQUALS(static_cast<int>(unchanged.int_bit), static_cast<int>(platform.int_bit));
+        ASSERT_EQUALS(static_cast<int>(unchanged.long_bit), static_cast<int>(platform.long_bit));
     }
 
     void invalid_config_file_1() const {

@@ -336,7 +336,19 @@ static bool bitWidthFits(unsigned int charBit, std::size_t size)
     return size != 0 && charBit * size < std::numeric_limits<std::uint8_t>::max();
 }
 
+// The values are read into a copy of the platform and the copy is only assigned on
+// success, so a rejected file leaves the object untouched - gui/mainwindow.cpp ignores
+// the return value of loadFromFile() and would otherwise analyse with the bogus widths.
 bool Platform::loadFromXmlDocument(const tinyxml2::XMLDocument *doc)
+{
+    Platform platform(*this);
+    if (!platform.parseXmlDocument(doc))
+        return false;
+    *this = platform;
+    return true;
+}
+
+bool Platform::parseXmlDocument(const tinyxml2::XMLDocument *doc)
 {
     const tinyxml2::XMLElement * const rootnode = doc->FirstChildElement();
 
