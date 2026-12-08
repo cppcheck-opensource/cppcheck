@@ -6007,6 +6007,14 @@ private:
             "}\n");
         ASSERT_EQUALS("[test.cpp:6:6] -> [test.cpp:3:11]: (error) Array index out of bounds; 'd' buffer size is 4 and it is accessed at offset 8. [ctuArrayIndex]\n",
                       errout_str());
+
+        // the buffer size in bytes must not wrap around
+        ctu("void g(int *p) { p[10] = 0; }\n"
+            "void f() {\n"
+            "    int a[0x4000000000000001];\n"
+            "    g(a);\n"
+            "}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 
     void ctu_variable() {
