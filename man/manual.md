@@ -484,54 +484,6 @@ The available options are:
 - c++23: C++ code is C++23 compatible
 - c++26: C++ code is C++26 compatible (default)
 
-# Scanning Zephyr project
-
-Zephyr is a popular open source project used in embedded applications: https://www.zephyrproject.org/
-
-Scanning an embedded project can be trickier than scanning a regular desktop project. The low level
-API has to be configured properly, such as which specific CPU is used, what macros the compiler
-defines by default, etc.
-
-## Compile database
-
-Zephyr applications include a lot of headers that are crucial for proper Cppcheck analysis. It is
-recommended that you generate a compile database file (`compile_commands.json`). This is generated
-when you compile the application.
-
-## Macros defined in the compiler
-
-Every compiler defines various preprocessor macros automatically. For example gcc defines a macro
-`__GNUC__`. For gcc you can easily extract the macros like this:
-
-    echo x > dummy.c
-    gcc -E -dM dummy.c > gcc-macros.h
-
-It creates a file `dummy.c` and then invokes gcc with flags `-E` and `-dM`. Use the target gcc
-compiler, i.e. use the gcc that you use to compile your target binaries. You can use the resulting
-`gcc-macros.h` file during Cppcheck analysis like this:
-
-    cppcheck --include=gcc-macros.h ...
-
-## Generated code
-
-When a Zephyr application is built, a file called `autoconf.h` is generated in the build directory.
-It defines the `CONFIG_*` macros. Make sure that this file is included in the Cppcheck analysis.
-
-The file is generated in the build tree, on recent Zephyr versions it is
-`<builddir>/zephyr/include/generated/zephyr/autoconf.h`. Pass the path to `--include`:
-
-    cppcheck --include=<builddir>/zephyr/include/generated/zephyr/autoconf.h ...
-
-
-## Conclusion
-
-A possible Cppcheck command to check a Zephyr application:
-
-    cppcheck --include=gcc-macros.h \
-             --include=<builddir>/zephyr/include/generated/zephyr/autoconf.h \
-             --project=<builddir>/compile_commands.json \
-             --enable=style
-
 # Cppcheck build dir
 
 It's a good idea to use a Cppcheck build dir. On the command line use `--cppcheck-build-dir`. In
@@ -1966,6 +1918,176 @@ In the GUI:
 - In the "Analysis" tab there are several options.
 
 If you want to use these limitations on the command line too, you can import the GUI project file with `--project`.
+
+# Project-specific configuration
+
+This chapter describes how to configure Cppcheck for some types of projects that are tricky to set
+up properly. These projects need some extra configuration to get good analysis results.
+
+The instructions are suggestions that should work as a good starting point. Depending on your
+project and build setup you might need to tweak the configuration further.
+
+## Scanning Zephyr project
+
+Zephyr is a popular open source project used in embedded applications: https://www.zephyrproject.org/
+
+Scanning an embedded project can be trickier than scanning a regular desktop project. The low level
+API has to be configured properly, such as which specific CPU is used, what macros the compiler
+defines by default, etc.
+
+### Compile database
+
+Zephyr applications include a lot of headers that are crucial for proper Cppcheck analysis. It is
+recommended that you generate a compile database file (`compile_commands.json`). This is generated
+when you compile the application.
+
+### Macros defined in the compiler
+
+Every compiler defines various preprocessor macros automatically. For example gcc defines a macro
+`__GNUC__`. For gcc you can easily extract the macros like this:
+
+    echo x > dummy.c
+    gcc -E -dM dummy.c > gcc-macros.h
+
+It creates a file `dummy.c` and then invokes gcc with flags `-E` and `-dM`.
+
+It is important that you use the target compiler, i.e. the same gcc that compiles your target
+binaries (for instance `arm-zephyr-eabi-gcc`), not the gcc of your host machine.
+
+The `-m` flags (for instance `-mcpu`, `-mthumb` and `-mfloat-abi`) affect which macros gcc defines.
+Look at the compile commands in `compile_commands.json` and pass the same `-m` flags when you
+extract the macros, for example:
+
+    arm-zephyr-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -E -dM dummy.c > gcc-macros.h
+
+You can use the resulting `gcc-macros.h` file during Cppcheck analysis like this:
+
+    cppcheck --include=gcc-macros.h ...
+
+### Generated code
+
+When a Zephyr application is built, a file called `autoconf.h` is generated in the build directory.
+It defines the `CONFIG_*` macros. Make sure that this file is included in the Cppcheck analysis.
+
+The file is generated in the build tree, on recent Zephyr versions it is
+`<builddir>/zephyr/include/generated/zephyr/autoconf.h`. Pass the path to `--include`:
+
+    cppcheck --include=<builddir>/zephyr/include/generated/zephyr/autoconf.h ...
+
+
+### Conclusion
+
+A possible Cppcheck command to check a Zephyr application:
+
+    cppcheck --include=gcc-macros.h \
+             --include=<builddir>/zephyr/include/generated/zephyr/autoconf.h \
+             --project=<builddir>/compile_commands.json \
+             --enable=style
+
+## Scanning Yocto project
+
+Yocto is a popular open source project for building custom embedded Linux distributions: https://www.yoctoproject.org/
+
+A Yocto build consists of many recipes, and each recipe builds one software component. It is
+recommended that you scan your own recipes one by one rather than trying to scan the whole image.
+
+Just like for Zephyr, the analysis must be configured for the target, not for the host: the
+cross compiler, its predefined macros, and the headers in the target sysroot are what matter.
+
+### Build directory of a recipe
+
+Each recipe is built in its own work directory, below `tmp/work/` in your Yocto build directory.
+You can find the source directory `S` and build directory `B` of a recipe like this:
+
+    bitbake -e <recipe> | grep -E '^(S|B)='
+
+The target sysroot that the recipe is compiled against is the `recipe-sysroot` folder in the work
+directory of the recipe.
+
+### Compile database
+
+It is recommended that you generate a compile database file (`compile_commands.json`) for the
+recipe. Then Cppcheck will get the same include paths and defines as the compiler.
+
+For recipes that use CMake (`inherit cmake`), add this to the recipe or to a `.bbappend` file:
+
+    EXTRA_OECMAKE += "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
+
+For recipes that use Meson (`inherit meson`), a `compile_commands.json` is generated automatically.
+
+After the recipe has been compiled (`bitbake -c compile <recipe>`), the file `compile_commands.json`
+is located in the build directory `B`.
+
+For recipes that use plain Makefiles or autotools, you can generate the compile database with a
+tool such as `bear`. One way is to open a development shell for the recipe and rebuild it there:
+
+    bitbake -c devshell <recipe>
+    # in the devshell:
+    bear -- make
+
+The compile commands in a Yocto build use a `--sysroot` flag (and sometimes `-isystem` flags) to
+point at the target sysroot. Cppcheck does not use these flags, so the target system headers are
+not included in the analysis. Normally that is fine, it is recommended to use `--library` for the
+system libraries instead (see [Libraries](#libraries)).
+
+If you do want to include target headers in the analysis, the include paths must be added in the
+`compile_commands.json` file. Include paths that are given with `-I` on the Cppcheck command line
+are not used when `--project` is used.
+
+You can use the script described in [`-isystem`, `-I`, `--sysroot`](#isystem--i---sysroot) to do
+that:
+
+    tools/tweak-compile-commands.py -i <B>/compile_commands.json --isystem-to-i
+
+The script removes the `--sysroot` flag and adds the include path `<sysroot>/usr/include`, where the
+compiler finds the target system headers. If the compile command has `-nostdinc` the compiler does
+not search the system include directories, so then this include path is not added. Include paths
+that start with `=` or `$SYSROOT` are relative to the sysroot, the script replaces that prefix with
+the sysroot path. The sysroot is selected the same way as gcc does it: the last `-isysroot` is used
+if there is one, otherwise the last `--sysroot`. With the option `--isystem-to-i` the `-isystem`
+paths are converted to `-I` paths, because Cppcheck does not use `-isystem` paths.
+
+Note that the file `compile_commands.json` is regenerated when the recipe is compiled again.
+
+### Macros defined in the compiler
+
+The cross compiler defines various preprocessor macros automatically, and some of them depend on
+the CPU flags (for instance `-march` and `-mcpu`). Extract the macros using the same compiler and
+flags that Yocto uses for the recipe. In the devshell the variable `CC` contains the compiler
+command with all the target flags:
+
+    bitbake -c devshell <recipe>
+    # in the devshell:
+    echo x > dummy.c
+    $CC -E -dM dummy.c > gcc-macros.h
+
+If you use a Yocto SDK (generated with `bitbake -c populate_sdk <image>`) you can do the same after
+sourcing the `environment-setup-*` script of the SDK.
+
+If you invoke the cross compiler manually instead, then use the same `-m` flags that are used in
+the compile commands in `compile_commands.json`.
+
+Use the resulting `gcc-macros.h` file during Cppcheck analysis like this:
+
+    cppcheck --include=gcc-macros.h ...
+
+### Libraries
+
+Most Yocto recipes are Linux user space programs. Use the configuration files for the libraries
+that the recipe uses, for instance:
+
+    cppcheck --library=posix ...
+
+See [Library configuration](#library-configuration) for more information.
+
+### Conclusion
+
+A possible Cppcheck command to check a Yocto recipe:
+
+    cppcheck --include=gcc-macros.h \
+             --library=posix \
+             --project=<B>/compile_commands.json \
+             --enable=style
 
 ::: {.content-visible when-profile="premium"}
 

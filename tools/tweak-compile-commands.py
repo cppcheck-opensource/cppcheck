@@ -1,18 +1,26 @@
 #!/usr/bin/env python3
 #
 # Tweaks a compile_commands.json file: for every build command that has a
-# --sysroot argument, each existing -isystem argument gets a matching extra
-# -isystem argument pointing into the sysroot, and the --sysroot argument
-# itself is then removed. This is useful when a compiler resolves -isystem
-# paths relative to --sysroot internally (as part of its built-in search
-# path handling) but a tool consuming compile_commands.json (such as
-# Cppcheck) does not, so the sysroot-relative path needs to be spelled out
-# explicitly instead.
+# --sysroot or -isysroot argument, the sysroot-relative include paths are
+# spelled out explicitly and the --sysroot/-isysroot arguments are then
+# removed. Like gcc, the last -isysroot is used if there is one, otherwise
+# the last --sysroot. This is useful since a compiler resolves these paths
+# relative to the sysroot internally, but a tool consuming
+# compile_commands.json (such as Cppcheck) does not.
+#
+#  * -I and -isystem paths that start with '=' or '$SYSROOT' get that prefix
+#    replaced with the sysroot (like gcc does).
+#  * The default system include directory of the sysroot (SYSROOT/usr/include)
+#    is added as an -isystem argument, unless the command has -nostdinc (then
+#    gcc does not search the system include directories).
+#
+# Other -I and -isystem paths are not changed; like gcc, they are not
+# relative to the sysroot.
 #
 # Example:
-#   --sysroot /a/b -isystem /opt/x
+#   --sysroot /a/b -isystem /opt/x -I=/usr/include/foo
 #   =>
-#   -isystem /opt/x -isystem /a/b/opt/x
+#   -isystem /opt/x -I/a/b/usr/include/foo -isystem /a/b/usr/include
 #
 # Optionally, --isystem-to-i converts -isystem arguments to -I, which can be
 # useful since Cppcheck otherwise treats -isystem headers as "system"
@@ -43,58 +51,124 @@ import shlex
 import sys
 
 
-def find_sysroot(tokens):
-    for i, tok in enumerate(tokens):
-        if tok == '--sysroot' and i + 1 < len(tokens):
-            return tokens[i + 1]
-        if tok.startswith('--sysroot='):
-            return tok[len('--sysroot='):]
+def sysroot_option(tokens, i):
+    """If tokens[i] is a --sysroot or -isysroot option, return
+    (option name, value, number of tokens), otherwise None."""
+    tok = tokens[i]
+    for opt in ('--sysroot', '-isysroot'):
+        if tok == opt:
+            if i + 1 < len(tokens):
+                return (opt, tokens[i + 1], 2)
+            return None
+        if opt == '--sysroot' and tok.startswith('--sysroot='):
+            return (opt, tok[len('--sysroot='):], 1)
+        if opt == '-isysroot' and tok.startswith('-isysroot'):
+            return (opt, tok[len('-isysroot'):], 1)
     return None
+
+
+def find_sysroot(tokens):
+    """Return the sysroot that gcc uses for header files: the last -isysroot
+    if there is one, otherwise the last --sysroot."""
+    found = {}
+    i = 0
+    while i < len(tokens):
+        opt = sysroot_option(tokens, i)
+        if opt is None:
+            i += 1
+            continue
+        found[opt[0]] = opt[1]
+        i += opt[2]
+    return found.get('-isysroot', found.get('--sysroot'))
 
 
 def join_sysroot(sysroot, path):
     return sysroot.rstrip('/') + '/' + path.lstrip('/')
 
 
-def remove_sysroot_arg(tokens):
+def sysroot_relative_path(path):
+    """If path is explicitly sysroot-relative ('=dir' or '$SYSROOT/dir'), return
+    the part after the prefix, otherwise None."""
+    if path.startswith('='):
+        return path[1:]
+    if path.startswith('$SYSROOT'):
+        return path[len('$SYSROOT'):]
+    return None
+
+
+def resolve_sysroot_prefix(path, sysroot):
+    rel = sysroot_relative_path(path)
+    if rel is None:
+        return path
+    return join_sysroot(sysroot, rel)
+
+
+def is_include_option(tok):
+    return tok.startswith('-I') or tok.startswith('-isystem')
+
+
+def resolve_sysroot_include_prefixes(tokens, sysroot):
+    """Replace '=' / '$SYSROOT' prefixes of -I and -isystem paths with sysroot."""
     result = []
     i = 0
     n = len(tokens)
     while i < n:
         tok = tokens[i]
-        if tok == '--sysroot' and i + 1 < n:
+        if tok in ('-I', '-isystem') and i + 1 < n:
+            result.append(tok)
+            result.append(resolve_sysroot_prefix(tokens[i + 1], sysroot))
             i += 2
             continue
-        if tok.startswith('--sysroot='):
-            i += 1
-            continue
+        for opt in ('-isystem', '-I'):
+            if tok.startswith(opt) and tok != opt:
+                tok = opt + resolve_sysroot_prefix(tok[len(opt):], sysroot)
+                break
         result.append(tok)
         i += 1
     return result
 
 
-def add_isystem_sysroot(tokens, sysroot):
-    result = []
+def add_sysroot_default_include(tokens, sysroot):
+    """Add '-isystem SYSROOT/usr/include' after the last include option (gcc
+    searches the system include directories after all -I/-isystem
+    directories). If there is no include option it is added where the
+    --sysroot argument is."""
+    path = join_sysroot(sysroot, '/usr/include')
+    for i, tok in enumerate(tokens):
+        if tok in ('-I', '-isystem') and i + 1 < len(tokens) and tokens[i + 1] == path:
+            return tokens
+        if tok in ('-I' + path, '-isystem' + path):
+            return tokens
+    pos = None
+    sysroot_pos = len(tokens)
     i = 0
     n = len(tokens)
     while i < n:
         tok = tokens[i]
-        if tok == '-isystem' and i + 1 < n:
-            path = tokens[i + 1]
-            result.append(tok)
-            result.append(path)
-            result.append('-isystem')
-            result.append(join_sysroot(sysroot, path))
+        if tok in ('-I', '-isystem') and i + 1 < n:
+            pos = i + 2
             i += 2
             continue
-        if tok.startswith('-isystem') and tok != '-isystem':
-            path = tok[len('-isystem'):]
-            result.append(tok)
-            result.append('-isystem' + join_sysroot(sysroot, path))
-            i += 1
-            continue
-        result.append(tok)
+        if is_include_option(tok):
+            pos = i + 1
+        elif sysroot_option(tokens, i) is not None:
+            sysroot_pos = min(sysroot_pos, i)
         i += 1
+    if pos is None:
+        pos = sysroot_pos
+    return tokens[:pos] + ['-isystem', path] + tokens[pos:]
+
+
+def remove_sysroot_arg(tokens):
+    result = []
+    i = 0
+    while i < len(tokens):
+        opt = sysroot_option(tokens, i)
+        if opt is None:
+            result.append(tokens[i])
+            i += 1
+        else:
+            i += opt[2]
     return result
 
 
@@ -170,7 +244,9 @@ def tweak_entry(entry, isystem_to_i, exclude_folders, remove_include_path):
 
     sysroot = find_sysroot(tokens)
     if sysroot is not None:
-        tokens = add_isystem_sysroot(tokens, sysroot)
+        tokens = resolve_sysroot_include_prefixes(tokens, sysroot)
+        if '-nostdinc' not in tokens:
+            tokens = add_sysroot_default_include(tokens, sysroot)
         tokens = remove_sysroot_arg(tokens)
         changed = True
 
@@ -198,7 +274,7 @@ def tweak_entry(entry, isystem_to_i, exclude_folders, remove_include_path):
 
 def main():
     parser = argparse.ArgumentParser(
-        description='Add sysroot-relative -isystem arguments to build commands in a compile_commands.json file.')
+        description='Tweak --sysroot, -isystem and -I arguments of build commands in a compile_commands.json file.')
     parser.add_argument('compile_commands', help='path to the compile_commands.json file to read')
     group = parser.add_mutually_exclusive_group()
     group.add_argument('-o', '--output', help='write the result to this file instead of stdout')
