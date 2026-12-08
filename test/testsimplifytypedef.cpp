@@ -236,6 +236,7 @@ private:
         TEST_CASE(simplifyTypedef162);
         TEST_CASE(simplifyTypedef163);
         TEST_CASE(simplifyTypedef164);
+        TEST_CASE(simplifyTypedef165);
 
         TEST_CASE(simplifyTypedefFunction1);
         TEST_CASE(simplifyTypedefFunction2); // ticket #1685
@@ -3902,6 +3903,11 @@ private:
 
         const char code4[] = "typedef struct S { S& operator=(const S&) = delete; } S;"; // #14977
         ASSERT_EQUALS("struct S { S & operator= ( const S & ) = delete ; } ;", tok(code4));
+    }
+
+    void simplifyTypedef165() {
+        const char code[] = "struct T {}; void f() { typedef T* T; T x; }";
+        ASSERT_EQUALS("struct T { } ; void f ( ) { T * x ; }", tok(code));
     }
 
     void simplifyTypedefFunction1() {

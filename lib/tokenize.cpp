@@ -586,6 +586,15 @@ namespace {
                         continue;
                     if (Token::Match(tok->previous(), "struct|class|enum|union"))
                         continue;
+                    // shadowing typedef is not recursive
+                    for (const Token *lookback = mTypedefToken->previous(); lookback; lookback = lookback->previous()) {
+                        if (lookback->str() == "}")
+                            lookback = lookback->link();
+                        else if (lookback->str() == "{") {
+                            mFail = true;
+                            return;
+                        }
+                    }
                     throw InternalError(tok, "recursive typedef encountered");
                 }
             };
