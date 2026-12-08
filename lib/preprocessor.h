@@ -183,7 +183,7 @@ private:
         SystemHeader
     };
 
-    void missingInclude(const simplecpp::Location& loc, const std::string &header, HeaderTypes headerType);
+    void missingInclude(const simplecpp::Location& loc, const std::string &header, HeaderTypes headerType) const;
     void invalidSuppression(const simplecpp::Location& loc, const std::string &msg) const;
     void error(const simplecpp::Location& loc, const std::string &msg, const std::string& id) const;
     void portability(const simplecpp::Location& loc, const std::string &msg, simplecpp::Output::Type type) const;

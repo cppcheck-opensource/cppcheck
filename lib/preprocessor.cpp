@@ -1080,7 +1080,7 @@ void Preprocessor::report(const simplecpp::Location& loc, const std::string &msg
 }
 
 // Report that include is missing
-void Preprocessor::missingInclude(const simplecpp::Location& loc, const std::string &header, HeaderTypes headerType)
+void Preprocessor::missingInclude(const simplecpp::Location& loc, const std::string &header, HeaderTypes headerType) const
 {
     if (!mSettings.checks.isEnabled(Checks::missingInclude))
         return;
