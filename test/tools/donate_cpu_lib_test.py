@@ -230,6 +230,49 @@ def test_unpack_package_hardlink_missing_target(tmpdir):
     assert os.path.isfile(os.path.join(temp_path, 'pkg', 'main.c'))
     assert not os.path.lexists(os.path.join(temp_path, 'pkg', 'copy.c'))
 
+def _store_link_target_on_member(monkeypatch):
+    # Python before 3.12, and before the extraction filters were backported, prepared the link
+    # target on the archive member itself, so a member that is extracted again later as the
+    # fallback for a missing hardlink target reuses the target it was given the first time.
+    extract = tarfile.TarFile.extract
+
+    def extract_storing_link_target(self, member, path='', **kwargs):
+        if not isinstance(member, str) and member.islnk():
+            member._link_target = os.path.join(path, member.linkname)
+        return extract(self, member, path, **kwargs)
+
+    monkeypatch.setattr(tarfile.TarFile, 'extract', extract_storing_link_target)
+
+def test_unpack_package_hardlink_redirected_target(tmpdir, monkeypatch):
+    _store_link_target_on_member(monkeypatch)
+    work_path = str(tmpdir)
+    outside_path = os.path.join(work_path, 'outside')
+    os.mkdir(outside_path)
+    outside_file = os.path.join(outside_path, 'secret.c')
+    with open(outside_file, 'w', encoding='utf-8') as f:
+        f.write('int secret;\n')
+    tgz = os.path.join(work_path, 'temp.tgz')
+    with tarfile.open(tgz, 'w:gz') as tf:
+        _add_tar_member(tf, 'pkg/main.c')
+        # 'd.h' does not exist yet, so this target is resolved as temp/outside/secret.c and looks harmless
+        _add_tar_member(tf, 'pkg/h1.h', linkname='pkg/d.h/../../outside/secret.c', linktype=tarfile.LNKTYPE)
+        # turns the missing component into a link, which redirects the target stored for 'h1.h' out of temp
+        _add_tar_member(tf, 'pkg/d.h', linkname='.')
+        # not on disk, so tarfile falls back to extracting the 'pkg/h1.h' member with its stored target
+        _add_tar_member(tf, 'pkg/h2.c', linkname='pkg/h1.h', linktype=tarfile.LNKTYPE)
+        # writes through that hardlink, into the file outside of temp
+        _add_tar_member(tf, 'pkg/h2.c')
+
+    temp_path, source_found = unpack_package(work_path, tgz)
+    assert source_found
+    assert os.path.isfile(os.path.join(temp_path, 'pkg', 'main.c'))
+    for name in ('h1.h', 'h2.c'):
+        path = os.path.join(temp_path, 'pkg', name)
+        if os.path.lexists(path):
+            assert not os.path.samefile(path, outside_file)
+    with open(outside_file, encoding='utf-8') as f:
+        assert f.read() == 'int secret;\n'
+
 def test_unpack_package_link_in_readonly_dir(tmpdir):
     work_path = str(tmpdir)
     outside_path = os.path.join(work_path, 'outside')

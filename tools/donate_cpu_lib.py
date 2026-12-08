@@ -452,13 +452,19 @@ def unpack_package(work_path, tgz, cpp_only=False, c_only=False, skip_files=None
                 total += 1
                 member_path = os.path.realpath(os.path.join(temp_path, member.name))
                 link_path = None
+                link_target_missing = False
                 if member.issym():
                     # resolve from the directory the link is created in, not through an existing link with the same name
                     link_parent = os.path.realpath(os.path.dirname(os.path.join(temp_path, member.name)))
                     link_path = os.path.realpath(os.path.join(link_parent, member.linkname))
                 elif member.islnk():
                     link_path = os.path.realpath(os.path.join(temp_path, member.linkname))
-                if not __is_inside_path(real_temp_path, member_path) or \
+                    # When the target of a hardlink is not on disk, tarfile extracts the archive member
+                    # with that name instead, using a link target it stored for that member earlier. A
+                    # member extracted since can have redirected that target out of temp_path, so only
+                    # link to a target that is a file now, which is the one that has just been checked.
+                    link_target_missing = not os.path.isfile(link_path)
+                if not __is_inside_path(real_temp_path, member_path) or link_target_missing or \
                         (link_path is not None and not __is_inside_path(real_temp_path, link_path)):
                     # Skip dangerous file names and links pointing outside of temp_path
                     # print('skipping dangerous file: ' + member.name)
