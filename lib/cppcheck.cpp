@@ -909,6 +909,9 @@ std::size_t CppCheck::calculateHash(const Preprocessor& preprocessor, const std:
         toolinfo << a.contentHash;
     }
     toolinfo << mSettings.premiumArgs;
+    toolinfo << (mSettings.relativePaths ? 'r' : ' ');
+    for (const std::string &bp : mSettings.basePaths)
+        toolinfo << bp << ';';
     // TODO: do we need to add more options?
     mSuppressions.nomsg.dump(toolinfo, filePath);
     return preprocessor.calculateHash(toolinfo.str());
