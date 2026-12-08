@@ -46,7 +46,9 @@ explicitly. For every command that has a `--sysroot` argument:
  * `-I` and `-isystem` paths that start with `=` or `$SYSROOT` get that
    prefix replaced with the sysroot
  * `-isystem SYSROOT/usr/include` is added after the last include argument
-   (unless that path is already there)
+   (unless that path is already there). This is not done if the command has
+   `-nostdinc`, since then gcc does not search the system include
+   directories.
  * the `--sysroot` argument is removed (it is no longer needed since the
    sysroot-relative paths are now spelled out explicitly)
 

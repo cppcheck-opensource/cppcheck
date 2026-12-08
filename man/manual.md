@@ -2039,11 +2039,12 @@ that:
 
     tools/tweak-compile-commands.py -i <B>/compile_commands.json --isystem-to-i
 
-The script removes the `--sysroot` flag and adds the include path `<sysroot>/usr/include`, where
-the compiler finds the target system headers. Include paths that start with `=` or `$SYSROOT` are
-relative to the sysroot, the script replaces that prefix with the sysroot path. With the option
-`--isystem-to-i` the `-isystem` paths are converted to `-I` paths, because Cppcheck does not use
-`-isystem` paths.
+The script removes the `--sysroot` flag and adds the include path `<sysroot>/usr/include`, where the
+compiler finds the target system headers. If the compile command has `-nostdinc` the compiler does
+not search the system include directories, so then this include path is not added. Include paths
+that start with `=` or `$SYSROOT` are relative to the sysroot, the script replaces that prefix with
+the sysroot path. With the option `--isystem-to-i` the `-isystem` paths are converted to `-I` paths,
+because Cppcheck does not use `-isystem` paths.
 
 Note that the file `compile_commands.json` is regenerated when the recipe is compiled again.
 

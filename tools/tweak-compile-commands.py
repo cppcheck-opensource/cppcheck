@@ -10,7 +10,8 @@
 #  * -I and -isystem paths that start with '=' or '$SYSROOT' get that prefix
 #    replaced with the sysroot (like gcc does).
 #  * The default system include directory of the sysroot (SYSROOT/usr/include)
-#    is added as an -isystem argument.
+#    is added as an -isystem argument, unless the command has -nostdinc (then
+#    gcc does not search the system include directories).
 #
 # Other -I and -isystem paths are not changed; like gcc, they are not
 # relative to the sysroot.
@@ -225,7 +226,8 @@ def tweak_entry(entry, isystem_to_i, exclude_folders, remove_include_path):
     sysroot = find_sysroot(tokens)
     if sysroot is not None:
         tokens = resolve_sysroot_include_prefixes(tokens, sysroot)
-        tokens = add_sysroot_default_include(tokens, sysroot)
+        if '-nostdinc' not in tokens:
+            tokens = add_sysroot_default_include(tokens, sysroot)
         tokens = remove_sysroot_arg(tokens)
         changed = True
 
