@@ -2043,8 +2043,9 @@ The script removes the `--sysroot` flag and adds the include path `<sysroot>/usr
 compiler finds the target system headers. If the compile command has `-nostdinc` the compiler does
 not search the system include directories, so then this include path is not added. Include paths
 that start with `=` or `$SYSROOT` are relative to the sysroot, the script replaces that prefix with
-the sysroot path. With the option `--isystem-to-i` the `-isystem` paths are converted to `-I` paths,
-because Cppcheck does not use `-isystem` paths.
+the sysroot path. The sysroot is selected the same way as gcc does it: the last `-isysroot` is used
+if there is one, otherwise the last `--sysroot`. With the option `--isystem-to-i` the `-isystem`
+paths are converted to `-I` paths, because Cppcheck does not use `-isystem` paths.
 
 Note that the file `compile_commands.json` is regenerated when the recipe is compiled again.
 

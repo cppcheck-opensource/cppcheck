@@ -41,7 +41,8 @@ gcc searches these folders for headers:
 
 `tweak-compile-commands.py` rewrites each build command in a
 `compile_commands.json` file so this implicit behaviour is spelled out
-explicitly. For every command that has a `--sysroot` argument:
+explicitly. For every command that has a `--sysroot` or `-isysroot`
+argument:
 
  * `-I` and `-isystem` paths that start with `=` or `$SYSROOT` get that
    prefix replaced with the sysroot
@@ -49,10 +50,15 @@ explicitly. For every command that has a `--sysroot` argument:
    (unless that path is already there). This is not done if the command has
    `-nostdinc`, since then gcc does not search the system include
    directories.
- * the `--sysroot` argument is removed (it is no longer needed since the
-   sysroot-relative paths are now spelled out explicitly)
+ * the `--sysroot` and `-isysroot` arguments are removed (they are no
+   longer needed since the sysroot-relative paths are now spelled out
+   explicitly)
 
 Other `-I` and `-isystem` paths are not changed.
+
+The sysroot is chosen like gcc does it for header files: if the command has
+`-isysroot` arguments the last one is used, otherwise the last `--sysroot`
+argument is used.
 
 The example above becomes:
 

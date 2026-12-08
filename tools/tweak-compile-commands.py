@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 #
 # Tweaks a compile_commands.json file: for every build command that has a
-# --sysroot argument, the sysroot-relative include paths are spelled out
-# explicitly and the --sysroot argument itself is then removed. This is
-# useful since a compiler resolves these paths relative to --sysroot
-# internally, but a tool consuming compile_commands.json (such as Cppcheck)
-# does not.
+# --sysroot or -isysroot argument, the sysroot-relative include paths are
+# spelled out explicitly and the --sysroot/-isysroot arguments are then
+# removed. Like gcc, the last -isysroot is used if there is one, otherwise
+# the last --sysroot. This is useful since a compiler resolves these paths
+# relative to the sysroot internally, but a tool consuming
+# compile_commands.json (such as Cppcheck) does not.
 #
 #  * -I and -isystem paths that start with '=' or '$SYSROOT' get that prefix
 #    replaced with the sysroot (like gcc does).
@@ -50,13 +51,35 @@ import shlex
 import sys
 
 
-def find_sysroot(tokens):
-    for i, tok in enumerate(tokens):
-        if tok == '--sysroot' and i + 1 < len(tokens):
-            return tokens[i + 1]
-        if tok.startswith('--sysroot='):
-            return tok[len('--sysroot='):]
+def sysroot_option(tokens, i):
+    """If tokens[i] is a --sysroot or -isysroot option, return
+    (option name, value, number of tokens), otherwise None."""
+    tok = tokens[i]
+    for opt in ('--sysroot', '-isysroot'):
+        if tok == opt:
+            if i + 1 < len(tokens):
+                return (opt, tokens[i + 1], 2)
+            return None
+        if opt == '--sysroot' and tok.startswith('--sysroot='):
+            return (opt, tok[len('--sysroot='):], 1)
+        if opt == '-isysroot' and tok.startswith('-isysroot'):
+            return (opt, tok[len('-isysroot'):], 1)
     return None
+
+
+def find_sysroot(tokens):
+    """Return the sysroot that gcc uses for header files: the last -isysroot
+    if there is one, otherwise the last --sysroot."""
+    found = {}
+    i = 0
+    while i < len(tokens):
+        opt = sysroot_option(tokens, i)
+        if opt is None:
+            i += 1
+            continue
+        found[opt[0]] = opt[1]
+        i += opt[2]
+    return found.get('-isysroot', found.get('--sysroot'))
 
 
 def join_sysroot(sysroot, path):
@@ -128,7 +151,7 @@ def add_sysroot_default_include(tokens, sysroot):
             continue
         if is_include_option(tok):
             pos = i + 1
-        elif tok == '--sysroot' or tok.startswith('--sysroot='):
+        elif sysroot_option(tokens, i) is not None:
             sysroot_pos = min(sysroot_pos, i)
         i += 1
     if pos is None:
@@ -139,17 +162,13 @@ def add_sysroot_default_include(tokens, sysroot):
 def remove_sysroot_arg(tokens):
     result = []
     i = 0
-    n = len(tokens)
-    while i < n:
-        tok = tokens[i]
-        if tok == '--sysroot' and i + 1 < n:
-            i += 2
-            continue
-        if tok.startswith('--sysroot='):
+    while i < len(tokens):
+        opt = sysroot_option(tokens, i)
+        if opt is None:
+            result.append(tokens[i])
             i += 1
-            continue
-        result.append(tok)
-        i += 1
+        else:
+            i += opt[2]
     return result
 
 
