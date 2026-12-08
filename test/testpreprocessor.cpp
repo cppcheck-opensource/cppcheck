@@ -371,6 +371,8 @@ private:
         TEST_CASE(testMissingSystemInclude3);
         TEST_CASE(testMissingSystemInclude4);
         TEST_CASE(testMissingSystemInclude5);
+        TEST_CASE(testMissingIncludeRelativePath); // #15323
+        TEST_CASE(testMissingSystemIncludeRelativePath); // #15323
         TEST_CASE(testMissingIncludeMixed);
         TEST_CASE(testMissingIncludeCheckConfig);
 
@@ -3004,6 +3006,36 @@ private:
         (void)getcodeforcfg(settings, *this, code.data(), code.size(), "", "test.c");
 
         ASSERT_EQUALS("test.c:1:2: information: Include file: <" + header + "> not found. Please note: Standard library headers do not need to be provided to get proper results. [missingIncludeSystem]\n", errout_str());
+    }
+
+    void testMissingIncludeRelativePath() {
+        const auto settings = dinit(Settings,
+                                    $.clearIncludeCache = true,
+                                        $.checks.enable (Checks::missingInclude),
+                                        $.relativePaths = true,
+                                        $.basePaths.emplace_back ("/some/path")
+                                    );
+        setTemplateFormat("simple");
+
+        const char code[] = "#include \"header.h\"\n";
+        (void)getcodeforcfg(settings, *this, code, "", "/some/path/test.c");
+
+        ASSERT_EQUALS("test.c:1:2: information: Include file: \"header.h\" not found. [missingInclude]\n", errout_str());
+    }
+
+    void testMissingSystemIncludeRelativePath() {
+        const auto settings = dinit(Settings,
+                                    $.clearIncludeCache = true,
+                                        $.checks.enable (Checks::missingInclude),
+                                        $.relativePaths = true,
+                                        $.basePaths.emplace_back ("/some/path")
+                                    );
+        setTemplateFormat("simple");
+
+        const char code[] = "#include <header.h>\n";
+        (void)getcodeforcfg(settings, *this, code, "", "/some/path/test.c");
+
+        ASSERT_EQUALS("test.c:1:2: information: Include file: <header.h> not found. Please note: Standard library headers do not need to be provided to get proper results. [missingIncludeSystem]\n", errout_str());
     }
 
     // test for missing local and system include
