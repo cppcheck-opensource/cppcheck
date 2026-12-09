@@ -256,6 +256,7 @@ private:
         TEST_CASE(pointer_out_of_bounds_3);
         TEST_CASE(pointer_out_of_bounds_4);
         TEST_CASE(pointer_out_of_bounds_5); // #10227
+        TEST_CASE(pointer_out_of_bounds_6);
         TEST_CASE(pointer_out_of_bounds_sub);
 
         TEST_CASE(strcat1);
@@ -4403,6 +4404,26 @@ private:
         ASSERT_EQUALS("", errout_str());
     }
 
+    void pointer_out_of_bounds_6() {
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f() {\n"
+              "    if constexpr (4 < sizeof(arr)) {\n"
+              "        const char *p = arr + 10;\n"
+              "        (void)p;\n"
+              "    }\n"
+              "}\n", settings0_p);
+        ASSERT_EQUALS("", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f() {\n"
+              "    if constexpr (4 == sizeof(arr)) {\n"
+              "        const char *p = arr + 10;\n"
+              "        (void)p;\n"
+              "    }\n"
+              "}\n", settings0_p);
+        ASSERT_EQUALS("[test.cpp:4:29]: (portability) Undefined behaviour, pointer arithmetic 'arr+10' is out of bounds. [pointerOutOfBounds]\n", errout_str());
+    }
+
     void pointer_out_of_bounds_sub() {
         // extracttests.start: void dostuff(char *);
 
@@ -5796,6 +5817,26 @@ private:
               "    return p;\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:5:14]: (warning, inconclusive) Memory allocation size is negative. [negativeMemoryAllocationSize]\n", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f() {\n"
+              "    if constexpr (4 < sizeof(arr)) {\n"
+              "        int n = -1;\n"
+              "        int *p = new int[n];\n"
+              "        delete [] p;\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f() {\n"
+              "    if constexpr (4 == sizeof(arr)) {\n"
+              "        int n = -1;\n"
+              "        int *p = new int[n];\n"
+              "        delete [] p;\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:5:18]: (error) Memory allocation size is negative. [negativeMemoryAllocationSize]\n", errout_str());
     }
 
     void negativeArraySize() {
@@ -5811,6 +5852,24 @@ private:
               "int b[x?1:-1];\n"
               "int c[x?y:-1];\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f() {\n"
+              "    if constexpr (4 < sizeof(arr)) {\n"
+              "        int n = -1;\n"
+              "        int a[n];\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f() {\n"
+              "    if constexpr (4 == sizeof(arr)) {\n"
+              "        int n = -1;\n"
+              "        int a[n];\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:5:13]: (error) Declaration of array 'a' with negative size is undefined behaviour [negativeArraySize]\n", errout_str());
     }
 
     void pointerAddition1() {
@@ -6314,6 +6373,26 @@ private:
               "    g(q);\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f() {\n"
+              "    if constexpr (4 < sizeof(arr)) {\n"
+              "        int x = 0;\n"
+              "        int *p = &x;\n"
+              "        p[1] = 0;\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f() {\n"
+              "    if constexpr (4 == sizeof(arr)) {\n"
+              "        int x = 0;\n"
+              "        int *p = &x;\n"
+              "        p[1] = 0;\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:5:18] -> [test.cpp:6:10]: (error) The address of variable 'x' is accessed at non-zero index. [objectIndex]\n", errout_str());
     }
 
     void checkPipeParameterSize() { // #3521
