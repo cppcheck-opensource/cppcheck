@@ -334,6 +334,18 @@ static std::string cmdFileName(std::string f)
     return f;
 }
 
+// the command line as it is passed on - for logging and error messages only
+static std::string joinArgs(const std::vector<std::string> &args)
+{
+    std::string ret;
+    for (const std::string &arg : args) {
+        if (!ret.empty())
+            ret += " ";
+        ret += arg;
+    }
+    return ret;
+}
+
 static std::vector<std::string> split(const std::string &str, const std::string &sep=" ")
 {
     std::vector<std::string> ret;
@@ -443,7 +455,7 @@ static std::string detectPython(const CppCheck::ExecuteCmdFn &executeCommand)
             continue;
         }
 #endif
-        if (executeCommand(py_exe, splitShellArgs("--version"), "2>&1", out) == EXIT_SUCCESS && startsWith(out, "Python ") && std::isdigit(out[7])) {
+        if (executeCommand(py_exe, std::vector<std::string>{"--version"}, "2>&1", out) == EXIT_SUCCESS && startsWith(out, "Python ") && std::isdigit(out[7])) {
             return py_exe;
         }
     }
@@ -478,21 +490,31 @@ static std::vector<picojson::value> executeAddon(const AddonInfo &addonInfo,
         pythonExe = detectedPythonExe;
     }
 
-    std::string args;
-    if (addonInfo.executable.empty())
-        args = cmdFileName(addonInfo.runScript) + " " + cmdFileName(addonInfo.scriptFile);
-    args += std::string(args.empty() ? "" : " ") + "--cli" + addonInfo.args;
-    if (!premiumArgs.empty() && !addonInfo.executable.empty())
-        args += " " + premiumArgs;
+    std::vector<std::string> args;
+    if (addonInfo.executable.empty()) {
+        args.push_back(Path::toNativeSeparators(addonInfo.runScript));
+        args.push_back(Path::toNativeSeparators(addonInfo.scriptFile));
+    }
+    args.emplace_back("--cli");
+    // the addon arguments are a command line specified by the user, so they are split like a shell would
+    for (std::string &arg : splitShellArgs(addonInfo.args))
+        args.push_back(std::move(arg));
+    if (!premiumArgs.empty() && !addonInfo.executable.empty()) {
+        for (std::string &arg : splitShellArgs(premiumArgs))
+            args.push_back(std::move(arg));
+    }
 
-    const bool is_file_list = (file.find(FILELIST) != std::string::npos);
-    const std::string fileArg = (is_file_list ? " --file-list " : " ") + cmdFileName(file);
-    args += fileArg;
+    // the file name is passed on as a single argument so it is never parsed
+    if (file.find(FILELIST) != std::string::npos)
+        args.emplace_back("--file-list");
+    args.push_back(Path::toNativeSeparators(file));
+
+    const std::string argsStr = joinArgs(args);
 
     std::string result;
-    if (const int exitcode = executeCommand(pythonExe, splitShellArgs(args), "2>&1", result)) {
+    if (const int exitcode = executeCommand(pythonExe, args, "2>&1", result)) {
         std::string message("Failed to execute addon '" + addonInfo.name + "' - exitcode is " + std::to_string(exitcode));
-        std::string details = pythonExe + " " + args;
+        std::string details = pythonExe + " " + argsStr;
         if (result.size() > 2) {
             details += "\nOutput:\n";
             details += result;
@@ -525,7 +547,7 @@ static std::vector<picojson::value> executeAddon(const AddonInfo &addonInfo,
             //std::cout << "addon '" << addonInfo.name <<  "' result is not a JSON" << std::endl;
 
             result.erase(result.find_last_not_of('\n') + 1, std::string::npos); // Remove trailing newlines
-            throw InternalError(nullptr, "Failed to execute '" + pythonExe + " " + args + "'. " + result);
+            throw InternalError(nullptr, "Failed to execute '" + pythonExe + " " + argsStr + "'. " + result);
         }
 
         //std::cout << "addon '" << addonInfo.name <<  "' result is " << line << std::endl;
@@ -548,11 +570,11 @@ static std::vector<picojson::value> executeAddon(const AddonInfo &addonInfo,
     return addonResult;
 }
 
-static std::string getDefinesFlags(const std::string &semicolonSeparatedString)
+static std::vector<std::string> getDefinesFlags(const std::string &semicolonSeparatedString)
 {
-    std::string flags;
+    std::vector<std::string> flags;
     for (const std::string &d: split(semicolonSeparatedString, ";"))
-        flags += "-D" + d + " ";
+        flags.push_back("-D" + d);
     return flags;
 }
 
@@ -655,33 +677,38 @@ std::string CppCheck::getLibraryDumpData() const {
  * @param lang language guessed from filename
  * @return Clang command line flags
  */
-static std::string getClangFlags(const Settings& setting, Standards::Language lang) {
-    std::string flags;
+static std::vector<std::string> getClangFlags(const Settings& setting, Standards::Language lang) {
+    std::vector<std::string> flags;
 
     assert(lang != Standards::Language::None);
 
     switch (lang) {
     case Standards::Language::C:
-        flags = "-x c ";
+        flags.emplace_back("-x");
+        flags.emplace_back("c");
         if (!setting.standards.stdValueC.empty())
-            flags += "-std=" + setting.standards.stdValueC + " ";
+            flags.push_back("-std=" + setting.standards.stdValueC);
         break;
     case Standards::Language::CPP:
-        flags += "-x c++ ";
+        flags.emplace_back("-x");
+        flags.emplace_back("c++");
         if (!setting.standards.stdValueCPP.empty())
-            flags += "-std=" + setting.standards.stdValueCPP + " ";
+            flags.push_back("-std=" + setting.standards.stdValueCPP);
         break;
     case Standards::Language::None:
         break;
     }
 
     for (const std::string &i: setting.includePaths)
-        flags += "-I" + i + " ";
+        flags.push_back("-I" + i);
 
-    flags += getDefinesFlags(setting.userDefines);
+    const std::vector<std::string> defines = getDefinesFlags(setting.userDefines);
+    flags.insert(flags.end(), defines.cbegin(), defines.cend());
 
-    for (const std::string &i: setting.userIncludes)
-        flags += "--include " + cmdFileName(i) + " ";
+    for (const std::string &i: setting.userIncludes) {
+        flags.emplace_back("--include");
+        flags.push_back(Path::toNativeSeparators(i));
+    }
 
     return flags;
 }
@@ -720,34 +747,39 @@ unsigned int CppCheck::checkClang(const FileWithDetails &file)
     }
 #endif
 
-    const std::string args2 = "-fsyntax-only -Xclang -ast-dump -fno-color-diagnostics " +
-                              getClangFlags(mSettings, file.lang()) +
-                              file.spath();
+    std::vector<std::string> args2{"-fsyntax-only", "-Xclang", "-ast-dump", "-fno-color-diagnostics"};
+    {
+        const std::vector<std::string> clangFlags = getClangFlags(mSettings, file.lang());
+        args2.insert(args2.end(), clangFlags.cbegin(), clangFlags.cend());
+    }
+    // the file name is passed on as a single argument so it is never parsed
+    args2.push_back(file.spath());
+    const std::string args2Str = joinArgs(args2);
     const std::string redirect2 = clangStderr.empty() ? "2>&1" : ("2> " + shellQuote(clangStderr));
     if (mSettings.verbose && !mSettings.quiet) {
-        mErrorLogger.reportOut(exe + " " + args2, Color::Reset);
+        mErrorLogger.reportOut(exe + " " + args2Str, Color::Reset);
     }
 
     if (!mExecuteCommand) {
-        std::cerr << "Failed to execute '" << exe << " " << args2 << " " << redirect2 << "' - (no command callback provided)" << std::endl;
+        std::cerr << "Failed to execute '" << exe << " " << args2Str << " " << redirect2 << "' - (no command callback provided)" << std::endl;
         return 0; // TODO: report as failure?
     }
 
     std::string output2;
-    const int exitcode = mExecuteCommand(exe,splitShellArgs(args2),redirect2,output2);
+    const int exitcode = mExecuteCommand(exe,args2,redirect2,output2);
     if (mSettings.debugClangOutput) {
         std::cout << output2 << std::endl;
     }
     // TODO: this might also fail if compiler errors are encountered - we should report them properly
     if (exitcode != EXIT_SUCCESS) {
         // TODO: report as proper error
-        std::cerr << "Failed to execute '" << exe << " " << args2 << " " << redirect2 << "' - (exitcode: " << exitcode << " / output: " << output2 << ")" << std::endl;
+        std::cerr << "Failed to execute '" << exe << " " << args2Str << " " << redirect2 << "' - (exitcode: " << exitcode << " / output: " << output2 << ")" << std::endl;
         return 0; // TODO: report as failure?
     }
 
     if (output2.find("TranslationUnitDecl") == std::string::npos) {
         // TODO: report as proper error
-        std::cerr << "Failed to execute '" << exe << " " << args2 << " " << redirect2 << "' - (no TranslationUnitDecl in output)" << std::endl;
+        std::cerr << "Failed to execute '" << exe << " " << args2Str << " " << redirect2 << "' - (no TranslationUnitDecl in output)" << std::endl;
         return 0; // TODO: report as failure?
     }
 
@@ -1808,13 +1840,6 @@ void CppCheck::getErrorMessages(ErrorLogger &errorlogger)
 
 void CppCheck::analyseClangTidy(const FileSettings &fileSettings)
 {
-    std::string allIncludes;
-    for (const std::string &inc : fileSettings.includePaths) {
-        allIncludes = allIncludes + "-I\"" + inc + "\" ";
-    }
-
-    const std::string allDefines = getDefinesFlags(fileSettings.defines);
-
     std::string exe = mSettings.clangTidyExecutable;
 #ifdef _WIN32
     // TODO: is this even necessary?
@@ -1831,9 +1856,15 @@ void CppCheck::analyseClangTidy(const FileSettings &fileSettings)
 
     // TODO: log this call
     // TODO: get rid of hard-coded checks
-    const std::string args = "-quiet -checks=*,-clang-analyzer-*,-llvm* \"" + fileSettings.filename() + "\" -- " + allIncludes + allDefines;
+    // the file name, the include paths and the defines are passed on as single arguments so they are never parsed
+    std::vector<std::string> args{"-quiet", "-checks=*,-clang-analyzer-*,-llvm*", fileSettings.filename(), "--"};
+    for (const std::string &inc : fileSettings.includePaths)
+        args.push_back("-I" + inc);
+    const std::vector<std::string> defines = getDefinesFlags(fileSettings.defines);
+    args.insert(args.end(), defines.cbegin(), defines.cend());
+
     std::string output;
-    if (const int exitcode = mExecuteCommand(exe, splitShellArgs(args), "2>&1", output)) {
+    if (const int exitcode = mExecuteCommand(exe, args, "2>&1", output)) {
         // TODO: needs to be a proper error
         std::cerr << "Failed to execute '" << exe << "' (exitcode: " << std::to_string(exitcode) << ")" << std::endl;
         return;
