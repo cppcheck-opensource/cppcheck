@@ -5252,3 +5252,39 @@ def test_builddir_summary_define(tmp_path):
 
 def test_builddir_summary_filename(tmp_path):
     __test_builddir_summary(tmp_path, 'my.api.c', [])
+
+
+def test_builddir_relative_paths(tmp_path):
+    src_dir = tmp_path / 'src'
+    os.mkdir(src_dir)
+    test_file = src_dir / 'test.c'
+    with open(test_file, 'wt') as f:
+        f.write(
+"""void f(void)
+{
+    char buf[2];
+    buf[2] = 0;
+}
+""")
+
+    build_dir = tmp_path / 'b1'
+    os.mkdir(build_dir)
+
+    args = [
+        '-q',
+        '--cppcheck-build-dir={}'.format(build_dir),
+        '--template={file}:{line}:{column}: {id}',
+        str(test_file)
+    ]
+
+    exitcode, stdout, stderr = cppcheck(args + ['-rp={}'.format(tmp_path)])
+    assert exitcode == 0, stdout
+    assert stderr.splitlines() == ['{}:4:8: arrayIndexOutOfBounds'.format(os.path.join('src', 'test.c'))]
+
+    exitcode, stdout, stderr = cppcheck(args + ['-rp={}'.format(src_dir)])
+    assert exitcode == 0, stdout
+    assert stderr.splitlines() == ['test.c:4:8: arrayIndexOutOfBounds']
+
+    exitcode, stdout, stderr = cppcheck(args)
+    assert exitcode == 0, stdout
+    assert stderr.splitlines() == ['{}:4:8: arrayIndexOutOfBounds'.format(test_file)]
