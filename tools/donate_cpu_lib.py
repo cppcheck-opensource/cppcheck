@@ -361,6 +361,24 @@ def __remove_link(path):
         os.rmdir(path)
 
 
+def __hardlink_source(tf, member):
+    # Returns the archive member that holds the content of a hardlink member, or None when the
+    # archive does not have that member as a regular file.
+    try:
+        target = tf.getmember(member.linkname)
+    except KeyError:
+        return None
+    return target if target.isreg() else None
+
+
+def __extract_member_content(tf, member, path):
+    # Writes the content of a member to a destination that has already been checked, so that
+    # tarfile does not get to create a link for it.
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with tf.extractfile(member) as src, open(path, 'wb') as dst:
+        shutil.copyfileobj(src, dst)
+
+
 def __find_escaping_links(real_temp_path):
     # Returns the links below real_temp_path that resolve outside of it, and whether a folder had to
     # be made accessible to look at its content. Raises OSError for a folder that is inaccessible
@@ -453,18 +471,23 @@ def unpack_package(work_path, tgz, cpp_only=False, c_only=False, skip_files=None
                 member_path = os.path.realpath(os.path.join(temp_path, member.name))
                 link_path = None
                 link_target_missing = False
+                link_source = None
                 if member.issym():
                     # resolve from the directory the link is created in, not through an existing link with the same name
                     link_parent = os.path.realpath(os.path.dirname(os.path.join(temp_path, member.name)))
                     link_path = os.path.realpath(os.path.join(link_parent, member.linkname))
                 elif member.islnk():
                     link_path = os.path.realpath(os.path.join(temp_path, member.linkname))
-                    # When the target of a hardlink is not on disk, tarfile extracts the archive member
-                    # with that name instead, using a link target it stored for that member earlier. A
-                    # member extracted since can have redirected that target out of temp_path, so only
-                    # link to a target that is a file now, which is the one that has just been checked.
+                    # When the target of a hardlink is not on disk, because it was filtered out or
+                    # skipped, tarfile extracts the archive member with that name instead, using a link
+                    # target it stored for that member earlier. A member extracted since can have
+                    # redirected that target out of temp_path, so the content of the target member is
+                    # written here instead of letting tarfile link to anything but the checked target.
                     link_target_missing = not os.path.isfile(link_path)
-                if not __is_inside_path(real_temp_path, member_path) or link_target_missing or \
+                    if link_target_missing:
+                        link_source = __hardlink_source(tf, member)
+                if not __is_inside_path(real_temp_path, member_path) or \
+                        (link_target_missing and link_source is None) or \
                         (link_path is not None and not __is_inside_path(real_temp_path, link_path)):
                     # Skip dangerous file names and links pointing outside of temp_path
                     # print('skipping dangerous file: ' + member.name)
@@ -484,7 +507,10 @@ def unpack_package(work_path, tgz, cpp_only=False, c_only=False, skip_files=None
                             skipped += 1
                             continue
                     try:
-                        tf.extract(member, temp_path, **extract_args)
+                        if link_source is not None:
+                            __extract_member_content(tf, link_source, member_path)
+                        else:
+                            tf.extract(member, temp_path, **extract_args)
                         if is_source:
                             source_found = True
                         extracted += 1

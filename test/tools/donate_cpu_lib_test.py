@@ -230,6 +230,27 @@ def test_unpack_package_hardlink_missing_target(tmpdir):
     assert os.path.isfile(os.path.join(temp_path, 'pkg', 'main.c'))
     assert not os.path.lexists(os.path.join(temp_path, 'pkg', 'copy.c'))
 
+# the target of the hardlink is not extracted itself: 'pkg/a.txt' because of its extension,
+# 'pkg/a.c' because the run only looks at C++ files
+@pytest.mark.parametrize('target,link,kwargs', [('pkg/a.txt', 'pkg/b.c', {}),
+                                                ('pkg/a.c', 'pkg/b.cpp', {'cpp_only': True})])
+def test_unpack_package_hardlink_to_unextracted_target(tmpdir, target, link, kwargs):
+    work_path = str(tmpdir)
+    tgz = os.path.join(work_path, 'temp.tgz')
+    with tarfile.open(tgz, 'w:gz') as tf:
+        _add_tar_member(tf, target)
+        _add_tar_member(tf, link, linkname=target, linktype=tarfile.LNKTYPE)
+
+    temp_path, source_found = unpack_package(work_path, tgz, **kwargs)
+    assert source_found
+    # the content of the target member is still extracted under the name of the hardlink
+    link_path = os.path.join(temp_path, link)
+    assert os.path.isfile(link_path)
+    assert not os.path.islink(link_path)
+    with open(link_path, encoding='utf-8') as f:
+        assert f.read() == 'int x;\n'
+    assert not os.path.lexists(os.path.join(temp_path, target))
+
 def _store_link_target_on_member(monkeypatch):
     # Python before 3.12, and before the extraction filters were backported, prepared the link
     # target on the archive member itself, so a member that is extracted again later as the
