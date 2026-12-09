@@ -6732,6 +6732,35 @@ private:
                               "}\n");
         ASSERT_EQUALS("", errout_str());
 
+        functionVariableUsage("struct S { int i; };\n" // #15320
+                              "void f(std::span<S> s) {\n"
+                              "    s[0].i = 0;\n"
+                              "}\n"
+                              "void g(std::span<S> s) {\n"
+                              "    s.front().i = 0;\n"
+                              "}\n"
+                              "void h(std::span<S> s, std::size_t n) {\n"
+                              "    for (std::size_t j = 0; j < n; ++j)\n"
+                              "        s[j].i = 0;\n"
+                              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        functionVariableUsage("struct S { int i; };\n" // #15320
+                              "void f(std::vector<S> v) {\n"
+                              "    v[0].i = 0;\n"
+                              "}\n");
+        ASSERT_EQUALS("[test.cpp:3:12]: (style) Variable 'v[0].i' is assigned "
+                      "a value that is never used. [unreadVariable]\n",
+                      errout_str());
+
+        functionVariableUsage(
+            "void f(std::span<int> s, std::span<int> t) {\n" // #15320
+            "    s = t;\n"
+            "}\n");
+        ASSERT_EQUALS("[test.cpp:2:7]: (style) Variable 's' is assigned "
+                      "a value that is never used. [unreadVariable]\n",
+                      errout_str());
+
         functionVariableUsage("struct S {\n"
                               "    std::mutex m;\n"
                               "    void f();\n"
