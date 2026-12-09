@@ -6742,6 +6742,10 @@ private:
                               "void h(std::span<S> s, std::size_t n) {\n"
                               "    for (std::size_t j = 0; j < n; ++j)\n"
                               "        s[j].i = 0;\n"
+                              "}\n"
+                              "struct A { std::span<S> sp; };\n"
+                              "void g1(A a) {\n"
+                              "    a.sp[0].i = 1;\n"
                               "}\n");
         ASSERT_EQUALS("", errout_str());
 
