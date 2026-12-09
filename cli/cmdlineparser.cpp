@@ -1262,10 +1262,10 @@ CmdLineParser::Result CmdLineParser::parseFromArgs(int argc, const char* const a
                 for (;;) {
                     const std::string::size_type pos = paths.find(';');
                     if (pos == std::string::npos) {
-                        mSettings.basePaths.emplace_back(Path::simplifyPath(Path::fromNativeSeparators(std::move(paths))));
+                        mSettings.basePaths.emplace_back(Path::fromNativeSeparators(std::move(paths)));
                         break;
                     }
-                    mSettings.basePaths.emplace_back(Path::simplifyPath(Path::fromNativeSeparators(paths.substr(0, pos))));
+                    mSettings.basePaths.emplace_back(Path::fromNativeSeparators(paths.substr(0, pos)));
                     paths.erase(0, pos + 1);
                 }
             } else {
@@ -1741,6 +1741,9 @@ CmdLineParser::Result CmdLineParser::parseFromArgs(int argc, const char* const a
     // Use paths _pathnames if no base paths for relative path output are given
     if (mSettings.basePaths.empty() && mSettings.relativePaths)
         mSettings.basePaths = mPathNames;
+
+    for (std::string& basePath : mSettings.basePaths)
+        basePath = Path::simplifyPath(std::move(basePath));
 
     if (mSettings.keepComments && !mSettings.preprocessOnly) {
         mLogger.printError("-CC may only be used on conjunciton with -E");

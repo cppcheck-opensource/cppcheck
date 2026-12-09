@@ -165,6 +165,7 @@ private:
         TEST_CASE(relativePaths4);
         TEST_CASE(relativePaths5);
         TEST_CASE(relativePaths6);
+        TEST_CASE(relativePaths7);
         TEST_CASE(quietshort);
         TEST_CASE(quietlong);
         TEST_CASE(defines_noarg);
@@ -808,6 +809,15 @@ private:
         ASSERT_EQUALS(true, settings->relativePaths);
         ASSERT_EQUALS(1, settings->basePaths.size());
         ASSERT_EQUALS("C:/foo/baz", settings->basePaths[0]);
+    }
+
+    void relativePaths7() {
+        REDIRECT;
+        const char * const argv[] = {"cppcheck", "-rp", "/foo/./bar/.."};
+        ASSERT_EQUALS_ENUM(CmdLineParser::Result::Success, parseFromArgs(argv));
+        ASSERT_EQUALS(true, settings->relativePaths);
+        ASSERT_EQUALS(1, settings->basePaths.size());
+        ASSERT_EQUALS("/foo/", settings->basePaths[0]);
     }
 
     void quietshort() {
