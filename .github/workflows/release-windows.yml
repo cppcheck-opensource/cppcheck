@@ -194,7 +194,8 @@ jobs:
           rmdir /s /q win_installer\files\imageformats || exit /b !errorlevel!
           rmdir /s /q win_installer\files\networkinformation || exit /b !errorlevel!
           :: rmdir /s /q win_installer\files\printsupport || exit /b !errorlevel!
-          rmdir /s /q win_installer\files\sqldrivers || exit /b !errorlevel!      
+          :: keep only the SQLite driver, Qt Help needs it to read online-help.qhc
+          for %%f in (win_installer\files\sqldrivers\*.dll) do if /i not "%%~nxf"=="qsqlite.dll" del "%%f" || exit /b !errorlevel!
           rmdir /s /q win_installer\files\tls || exit /b !errorlevel!
           ren win_installer\files\translations lang || exit /b !errorlevel!
           del win_installer\files\d3dcompiler_47.dll || exit /b !errorlevel!
