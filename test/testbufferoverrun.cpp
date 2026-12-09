@@ -5138,6 +5138,27 @@ private:
               "    return buf[sizeof(a)];\n"
               "}\n", settings0);
         ASSERT_EQUALS("", errout_str());
+
+        // the offset subtracted from the buffer size must not wrap around
+        check("void f() {\n"
+              "    char a[10];\n"
+              "    memset(&a[-0x7ffffffffffffffe], 0, 1);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("[test.cpp:3:14]: (error) Array 'a[10]' accessed at index -9223372036854775806, which is out of bounds. [negativeIndex]\n",
+                      errout_str());
+
+        check("void f() {\n"
+              "    memcpy(p, &\"abc\"[-0x7ffffffffffffffe], 1);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("[test.cpp:2:21]: (error) Array '\"abc\"[4]' accessed at index -9223372036854775806, which is out of bounds. [negativeIndex]\n",
+                      errout_str());
+
+        // an offset that fits still gives the right buffer size
+        check("void f() {\n"
+              "    char a[10];\n"
+              "    memset(&a[6], 0, 8);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("[test.cpp:3:12]: (error) Buffer is accessed out of bounds: &a[6] [bufferAccessOutOfBounds]\n", errout_str());
     }
 
     // extracttests.enable

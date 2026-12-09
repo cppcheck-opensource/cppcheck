@@ -586,6 +586,9 @@ ValueFlow::Value CheckBufferOverrunImpl::getBufferSize(const Token *bufTok, cons
                     index = maxValue->intvalue;
                 else
                     return ValueFlow::Value(-1);
+                // a negative index would make the subtractions from the buffer size below overflow
+                if (index < 0)
+                    return ValueFlow::Value(-1);
             }
             bufTok = bufTok->astOperand1();
         }
