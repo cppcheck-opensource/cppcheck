@@ -268,6 +268,10 @@ namespace ValueFlow
         if (!parent)
             return;
 
+        // The result of a dynamic_cast is null when the cast fails
+        if (Token::simpleMatch(parent->astOperand1(), "dynamic_cast"))
+            value.dynamicCast = true;
+
         if (Token::simpleMatch(parent, ",") && !parent->isInitComma() && astIsRHS(tok)) {
             const Token* callParent = findParent(parent, [](const Token* p) {
                 return !Token::simpleMatch(p, ",");

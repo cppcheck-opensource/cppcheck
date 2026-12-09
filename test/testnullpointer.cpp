@@ -3421,6 +3421,16 @@ private:
               "    f(&d, nullptr);\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:4:23]: (warning) Possible null pointer dereference: d2 [nullPointer]\n", errout_str());
+
+        check("struct B { virtual ~B(); };\n"
+              "struct D : B { int x; };\n"
+              "int f(const D *d1, const D *d2) {\n"
+              "    return d1 ? d1->x : d2->x;\n"
+              "}\n"
+              "int g(const B &b) {\n"
+              "    return f(dynamic_cast<const D *>(&b), nullptr);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:25]: (warning) Possible null pointer dereference: d2 [nullPointer]\n", errout_str());
     }
 
     void nullpointer_addressOf() { // address of

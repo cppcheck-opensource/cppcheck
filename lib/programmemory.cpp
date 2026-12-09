@@ -1711,6 +1711,9 @@ namespace {
             if (!expr->valueType() || expr->valueType()->pointer == 0 || values.size() != 1)
                 return false;
             const ValueFlow::Value& value = values.front();
+            // A pointer from a dynamic_cast is null when the cast fails
+            if (value.dynamicCast)
+                return false;
             if (value.isLifetimeValue() && value.lifetimeKind == ValueFlow::Value::LifetimeKind::Address)
                 return true;
             if (!value.isLifetimeValue() && !value.isTokValue() && !(value.isSymbolicValue() && value.intvalue == 0))

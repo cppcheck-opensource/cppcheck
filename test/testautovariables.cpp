@@ -914,6 +914,20 @@ private:
               "    delete p;\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("struct B { virtual ~B(); };\n"
+              "struct D : B {};\n"
+              "void f(const B& b) {\n"
+              "    const D* d = dynamic_cast<const D*>(&b);\n"
+              "    bool copy = false;\n"
+              "    if (!d) {\n"
+              "        d = new D;\n"
+              "        copy = true;\n"
+              "    }\n"
+              "    if (copy)\n"
+              "        delete d;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 
     void testinvaliddealloc_input() {
