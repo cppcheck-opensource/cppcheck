@@ -8,7 +8,7 @@ import json
 import subprocess
 import shutil
 
-from testutils import cppcheck, assert_cppcheck, cppcheck_ex, __lookup_cppcheck_exe, create_compile_commands
+from testutils import cppcheck, assert_cppcheck, cppcheck_ex, __lookup_cppcheck_exe, create_compile_commands, create_gui_project_file
 from xml.etree import ElementTree
 
 
@@ -5333,6 +5333,35 @@ def test_relative_paths_dotdot_no_base(tmp_path):
         '--template={file}:{line}:{column}: {id}',
         '-rp',
         os.path.join(str(src_dir), '..')
+    ]
+
+    exitcode, stdout, stderr = cppcheck(args)
+    assert exitcode == 0, stdout
+    assert stderr.splitlines() == ['{}:4:8: arrayIndexOutOfBounds'.format(os.path.join('src', 'test.c'))]
+
+
+def test_relative_paths_dotdot_project(tmp_path):
+    src_dir = tmp_path / 'src'
+    os.mkdir(src_dir)
+    test_file = src_dir / 'test.c'
+    with open(test_file, 'wt') as f:
+        f.write(
+"""void f(void)
+{
+    char buf[2];
+    buf[2] = 0;
+}
+""")
+
+    project_file = tmp_path / 'test.cppcheck'
+    create_gui_project_file(project_file,
+                            root_path=os.path.join(str(src_dir), '..'),
+                            paths=[str(src_dir)])
+
+    args = [
+        '-q',
+        '--template={file}:{line}:{column}: {id}',
+        '--project={}'.format(project_file)
     ]
 
     exitcode, stdout, stderr = cppcheck(args)
