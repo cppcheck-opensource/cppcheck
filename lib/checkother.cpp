@@ -5016,7 +5016,10 @@ static bool rangeHasNonConstCall(const Token* start, const Token* end, const Lib
     return false;
 }
 
+static bool addressOrRefTakenBefore(const Variable* var, const Token* before, const Library& library);
+
 static bool isStableLoopBound(const Token* boundTok,
+                              const Token* beforeLoop,
                               const Token* bodyStart,
                               const Token* bodyEnd,
                               const Token* stepTok,
@@ -5054,6 +5057,13 @@ static bool isStableLoopBound(const Token* boundTok,
         rangeHasNonConstCall(bodyStart, bodyEnd, settings.library))
         return false;
 
+    // Bound variables whose address/reference escaped before the loop may be updated
+    // through aliases (e.g. int &r = n; ... r--  or  reg(&n); ... tick()).
+    if (findAstNode(boundTok, [&](const Token* tok) {
+        return tok->variable() && addressOrRefTakenBefore(tok->variable(), beforeLoop, settings.library);
+    }))
+        return false;
+
     return true;
 }
 
@@ -5078,18 +5088,44 @@ static bool isAcceptableForLoopControlVar(const Token* tok)
     return tok->valueType()->isIntegral() || tok->valueType()->type == ValueType::Type::ITERATOR;
 }
 
-static bool addressOrRefTakenBefore(const Variable* var, const Token* before)
+static bool addressOrRefTakenBefore(const Variable* var, const Token* before, const Library& library)
 {
     if (!var || !var->nameToken() || !before)
         return false;
 
+    const nonneg int varId = var->declarationId();
     for (const Token* tok = var->nameToken()->next(); tok && tok != before; tok = tok->next()) {
-        if (tok->isUnaryOp("&") && tok->astOperand1() && tok->astOperand1()->varId() == var->declarationId())
+        // &var
+        if (tok->isUnaryOp("&") && tok->astOperand1() && tok->astOperand1()->varId() == varId)
             return true;
-        // Reference bound to the variable: T& r = var
-        if (Token::simpleMatch(tok, "=") && tok->astOperand2() && tok->astOperand2()->varId() == var->declarationId()) {
+
+        // Reference declaration whose initializer mentions var:
+        //   int &r = var;  int &r = b ? var : j;  int &r(var);  int &r{var};
+        if (tok->variable() && tok->variable()->isReference() && tok == tok->variable()->nameToken()) {
+            for (const Token* t = tok->next(); t && t != before; t = t->next()) {
+                if (Token::Match(t, ";|,"))
+                    break;
+                // Stop at a nested code block, but not at brace-init `{var}`
+                if (Token::simpleMatch(t, "{") && t->scope() && t->scope()->bodyStart == t)
+                    break;
+                if (t->varId() == varId)
+                    return true;
+            }
+        }
+
+        // Assignment to a reference: LHS is a reference, RHS mentions var
+        if (Token::simpleMatch(tok, "=")) {
             const Token* lhs = tok->astOperand1();
-            if (lhs && lhs->variable() && lhs->variable()->isReference())
+            const Token* rhs = tok->astOperand2();
+            if (lhs && lhs->variable() && lhs->variable()->isReference() && rhs && astHasVar(rhs, varId))
+                return true;
+        }
+
+        // Passed to a function that may bind a non-const ref / pointer
+        // (e.g. reg(i), std::ref(i), ...).
+        if (tok->varId() == varId) {
+            bool inconclusive = false;
+            if (isVariableChangedByFunctionCall(tok, /*indirect*/ 0, library, &inconclusive) || inconclusive)
                 return true;
         }
     }
@@ -5155,12 +5191,12 @@ void CheckOtherImpl::checkMissingForLoopIncrement()
         const Token* otherBound = (loopVarTok == condTok->astOperand1())
                                     ? condTok->astOperand2()
                                     : condTok->astOperand1();
-        if (!isStableLoopBound(otherBound, scope.bodyStart, scope.bodyEnd, stepTok, mSettings))
+        if (!isStableLoopBound(otherBound, forTok, scope.bodyStart, scope.bodyEnd, stepTok, mSettings))
             continue;
 
         // Address/reference escaped before the loop — the body (or an alias write
         // like r++) may update the variable without naming it directly.
-        if (addressOrRefTakenBefore(loopVarTok->variable(), forTok))
+        if (addressOrRefTakenBefore(loopVarTok->variable(), forTok, mSettings.library))
             continue;
 
         if (hasForLoopExit(scope, mSettings.library))

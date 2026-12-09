@@ -14879,6 +14879,86 @@ private:
               "  for (int i = 0; i < *p;) { g(); }\n"
               "}\n", dinit(CheckOptions, $.cpp = false));
         ASSERT_EQUALS("", errout_str());
+
+        // Loop variable escapes via non-const reference parameter — OK
+        check("void reg(int& r);\n"
+              "void tick();\n"
+              "void f(int n) {\n"
+              "  int i;\n"
+              "  reg(i);\n"
+              "  for (i = 0; i < n;) { tick(); }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // Direct-initialized reference alias — OK
+        check("void f(int n) {\n"
+              "  int i;\n"
+              "  int &r(i);\n"
+              "  for (i = 0; i < n;) { r++; }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // Brace-initialized reference alias — OK
+        check("void f(int n) {\n"
+              "  int i;\n"
+              "  int &r{i};\n"
+              "  for (i = 0; i < n;) { r++; }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // Conditional reference alias — OK
+        check("void f(int n, bool b) {\n"
+              "  int i, j;\n"
+              "  int &r = b ? i : j;\n"
+              "  for (i = 0; i < n;) { r++; }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // std::ref alias — OK
+        check("#include <functional>\n"
+              "void f(int n) {\n"
+              "  int i;\n"
+              "  auto inc = std::ref(i);\n"
+              "  for (i = 0; i < n;) { inc++; }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // Bound changed through a reference alias — OK
+        check("void f() {\n"
+              "  int n = 10;\n"
+              "  int &r = n;\n"
+              "  for (int i = 0; i < n;) { r--; }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // Local bound whose address escaped; call in body may change it — OK
+        check("void reg(int* p);\n"
+              "void tick();\n"
+              "void f() {\n"
+              "  int n = 10;\n"
+              "  reg(&n);\n"
+              "  for (int i = 0; i < n;) { tick(); }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // Bound is a member; non-const member call may change it — OK
+        check("struct S {\n"
+              "  int n;\n"
+              "  void shrink() { n = 0; }\n"
+              "  void f() {\n"
+              "    for (int i = 0; i < n;) { shrink(); }\n"
+              "  }\n"
+              "};\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // Alias created inside the body is still seen as an update — OK
+        check("void f(int n) {\n"
+              "  for (int i = 0; i < n;) {\n"
+              "    int &r = i;\n"
+              "    r++;\n"
+              "  }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 };
 
