@@ -7,37 +7,37 @@ Options:
 - The --clang option has been deprecated, it will be removed in Cppcheck 2.27
 
 Major bug fixes & crashes:
-- Fixed a number of crashes, undefined behavior and internal errors, e.g. in the clang import (5a3579b44, a202452f8, 394a47215, a3361b3aa), CheckBufferOverrun and ValueFlow (869dc32a7, a6f122499) and for valid code (07b525d13, 896d30d61, f4911052e, 1690c223a).
-- Fixed several problems with --cppcheck-build-dir: cached results discarded when includes are not in order (7828b1be8), "failed to open X.a1" on Windows with -j and addons (d20bbdcf6), summaries written to a file that is never read (2c0f6fd8b), dump file shared between project configurations (e1f82c12f), FN ctunullpointer through a wrapper function (b3d82560c) and cached results not invalidated when -rp or an addon changes (d16c82427, 59d717fb6).
-- 451702371, b300444d1 --relative-paths: applied to missingInclude (#15323) and handles dot-dot components (#15326).
+- Fixed a number of crashes, undefined behavior and internal errors, e.g. in the clang import, CheckBufferOverrun and ValueFlow, and for valid code.
+- Fixed several problems with --cppcheck-build-dir: cached results discarded when includes are not in order, "failed to open X.a1" on Windows with -j and addons, summaries written to a file that is never read, dump file shared between project configurations, FN ctunullpointer through a wrapper function, and cached results not invalidated when -rp or an addon changes.
+- --relative-paths: now applied to missingInclude, and handles dot-dot components.
 
 New checks:
-- 0f2d7220b operatorEqToSelf: Added support for move-assignment operators.
-- 307486565 New preprocessor portability warnings: simplecppPortabilityBackslash, simplecppPortabilityLineDirective, simplecppPortabilityNoEofNewline and simplecppPortabilityStringify.
+- operatorEqToSelf: Added support for move-assignment operators.
+- New preprocessor portability warnings: simplecppPortabilityBackslash, simplecppPortabilityLineDirective, simplecppPortabilityNoEofNewline and simplecppPortabilityStringify.
 
 C/C++ support:
-- f90a76ff3 Fix #15072 Type aliases not simplified in templates.
-- 35e76b57f Fix #15193 Wrong type for hex literals that do not fit in 32-bit long.
-- 9a4cfe602 Fix #12282 Internal error: fail to parse 1.0e4931L.
-- f1c08205b Fix #15033 Unary plus should not be simplified.
-- Fixed syntax errors for valid code, e.g. bit field with initializer, ternary with two inequalities and new[] with a braced initializer (71437f2ba, ef06677d7, 4095c5e6e, 415be9ca7, 1aea10ff0, c3f3b79b6).
+- Type aliases are simplified in templates.
+- Fixed the type of hex literals that do not fit in 32-bit long.
+- Fixed internal error for long double literals such as 1.0e4931L.
+- Fixed incorrect simplification of unary plus.
+- Fixed syntax errors for valid code, e.g. bit field with initializer, ternary with two inequalities and new[] with a braced initializer.
 
 GUI:
-- 169f6ae93 Fix #15136 The online help has been rewritten, with new pages and screenshots.
-- d9a02a9ee Fix #15162 Updated icons, with high-DPI versions.
-- bb94cbb21 Fix #14893 Recheck removes the results of unselected files.
-- 51144365c Fix #15107 Exporting XML escapes special characters twice.
-- 7635df5ef Fix #15328 Windows installer: GUI help is empty.
+- The online help has been rewritten, with new pages and screenshots.
+- Updated icons, with high-DPI versions.
+- Recheck no longer removes the results of unselected files.
+- Exporting XML no longer escapes special characters twice.
+- Windows installer: the GUI help was empty because the SQLite driver was missing.
 
 Suppressions:
-- 78a38ed5d Fix #15110 Preserve end-of-line comments in suppression files as extra comments.
-- 24c2d2891 Fix #15208 cppcheck-suppress-macro has no effect on a macro whose body is a single macro call.
-- 9ee9bd11e Fix #13417 addons: Line suppressions act as global suppressions.
-- 9a2a15c2e Fix #15181 polyspace +N range overflow in inline suppressions.
-- ebadd9258 Fix #15129 Improve matching performance for hash based suppressions.
+- Preserve end-of-line comments in suppression files as extra comments.
+- cppcheck-suppress-macro now works on a macro whose body is a single macro call.
+- addons: Line suppressions no longer act as global suppressions.
+- Fixed polyspace +N range overflow in inline suppressions.
+- Improved matching performance for hash based suppressions.
 
 Import project:
-- 15786e453 Visual Studio import has been rewritten: conditions are evaluated and all properties are collected. Fixes #14925 global props files in slnx projects.
+- Visual Studio import has been rewritten: conditions are evaluated and all properties are collected. Global props files in slnx projects are now handled.
 
 Infrastructure & dependencies:
 - Added arm64 platform files arm64-windows.xml, arm64-linux.xml and arm64-macos.xml (Apple Silicon).
@@ -47,13 +47,13 @@ Infrastructure & dependencies:
 - The QtCharts dependency has been removed from the GUI, and with it the History tab in the statistics dialog.
   The GUI no longer writes statistics.txt to the build dir. The WITH_QCHART CMake option is deprecated and has
   no effect.
-- 307486565 Fix #15239 Update simplecpp to 1.10.2.
-- a601c8d34 htmlreport has been moved from htmlreport/ to reports/htmlreport/.
-- 64cee5162 Fix #15252 dmake: execinfo.h detection creates stray file -.o in the current directory.
+- Updated simplecpp to 1.10.2.
+- htmlreport has been moved from htmlreport/ to reports/htmlreport/.
+- dmake: execinfo.h detection no longer creates a stray file -.o in the current directory.
 
 Other:
-- f99ea4b38 knownConditionTrueFalse: No longer reports always-true/false return values, and avoids reports for expressions with side effects or calls that are not known to be const.
-- Conditional values are reported with warning severity instead of error severity: negativeIndex and zerodiv (c83bee72c), containerOutOfBounds (275f16a52), shiftNegative (1516cd2c2), invalidFunctionArg (bc89c29b9) and uninitvar (6943b2027). A conditional division by zero is now reported as zerodivcond instead of zerodiv.
-- a601c8d34 Fix #15295 New HTML report with a dashboard: reports/explorer/report.py creates a Cppcheck Explorer report with graphs, a results view with filters and metrics.
-- htmlreport: escape message and file name in generated pages (83bf285ed), don't report "Source file not found" for Cppcheck Premium license messages (153c01d58).
-- Performance: Improved performance for many template instantiations (71d3932d1), in isAliasOf() (e41893300), valueFlowLifetime (61d246079) and when loading dump files (1926dff47) and matching token patterns (3eae36d42) in cppcheckdata.py.
+- knownConditionTrueFalse: No longer reports always-true/false return values, and avoids reports for expressions with side effects or calls that are not known to be const.
+- Conditional values are reported with warning severity instead of error severity: negativeIndex, zerodiv, containerOutOfBounds, shiftNegative, invalidFunctionArg and uninitvar. A conditional division by zero is now reported as zerodivcond instead of zerodiv.
+- New HTML report with a dashboard: reports/explorer/report.py creates a Cppcheck Explorer report with graphs, a results view with filters and metrics.
+- htmlreport: escape message and file name in generated pages, don't report "Source file not found" for Cppcheck Premium license messages.
+- Performance: Improved performance for many template instantiations, in isAliasOf(), valueFlowLifetime, and when loading dump files and matching token patterns in cppcheckdata.py.
