@@ -1742,6 +1742,9 @@ CmdLineParser::Result CmdLineParser::parseFromArgs(int argc, const char* const a
     if (mSettings.basePaths.empty() && mSettings.relativePaths)
         mSettings.basePaths = mPathNames;
 
+    for (std::string& basePath : mSettings.basePaths)
+        basePath = Path::simplifyPath(std::move(basePath));
+
     if (mSettings.keepComments && !mSettings.preprocessOnly) {
         mLogger.printError("-CC may only be used on conjunciton with -E");
         return Result::Fail;
