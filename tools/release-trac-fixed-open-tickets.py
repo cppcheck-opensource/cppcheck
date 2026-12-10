@@ -5,15 +5,21 @@ Runs `git log <latest tag>..HEAD`, extracts referenced Trac ticket numbers
 from each commit message (e.g. "Fix #15028", "Trac #5935", "ticket 8442"),
 looks up each ticket's status on trac.cppcheck.net, and prints the full
 commit message for any commit whose ticket is not closed.
+
+Trac does not allow anonymous ticket export, so the script prompts for a Trac
+username and password and logs in first.
 """
 
 import argparse
 import csv
+import getpass
+import http.cookiejar
 import io
 import re
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 TRAC_BASE = 'https://trac.cppcheck.net'
@@ -84,12 +90,44 @@ def extract_ticket_numbers(message):
     return found
 
 
-def ticket_status(ticket_id, cache):
+def trac_login():
+    """Prompt for Trac credentials, log in and return an opener with the session cookie."""
+    jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    login_url = f'{TRAC_BASE}/login'
+
+    with opener.open(login_url, timeout=15) as resp:
+        page = resp.read().decode('utf-8', errors='replace')
+    m = re.search(r'name="__FORM_TOKEN" value="([^"]+)"', page)
+    if not m:
+        print('Error: could not find the form token on the Trac login page', file=sys.stderr)
+        sys.exit(1)
+
+    print('Trac username: ', end='', file=sys.stderr, flush=True)
+    username = input()
+    password = getpass.getpass('Trac password: ')
+
+    data = urllib.parse.urlencode({
+        '__FORM_TOKEN': m.group(1),
+        'referer': TRAC_BASE,
+        'username': username,
+        'password': password,
+    }).encode()
+    with opener.open(login_url, data=data, timeout=15):
+        pass
+
+    if not any(c.name == 'trac_auth' for c in jar):
+        print('Error: Trac login failed', file=sys.stderr)
+        sys.exit(1)
+    return opener
+
+
+def ticket_status(opener, ticket_id, cache):
     if ticket_id in cache:
         return cache[ticket_id]
     url = f'{TRAC_BASE}/ticket/{ticket_id}?format=csv'
     try:
-        with urllib.request.urlopen(url, timeout=15) as resp:
+        with opener.open(url, timeout=15) as resp:
             data = resp.read().decode('utf-8-sig')
     except urllib.error.URLError as e:
         print(f'Warning: failed to fetch ticket #{ticket_id}: {e}', file=sys.stderr)
@@ -112,6 +150,7 @@ def main():
     print(f'Checking commits in {rev_range}', file=sys.stderr)
 
     commits = get_commits(rev_range)
+    opener = trac_login()
     cache = {}
     checked_tickets = set()
     open_commits = 0
@@ -120,7 +159,7 @@ def main():
         tickets = extract_ticket_numbers(msg)
         for t in tickets:
             checked_tickets.add(t)
-            status = ticket_status(t, cache)
+            status = ticket_status(opener, t, cache)
             if status is None:
                 print(f'--- Ticket #{t} status UNKNOWN (commit {h[:10]}) ---')
                 print(msg.rstrip('\n'))
