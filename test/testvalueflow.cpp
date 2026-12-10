@@ -2512,6 +2512,15 @@ private:
                "}\n";
         ASSERT_EQUALS(true, testValueOfX(code, 4U, 2));
 
+        // adding a symbolic offset wraps without signed integer overflow
+        code = "void f() {\n"
+               "    long long a = 0x7fffffffffffffff;\n"
+               "    long long s = a + 1;\n"
+               "    long long x = a;\n"
+               "    b = x;\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfX(code, 5U, LLONG_MAX));
+
         code = "void f() {\n"
                "    int x = 123;\n"
                "    a = sizeof(x);\n"
