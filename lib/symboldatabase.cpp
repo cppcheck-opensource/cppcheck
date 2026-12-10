@@ -3408,6 +3408,8 @@ bool Function::returnsConst(const Function* function, bool unknown)
 
 bool Function::returnsReference(const Function* function, bool unknown, bool includeRValueRef)
 {
+    if (!function || function->tokenDef->isC())
+        return false;
     return checkReturns(function, unknown, false, [includeRValueRef](const Token* /*defStart*/, const Token* defEnd, bool& conclusive) {
         if (Token::simpleMatch(defEnd->previous(), "auto") || Token::simpleMatch(defEnd, "[")) {
             conclusive = true;
