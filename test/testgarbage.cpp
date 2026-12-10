@@ -268,6 +268,7 @@ private:
         TEST_CASE(garbageSymbolDatabase);
         TEST_CASE(garbageAST);
         TEST_CASE(templateSimplifierCrashes);
+        TEST_CASE(crashNewDesignatedInitializer); // #15329
         TEST_CASE(syntaxErrorFirstToken); // Make sure syntax errors are detected and reported
         TEST_CASE(syntaxErrorLastToken); // Make sure syntax errors are detected and reported
         TEST_CASE(syntaxErrorCase);
@@ -1852,6 +1853,15 @@ private:
         ASSERT_THROW_INTERNAL(checkCode("void f() { x= 'x' > typedef name5 | ( , ;){ } (); }\n"), SYNTAX); // #9067
         ASSERT_THROW_INTERNAL(checkCode("void f() { x= {}( ) ( 'x')[ ] (); }\n"), SYNTAX); // #9068
         ASSERT_THROW_INTERNAL(checkCode("void f() { x= y{ } name5 y[ ] + y ^ name5 ^ name5 for ( ( y y y && y y y && name5 ++ int )); }\n"), SYNTAX); // #9069
+    }
+
+    void crashNewDesignatedInitializer() { // #15329
+        // Don't crash on a 'new' expression with a braced designated
+        // initializer: argtok->astOperand2() is null and was dereferenced
+        // in valueFlowLifetimeClassConstructor.
+        checkCode("struct AsyncContext { int promise; };\n"
+                  "void f() { new AsyncContext { .promise {} }; }\n");
+        ignore_errout(); // we are not interested in the output
     }
 
     void cliCode() {

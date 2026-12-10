@@ -2720,8 +2720,11 @@ static void valueFlowLifetimeClassConstructor(Token* tok,
                 });
                 if (it == scope->varlist.cend())
                     return;
-                if (isDesignatedInitializerArg)
+                if (isDesignatedInitializerArg) {
                     ls.argtok = ls.argtok->astOperand2();
+                    if (!ls.argtok)
+                        return;
+                }
                 const Variable &var = *it;
                 if (ls.argtok->valueType() && ls.argtok->valueType()->pointer &&
                     var.valueType() && var.valueType()->container && var.valueType()->container->stdStringLike && !var.valueType()->container->view)
