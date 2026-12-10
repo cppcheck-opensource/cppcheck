@@ -6,9 +6,8 @@ import pytest
 import glob
 import json
 import subprocess
-import shutil
 
-from testutils import cppcheck, assert_cppcheck, cppcheck_ex, __lookup_cppcheck_exe, create_compile_commands, create_gui_project_file
+from testutils import cppcheck, assert_cppcheck, cppcheck_ex, __lookup_cppcheck_exe, copy_cppcheck_exe, create_compile_commands, create_gui_project_file
 from xml.etree import ElementTree
 
 
@@ -1996,10 +1995,7 @@ def test_cpp_probe_2(tmpdir):
 
 def test_config_invalid(tmpdir):
     # cppcheck.cfg needs to be next to executable
-    exe = shutil.copy2(__lookup_cppcheck_exe(), tmpdir)
-    if sys.platform == 'win32':
-        shutil.copy2(os.path.join(os.path.dirname(__lookup_cppcheck_exe()), 'cppcheck-core.dll'), tmpdir)
-    shutil.copytree(os.path.join(os.path.dirname(__lookup_cppcheck_exe()), 'cfg'), os.path.join(tmpdir, 'cfg'))
+    exe = copy_cppcheck_exe(tmpdir)
 
     test_file = os.path.join(tmpdir, 'test.c')
     with open(test_file, 'wt'):
@@ -2018,10 +2014,7 @@ def test_config_invalid(tmpdir):
 
 def test_config_override(tmpdir):
     # cppcheck.cfg needs to be next to executable
-    exe = shutil.copy2(__lookup_cppcheck_exe(), tmpdir)
-    if sys.platform == 'win32':
-        shutil.copy2(os.path.join(os.path.dirname(__lookup_cppcheck_exe()), 'cppcheck-core.dll'), tmpdir)
-    shutil.copytree(os.path.join(os.path.dirname(__lookup_cppcheck_exe()), 'cfg'), os.path.join(tmpdir, 'cfg'))
+    exe = copy_cppcheck_exe(tmpdir)
 
     test_file = os.path.join(tmpdir, 'test.c')
     with open(test_file, 'wt'):

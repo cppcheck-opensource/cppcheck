@@ -1,10 +1,9 @@
 import os
 import sys
 import pytest
-import shutil
 import json
 
-from testutils import cppcheck_ex, cppcheck, __lookup_cppcheck_exe
+from testutils import cppcheck_ex, cppcheck, __lookup_cppcheck_exe, copy_cppcheck_exe
 
 def __remove_std_lookup_log(l : list, exepath):
     l.remove("looking for library 'std.cfg'")
@@ -1056,12 +1055,7 @@ def test_addon_lookup_invalid(tmpdir):
 
 
 def test_config_lookup(tmpdir):
-    cppcheck_exe = __lookup_cppcheck_exe()
-    bin_dir = os.path.dirname(cppcheck_exe)
-    tmp_cppcheck_exe = shutil.copy2(cppcheck_exe, tmpdir)
-    if sys.platform == 'win32':
-        shutil.copy2(os.path.join(bin_dir, 'cppcheck-core.dll'), tmpdir)
-    shutil.copytree(os.path.join(bin_dir, 'cfg'), os.path.join(tmpdir, 'cfg'))
+    tmp_cppcheck_exe = copy_cppcheck_exe(tmpdir)
 
     test_file = os.path.join(tmpdir, 'test.c')
     with open(test_file, 'wt'):
@@ -1102,12 +1096,7 @@ def test_config_lookup_notfound(tmpdir):
 
 
 def test_config_invalid(tmpdir):
-    cppcheck_exe = __lookup_cppcheck_exe()
-    bin_dir = os.path.dirname(cppcheck_exe)
-    tmp_cppcheck_exe = shutil.copy2(cppcheck_exe, tmpdir)
-    if sys.platform == 'win32':
-        shutil.copy2(os.path.join(bin_dir, 'cppcheck-core.dll'), tmpdir)
-    shutil.copytree(os.path.join(bin_dir, 'cfg'), os.path.join(tmpdir, 'cfg'))
+    tmp_cppcheck_exe = copy_cppcheck_exe(tmpdir)
 
     test_file = os.path.join(tmpdir, 'test.c')
     with open(test_file, 'wt'):
@@ -1138,13 +1127,16 @@ def test_lookup_path(tmpdir, type, file):
 
     cppcheck = 'cppcheck' # No path
     path = os.path.dirname(__lookup_cppcheck_exe())
+    if type == 'config':
+        path = os.path.join(tmpdir, 'bin')
+        os.mkdir(path)
+        copy_cppcheck_exe(path)
+        with open(os.path.join(path, "cppcheck.cfg"), 'wt') as f:
+            f.write('{}')
     env = os.environ.copy()
     env['PATH'] = path + (';' if sys.platform == 'win32' else ':') + env.get('PATH', '')
     if type == 'config':
-        with open(os.path.join(path, "cppcheck.cfg"), 'wt') as f:
-            f.write('{}')
         exitcode, stdout, stderr, _ = cppcheck_ex(args=[f'--debug-lookup={type}', test_file], cppcheck_exe=cppcheck, cwd=str(tmpdir), env=env)
-        os.remove(os.path.join(path, "cppcheck.cfg")) # clean up otherwise other tests may fail
     else:
         exitcode, stdout, stderr, _ = cppcheck_ex(args=[f'--debug-lookup={type}', f'--{type}={file}', test_file], cppcheck_exe=cppcheck, cwd=str(tmpdir), env=env)
     assert exitcode == 0, stdout if stdout else stderr
