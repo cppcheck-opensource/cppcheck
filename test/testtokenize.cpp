@@ -8895,6 +8895,9 @@ private:
         ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("int x = 123456789012345678901234567890123456789;\n"),
                                      SYNTAX,
                                      "syntax error: integer literal too large");
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("void f() { printf(\"%llu\", 123456789012345678901234567890123456789); }\n"),
+                                     SYNTAX,
+                                     "syntax error: integer literal too large");
         // more specific errors take priority
         ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("struct S s = MAC(.a = { 123456789012345678901234567890123456789 });\n", dinit(TokenizeOptions, $.cpp = false)),
                                      SYNTAX,

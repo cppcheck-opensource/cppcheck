@@ -9548,7 +9548,7 @@ void Tokenizer::findGarbageCode() const
                 prev = prev->link();
             prev = prev->previous();
         }
-        if (prev && Token::Match(prev->previous(), "%name% (") && !prev->previous()->isKeyword())
+        if (prev && Token::Match(prev->previous(), "%name% (") && prev->previous()->isUpperCaseName())
             unknownMacroError(prev->previous());
         syntaxError(tok, "integer literal too large");
     }
