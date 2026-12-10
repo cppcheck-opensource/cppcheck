@@ -9001,6 +9001,15 @@ void Tokenizer::findGarbageCode() const
         return false;
     };
 
+    const auto isTooLargeInt = [](const Token *tok) {
+        try {
+            (void)MathLib::toBigUNumber(tok);
+            return false;
+        } catch (const InternalError & /*e*/) {
+            return true;
+        }
+    };
+
     for (const Token *tok = tokens(); tok; tok = tok->next()) {
         // initialization: = {
         if (Token::simpleMatch(tok, "= {") && Token::simpleMatch(tok->linkAt(1), "} ("))
@@ -9528,15 +9537,6 @@ void Tokenizer::findGarbageCode() const
             syntaxError(name);
         }
     }
-
-    const auto isTooLargeInt = [](const Token *tok) {
-        try {
-            (void)std::stoull(tok->str(), nullptr, 0);
-            return false;
-        } catch (const std::out_of_range & /*e*/) {
-            return true;
-        }
-    };
 
     // Integer literal too large: argument of a possible macro, or invalid code.
     for (const Token *tok = tokens(); tok; tok = tok->next()) {
