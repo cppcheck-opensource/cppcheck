@@ -911,6 +911,7 @@ with open(sys.argv[0] + '.argv', 'wt') as f:
     args = [
         '-q',
         '--addon={}'.format(addon_file),
+        '--no-cppcheck-build-dir',  # the dump file is only named after the checked file without a build dir
         str(src_dir)
     ]
 
