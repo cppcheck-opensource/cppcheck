@@ -615,9 +615,12 @@ ValueFlow::Value CheckBufferOverrunImpl::getBufferSize(const Token *bufTok, cons
                                                                  ValueType::SizeOf::Pointee);
                 }
                 if (elementSize > 0) {
+                    const auto size = static_cast<MathLib::bigint>(elementSize);
+                    if (MathLib::mulOverflows(value->intvalue, size))
+                        return ValueFlow::Value(-1);
                     ValueFlow::Value bufSizeVal;
                     bufSizeVal.valueType = ValueFlow::Value::ValueType::BUFFER_SIZE;
-                    bufSizeVal.intvalue = value->intvalue * elementSize;
+                    bufSizeVal.intvalue = value->intvalue * size;
                     bufSizeVal.valueKind = value->valueKind;
                     bufSizeVal.errorPath = value->errorPath;
                     return bufSizeVal;

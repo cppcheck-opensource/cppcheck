@@ -5159,6 +5159,21 @@ private:
               "    memset(&a[6], 0, 8);\n"
               "}\n", settings0);
         ASSERT_EQUALS("[test.cpp:3:12]: (error) Buffer is accessed out of bounds: &a[6] [bufferAccessOutOfBounds]\n", errout_str());
+
+        // the size in bytes of an allocated buffer must not wrap around
+        check("void f() {\n"
+              "    int *p = new int[0x4000000000000001];\n"
+              "    memset(p, 0, 10);\n"
+              "    delete[] p;\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f() {\n"
+              "    void *p = calloc(0x4000000000000001, 4);\n"
+              "    memset(p, 0, 10);\n"
+              "    free(p);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("", errout_str());
     }
 
     // extracttests.enable

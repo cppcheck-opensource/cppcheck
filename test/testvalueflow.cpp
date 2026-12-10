@@ -8396,6 +8396,18 @@ private:
                "}\n";
         ASSERT_EQUALS(true, testValueOfX(code, 4U, 4, ValueFlow::Value::ValueType::BUFFER_SIZE, &settingsCfg));
 
+        code = "void* f() {\n" // the byte size must not wrap around
+               "  int* x = new int[0x4000000000000001];\n"
+               "  return x;\n"
+               "}\n";
+        ASSERT_EQUALS(false, testValueOfX(code, 3U, 4, ValueFlow::Value::ValueType::BUFFER_SIZE, &settingsCfg));
+
+        code = "void* f() {\n"
+               "  void* x = calloc(0x4000000000000001, 4);\n"
+               "  return x;\n"
+               "}\n";
+        ASSERT_EQUALS(false, testValueOfX(code, 3U, 4, ValueFlow::Value::ValueType::BUFFER_SIZE, &settingsCfg));
+
         code = "void f()\n"
                "{\n"
                "    void *x = ::operator new(0);\n"
