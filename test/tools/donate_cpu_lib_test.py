@@ -129,7 +129,7 @@ def test_scan_package_assertion_failure_no_gdb_stacktrace(tmpdir, monkeypatch):
                          'src/a.c:0:0: error: Internal error: Child process crashed with signal 6 [cppcheckError]\n' \
                          'src/b.c:0:0: error: Internal error: Child process crashed with signal 6 [cppcheckError]\n'
 
-def _add_tar_member(tf, name, linkname=None, linktype=tarfile.SYMTYPE, dirmode=None):
+def _add_tar_member(tf, name, linkname=None, linktype=tarfile.SYMTYPE, dirmode=None, content=b'int x;\n'):
     info = tarfile.TarInfo(name)
     data = b''
     if dirmode is not None:
@@ -139,7 +139,7 @@ def _add_tar_member(tf, name, linkname=None, linktype=tarfile.SYMTYPE, dirmode=N
         info.type = linktype
         info.linkname = linkname
     else:
-        data = b'int x;\n'
+        data = content
         info.size = len(data)
     tf.addfile(info, io.BytesIO(data))
 
@@ -250,6 +250,51 @@ def test_unpack_package_hardlink_to_unextracted_target(tmpdir, target, link, kwa
     with open(link_path, encoding='utf-8') as f:
         assert f.read() == 'int x;\n'
     assert not os.path.lexists(os.path.join(temp_path, target))
+
+# a hardlink target is archived in front of the link, so a later member with the same name does
+# not hold its content, and a target that is a hardlink itself has to be followed
+@pytest.mark.parametrize('members,link', [
+    # 'pkg/a.txt' is a regular file here and a symlink further down the archive
+    ([('pkg/a.txt', None, None), ('pkg/b.c', 'pkg/a.txt', tarfile.LNKTYPE),
+      ('pkg/a.txt', 'x', tarfile.SYMTYPE)], 'pkg/b.c'),
+    # 'pkg/c.c' is a hardlink to a hardlink
+    ([('pkg/a.txt', None, None), ('pkg/b.txt', 'pkg/a.txt', tarfile.LNKTYPE),
+      ('pkg/c.c', 'pkg/b.txt', tarfile.LNKTYPE)], 'pkg/c.c')])
+def test_unpack_package_hardlink_target_lookup(tmpdir, members, link):
+    work_path = str(tmpdir)
+    tgz = os.path.join(work_path, 'temp.tgz')
+    with tarfile.open(tgz, 'w:gz') as tf:
+        for name, linkname, linktype in members:
+            if linkname is None:
+                _add_tar_member(tf, name)
+            else:
+                _add_tar_member(tf, name, linkname=linkname, linktype=linktype)
+
+    temp_path, source_found = unpack_package(work_path, tgz)
+    assert source_found
+    link_path = os.path.join(temp_path, link)
+    assert os.path.isfile(link_path)
+    assert not os.path.islink(link_path)
+    with open(link_path, encoding='utf-8') as f:
+        assert f.read() == 'int x;\n'
+
+def test_unpack_package_hardlink_content_over_existing_file(tmpdir):
+    work_path = str(tmpdir)
+    tgz = os.path.join(work_path, 'temp.tgz')
+    with tarfile.open(tgz, 'w:gz') as tf:
+        _add_tar_member(tf, 'pkg/a.c')
+        # extracted as a real hardlink, so 'a.c' and 'b.c' share their content
+        _add_tar_member(tf, 'pkg/b.c', linkname='pkg/a.c', linktype=tarfile.LNKTYPE)
+        _add_tar_member(tf, 'pkg/t.txt', content=b'int z;\n')
+        # the target is not extracted itself, so the content is written under the name of the
+        # hardlink, which must not write through the link that is already there
+        _add_tar_member(tf, 'pkg/b.c', linkname='pkg/t.txt', linktype=tarfile.LNKTYPE)
+
+    temp_path, source_found = unpack_package(work_path, tgz)
+    assert source_found
+    for name, content in (('a.c', 'int x;\n'), ('b.c', 'int z;\n')):
+        with open(os.path.join(temp_path, 'pkg', name), encoding='utf-8') as f:
+            assert f.read() == content
 
 def _store_link_target_on_member(monkeypatch):
     # Python before 3.12, and before the extraction filters were backported, prepared the link

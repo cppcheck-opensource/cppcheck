@@ -363,18 +363,39 @@ def __remove_link(path):
 
 def __hardlink_source(tf, member):
     # Returns the archive member that holds the content of a hardlink member, or None when the
-    # archive does not have that member as a regular file.
+    # archive does not have that content as a regular file. Only the members in front of the link
+    # are looked at, newest first, which is where a hardlink target is archived, and a target that
+    # is a hardlink itself is followed.
+    members = tf.getmembers()
     try:
-        target = tf.getmember(member.linkname)
-    except KeyError:
+        index = members.index(member)
+    except ValueError:
         return None
-    return target if target.isreg() else None
+    target = member
+    while True:
+        linkname = os.path.normpath(target.linkname)
+        target = None
+        for i in reversed(range(index)):
+            if os.path.normpath(members[i].name) == linkname:
+                target = members[i]
+                index = i
+                break
+        if target is None:
+            return None
+        if target.isreg():
+            return target
+        if not target.islnk():
+            return None
 
 
 def __extract_member_content(tf, member, path):
     # Writes the content of a member to a destination that has already been checked, so that
     # tarfile does not get to create a link for it.
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    if os.path.lexists(path):
+        # whatever is at the destination is replaced, like tarfile does, so that the write does
+        # not go through a hardlink into the file it shares its content with
+        __remove_link(path)
     with tf.extractfile(member) as src, open(path, 'wb') as dst:
         shutil.copyfileobj(src, dst)
 
