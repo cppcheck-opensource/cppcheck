@@ -47,6 +47,7 @@ private:
         TEST_CASE(invalid_config_file_5);
         TEST_CASE(invalid_config_file_6);
         TEST_CASE(invalid_config_file_7);
+        TEST_CASE(invalid_config_file_8);
         TEST_CASE(invalid_config_file_unchanged);
         TEST_CASE(empty_elements);
         TEST_CASE(default_platform);
@@ -453,6 +454,32 @@ private:
                                    "    <pointer>1</pointer>\n"
                                    "    <size_t>1</size_t>\n"
                                    "    <wchar_t>1</wchar_t>\n"
+                                   "  </sizeof>\n"
+                                   " </platform>";
+        PlatformTest platform;
+        ASSERT(!readPlatform(platform, xmldata));
+    }
+
+    void invalid_config_file_8() const {
+        // char_bit * sizeof is computed in 64 bits: the size is only limited to UINT_MAX,
+        // so 8 * 536870912 == 2^32 would wrap to 0 in a 32 bit std::size_t and pass the check.
+        constexpr char xmldata[] = "<?xml version=\"1.0\"?>\n"
+                                   "<platform>\n"
+                                   "  <windows>false</windows>\n"
+                                   "  <char_bit>8</char_bit>\n"
+                                   "  <default-sign>signed</default-sign>\n"
+                                   "  <sizeof>\n"
+                                   "    <bool>1</bool>\n"
+                                   "    <short>2</short>\n"
+                                   "    <int>536870912</int>\n"
+                                   "    <long>4</long>\n"
+                                   "    <long-long>8</long-long>\n"
+                                   "    <float>4</float>\n"
+                                   "    <double>8</double>\n"
+                                   "    <long-double>8</long-double>\n"
+                                   "    <pointer>4</pointer>\n"
+                                   "    <size_t>4</size_t>\n"
+                                   "    <wchar_t>2</wchar_t>\n"
                                    "  </sizeof>\n"
                                    " </platform>";
         PlatformTest platform;

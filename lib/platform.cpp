@@ -331,9 +331,11 @@ static unsigned int xmlTextAsBool(const tinyxml2::XMLElement* node, bool& error)
 // min_value()/max_value() undefined. getLimitsDefines() also evaluates
 // max_value(short_bit + 1)/max_value(int_bit + 1), where the parameter is a
 // std::uint8_t, so the maximum width itself has to be rejected as well.
+// The product is computed in 64 bits because size is only limited to UINT_MAX and
+// would overflow a 32 bit std::size_t.
 static bool bitWidthFits(unsigned int charBit, std::size_t size)
 {
-    return size != 0 && charBit * size < std::numeric_limits<std::uint8_t>::max();
+    return size != 0 && static_cast<std::uint64_t>(charBit) * size < std::numeric_limits<std::uint8_t>::max();
 }
 
 // The values are read into a copy of the platform and the copy is only assigned on
