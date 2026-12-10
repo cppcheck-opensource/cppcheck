@@ -96,8 +96,12 @@ def trac_login():
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     login_url = f'{TRAC_BASE}/login'
 
-    with opener.open(login_url, timeout=15) as resp:
-        page = resp.read().decode('utf-8', errors='replace')
+    try:
+        with opener.open(login_url, timeout=15) as resp:
+            page = resp.read().decode('utf-8', errors='replace')
+    except OSError as e:
+        print(f'Error: could not open the Trac login page: {e}', file=sys.stderr)
+        sys.exit(1)
     m = re.search(r'name="__FORM_TOKEN" value="([^"]+)"', page)
     if not m:
         print('Error: could not find the form token on the Trac login page', file=sys.stderr)
@@ -113,8 +117,12 @@ def trac_login():
         'username': username,
         'password': password,
     }).encode()
-    with opener.open(login_url, data=data, timeout=15):
-        pass
+    try:
+        with opener.open(login_url, data=data, timeout=15):
+            pass
+    except OSError as e:
+        print(f'Error: Trac login failed: {e}', file=sys.stderr)
+        sys.exit(1)
 
     if not any(c.name == 'trac_auth' for c in jar):
         print('Error: Trac login failed', file=sys.stderr)
@@ -150,7 +158,7 @@ def main():
     print(f'Checking commits in {rev_range}', file=sys.stderr)
 
     commits = get_commits(rev_range)
-    opener = trac_login()
+    opener = None  # log in on the first ticket lookup, so no credentials are needed without tickets
     cache = {}
     checked_tickets = set()
     open_commits = 0
@@ -159,6 +167,8 @@ def main():
         tickets = extract_ticket_numbers(msg)
         for t in tickets:
             checked_tickets.add(t)
+            if opener is None:
+                opener = trac_login()
             status = ticket_status(opener, t, cache)
             if status is None:
                 print(f'--- Ticket #{t} status UNKNOWN (commit {h[:10]}) ---')
