@@ -468,6 +468,7 @@ private:
         // The TestGarbage ensures that there are true positives
         TEST_CASE(findGarbageCode);
         TEST_CASE(memberAccessWithoutName);
+        TEST_CASE(nameBraceAtEndOfFile);
         TEST_CASE(checkEnableIf);
         TEST_CASE(checkTemplates);
         TEST_CASE(checkNamespaces);
@@ -8079,6 +8080,19 @@ private:
         ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("void f(P *p) { p->1; }\n"), SYNTAX, "syntax error: ->1");
         ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("void f(P p) { p.; }\n"), SYNTAX, "syntax error: .;");
         ASSERT_NO_THROW(tokenizeAndStringify("void f(P *p) { p.operator->(); }\n"));
+    }
+
+    void nameBraceAtEndOfFile() {
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("x{a}\n"), SYNTAX, "syntax error");
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("ABC { void f() {} }\n"),
+                                     UNKNOWN_MACRO,
+                                     "There is an unknown macro here somewhere. Configuration is required. If ABC is a macro then please configure it.");
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("${prologue}\nvoid f() {}\n${epilogue}\n"),
+                                     UNKNOWN_MACRO,
+                                     "There is an unknown macro here somewhere. Configuration is required. If $ is a macro then please configure it.");
+        ASSERT_NO_THROW(tokenizeAndStringify("DECLARE_FUNCTION { return 0; }\n"));
+        ASSERT_NO_THROW(tokenizeAndStringify("struct B {};\nstruct D : public B {}\n"));
+        ASSERT_NO_THROW(tokenizeAndStringify("namespace N {}\n"));
     }
 
     void findGarbageCode() { // Test Tokenizer::findGarbageCode()
