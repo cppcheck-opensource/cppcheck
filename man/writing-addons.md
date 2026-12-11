@@ -1,6 +1,6 @@
 ---
 title: Writing addons
-subtitle: Version 2.23 dev
+subtitle: Version 2.23.0
 author: Cppcheck team
 lang: en
 documentclass: report
