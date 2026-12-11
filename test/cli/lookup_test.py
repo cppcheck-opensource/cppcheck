@@ -1120,7 +1120,7 @@ def test_config_invalid(tmpdir):
 # TODO: test with FILESDIR
 
 @pytest.mark.parametrize("type,file", [("addon", "misra.py"), ("config", "cppcheck.cfg"), ("library", "gnu.cfg"), ("platform", "avr8.xml")])
-def test_lookup_path(tmpdir, type, file):
+def test_lookup_path(tmpdir, type, file, monkeypatch):
     test_file = os.path.join(tmpdir, 'test.c')
     with open(test_file, 'wt'):
         pass
@@ -1133,12 +1133,12 @@ def test_lookup_path(tmpdir, type, file):
         copy_cppcheck_exe(path)
         with open(os.path.join(path, "cppcheck.cfg"), 'wt') as f:
             f.write('{}')
-    env = os.environ.copy()
-    env['PATH'] = path + (';' if sys.platform == 'win32' else ':') + env.get('PATH', '')
+    monkeypatch.setenv('PATH', path + os.pathsep + os.environ.get('PATH', ''))
+    monkeypatch.chdir(tmpdir)
     if type == 'config':
-        exitcode, stdout, stderr, _ = cppcheck_ex(args=[f'--debug-lookup={type}', test_file], cppcheck_exe=cppcheck, cwd=str(tmpdir), env=env)
+        exitcode, stdout, stderr, _ = cppcheck_ex(args=[f'--debug-lookup={type}', test_file], cppcheck_exe=cppcheck, cwd=str(tmpdir))
     else:
-        exitcode, stdout, stderr, _ = cppcheck_ex(args=[f'--debug-lookup={type}', f'--{type}={file}', test_file], cppcheck_exe=cppcheck, cwd=str(tmpdir), env=env)
+        exitcode, stdout, stderr, _ = cppcheck_ex(args=[f'--debug-lookup={type}', f'--{type}={file}', test_file], cppcheck_exe=cppcheck, cwd=str(tmpdir))
     assert exitcode == 0, stdout if stdout else stderr
     def format_path(p):
         return p.replace('\\', '/').replace('"', '\'')
