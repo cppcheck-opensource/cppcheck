@@ -9520,7 +9520,7 @@ void Tokenizer::findGarbageCode() const
     const Token *last = list.back();
     if (Token::simpleMatch(last, "}") && last->link()) {
         const Token *name = last->link()->previous();
-        if (Token::Match(name, "%name%") && !name->isKeyword() &&
+        if (Token::Match(name, "%name% {") && !name->isKeyword() &&
             (!name->previous() || Token::Match(name->previous(), "[;{}]")) &&
             !Token::findsimplematch(name, ";", last)) {
             if (name->isUpperCaseName())
