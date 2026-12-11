@@ -9515,6 +9515,19 @@ void Tokenizer::findGarbageCode() const
         if (Token::Match(tok, "[;{}] [ %name% %name% ] ;"))
             syntaxError(tok->next());
     }
+
+    // NAME { ... } at end of file, without ';'
+    const Token *last = list.back();
+    if (Token::simpleMatch(last, "}") && last->link()) {
+        const Token *name = last->link()->previous();
+        if (Token::Match(name, "%name% {") && !name->isKeyword() &&
+            (!name->previous() || Token::Match(name->previous(), "[;{}]")) &&
+            !Token::findsimplematch(name, ";", last)) {
+            if (name->isUpperCaseName())
+                unknownMacroError(name);
+            syntaxError(name);
+        }
+    }
 }
 
 
