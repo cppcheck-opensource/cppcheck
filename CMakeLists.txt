@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Cppcheck VERSION 2.22.99 LANGUAGES CXX)
+project(Cppcheck VERSION 2.23.99 LANGUAGES CXX)
 
 # CMake 4.5 added the opt-in CMD_STRICT diagnostics (e.g. non-target-directive).
 # They are ignored by default, but -Werror=dev promotes them to errors.
