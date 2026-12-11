@@ -1295,7 +1295,7 @@ static bool isVLAIndex(const Token* tok)
 
 static bool isInUnreachableBranch(const Scope* scope)
 {
-    for (; scope && scope->isExecutable(); scope = scope->nestedIn) {
+    for (; scope; scope = scope->nestedIn) {
         if (skipUnreachableBranch(scope->bodyStart) != scope->bodyStart)
             return true;
     }
