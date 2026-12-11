@@ -72,7 +72,7 @@
 # python3 tools/release-set-version.py $VERSION
 # Verify:
 # grep '\.99' */*.[ch]* && grep '[0-9][0-9] dev' */*.[ch]*
-# egrep "2\.[0-9]+" */*.h */*.cpp man/*.md | grep -v "test/test" | less
+# egrep "2\.[0-9]+" */*.h */*.cpp man/*.md man/*.yaml | grep -v "test/test" | less
 # git commit -a -m "$VERSION: Set versions"
 #
 # Build and test the windows installer
