@@ -1,6 +1,6 @@
 ---
 title: Cppcheck .cfg format
-subtitle: Version 2.23 dev
+subtitle: Version 2.24 dev
 author: Cppcheck team
 lang: en
 documentclass: report
