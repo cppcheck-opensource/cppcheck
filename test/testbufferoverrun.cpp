@@ -5870,6 +5870,32 @@ private:
               "    }\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:5:13]: (error) Declaration of array 'a' with negative size is undefined behaviour [negativeArraySize]\n", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f() {\n"
+              "    if constexpr (4 < sizeof(arr)) {\n"
+              "        struct L {\n"
+              "            void g() {\n"
+              "                int n = -1;\n"
+              "                int a[n];\n"
+              "            }\n"
+              "        };\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f() {\n"
+              "    if constexpr (4 == sizeof(arr)) {\n"
+              "        struct L {\n"
+              "            void g() {\n"
+              "                int n = -1;\n"
+              "                int a[n];\n"
+              "            }\n"
+              "        };\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:7:21]: (error) Declaration of array 'a' with negative size is undefined behaviour [negativeArraySize]\n", errout_str());
     }
 
     void pointerAddition1() {
