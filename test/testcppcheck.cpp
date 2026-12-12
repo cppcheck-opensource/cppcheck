@@ -101,6 +101,7 @@ private:
         TEST_CASE(getDumpFileContentsLibrary);
         TEST_CASE(checkPlistOutput);
         TEST_CASE(premiumResultsCache);
+        TEST_CASE(undefsHash);
         TEST_CASE(addonScriptHash);
         TEST_CASE(addonJsonHash);
         TEST_CASE(addonArgsHash);
@@ -618,6 +619,36 @@ private:
 
         // cppcheck-suppress knownConditionTrueFalse
         ASSERT(hash1 != hash2);
+    }
+
+    void undefsHash() const {
+        // Trac #15324 - cached results are reused after the -U options change
+
+        Settings settings;
+        Suppressions supprs;
+        ErrorLogger2 errorLogger;
+
+        std::vector<std::string> files;
+
+        const char code[] = "void f();\nint x;\n";
+        simplecpp::TokenList tokens(code, files, "m1.c");
+
+        Preprocessor preprocessor(tokens, settings, errorLogger, Standards::Language::C);
+        ASSERT(preprocessor.loadAllIncludes(files));
+
+        CppCheck check(settings, supprs, errorLogger, nullptr, false, {});
+        const size_t hash1 = check.calculateHash(preprocessor);
+
+        settings.userUndefs.insert("A");
+        const size_t hash2 = check.calculateHash(preprocessor);
+
+        settings.userUndefs = {"B"};
+        const size_t hash3 = check.calculateHash(preprocessor);
+
+        // cppcheck-suppress knownConditionTrueFalse
+        ASSERT(hash1 != hash2);
+        // cppcheck-suppress knownConditionTrueFalse
+        ASSERT(hash2 != hash3);
     }
 
     void addonHashInternal(AddonInfo addon, const ScopedFile& file) const

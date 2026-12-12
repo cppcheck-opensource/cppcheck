@@ -2416,6 +2416,40 @@ void f(bool b)
     assert hash_1 != hash_2
 
 
+def test_builddir_hash_undef(tmp_path):  # #15324
+    test_file = tmp_path / 'test.c'
+    with open(test_file, 'wt') as f:
+        f.write("""
+void f()
+{
+#ifdef A
+    int x[2];
+    x[5] = 0;
+#endif
+}
+""")
+
+    build_dir = tmp_path / 'b1'
+    os.mkdir(build_dir)
+
+    args = [
+        '-q',
+        '--cppcheck-build-dir={}'.format(build_dir),
+        '--template=simple',
+        str(test_file)
+    ]
+
+    exitcode, stdout, stderr = cppcheck(args)
+    assert exitcode == 0, stdout
+    assert stderr == "{}:6:6: error: Array 'x[2]' accessed at index 5, which is out of bounds. [arrayIndexOutOfBounds]\n".format(test_file)
+
+    args += ['-UA']
+
+    exitcode, stdout, stderr = cppcheck(args)
+    assert exitcode == 0, stdout
+    assert stderr == ''
+
+
 def test_builddir_hash_addon(tmp_path):
     test_file = tmp_path / 'test.c'
     with open(test_file, 'wt') as f:
