@@ -7060,7 +7060,8 @@ static void valueFlowDynamicBufferSize(const TokenList& tokenlist, const SymbolD
                 sizeValue = arg1->getKnownIntValue();
             break;
         case Library::AllocFunc::BufferSize::calloc:
-            if (arg1 && arg2 && arg1->hasKnownIntValue() && arg2->hasKnownIntValue())
+            if (arg1 && arg2 && arg1->hasKnownIntValue() && arg2->hasKnownIntValue() &&
+                !MathLib::mulOverflows(arg1->getKnownIntValue(), arg2->getKnownIntValue()))
                 sizeValue = arg1->getKnownIntValue() * arg2->getKnownIntValue();
             break;
         case Library::AllocFunc::BufferSize::strdup:
@@ -7107,8 +7108,8 @@ static void valueFlowDynamicBufferSize(const TokenList& tokenlist, const SymbolD
                 typeTok = newTok->astParent()->previous(); // hack for "int** z = ..."
             if (typeTok && typeTok->valueType()) {
                 const auto sizeOf = typeTok->valueType()->pointer > 1 ? ValueType::SizeOf::Pointer : ValueType::SizeOf::Pointee;
-                const size_t typeSize = typeTok->valueType()->getSizeOf(settings, ValueType::Accuracy::ExactOrZero, sizeOf);
-                if (typeSize > 0 || numElem == 0)
+                const auto typeSize = static_cast<MathLib::bigint>(typeTok->valueType()->getSizeOf(settings, ValueType::Accuracy::ExactOrZero, sizeOf));
+                if ((typeSize > 0 || numElem == 0) && !MathLib::mulOverflows(numElem, typeSize))
                     sizeValue = numElem * typeSize;
             }
         }

@@ -274,6 +274,7 @@ private:
         TEST_CASE(minsize_strlen);
         TEST_CASE(minsize_mul);
         TEST_CASE(minsize_overflow);
+        TEST_CASE(arraysize_overflow);
         TEST_CASE(unknownType);
 
         TEST_CASE(terminateStrncpy1);
@@ -5098,6 +5099,137 @@ private:
         ASSERT_EQUALS("[test.cpp:3:19]: (error) Buffer is accessed out of bounds: buf [bufferAccessOutOfBounds]\n", errout_str());
     }
 
+    void arraysize_overflow() {
+        // the number of array elements must not wrap around
+        check("void f() {\n"
+              "    char a[0x4000000000000001][4];\n"
+              "    memset(a, 0, 10);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f() {\n"
+              "    char a[0x100000000][0x100000000];\n"
+              "    memset(a, 0, 10);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("", errout_str());
+
+        // the size in bytes must not wrap around
+        check("void f() {\n"
+              "    int a[0x4000000000000001];\n"
+              "    memset(a, 0, 10);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f() {\n"
+              "    int a[0x4000000000000001][1];\n"
+              "    memset(a, 0, 10);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("", errout_str());
+
+        // the size of a derived class must not wrap around
+        check("struct B { int i; };\n"
+              "struct D : B { char m[0x100000000][0x100000000]; };\n"
+              "void f() {\n"
+              "    D d;\n"
+              "    memset(&d, 0, 10);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct B { int i; };\n"
+              "struct D : B { char b[0x6000000000000000]; char c[0x6000000000000000]; };\n"
+              "int f() {\n"
+              "    char buf[2] = {0};\n"
+              "    return buf[sizeof(D)];\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct B { int i; };\n"
+              "struct Inner { char m[0x100000000][0x100000000]; };\n"
+              "struct D : B { Inner in; };\n"
+              "void f() {\n"
+              "    D d;\n"
+              "    memset(&d, 0, 10);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("", errout_str());
+
+        // a zero-length or flexible array member is not an overflow, the derived class size is still used
+        check("struct B { int i; int j; };\n"
+              "struct D : B { char d[]; };\n"
+              "void f() {\n"
+              "    D d;\n"
+              "    memset(&d, 0, 100);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("[test.cpp:5:12]: (error) Buffer is accessed out of bounds: &d [bufferAccessOutOfBounds]\n", errout_str());
+
+        check("struct B { int i; int j; };\n"
+              "struct D : B { char d[0]; int k; };\n"
+              "void f() {\n"
+              "    D d;\n"
+              "    memset(&d, 0, 100);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("[test.cpp:5:12]: (error) Buffer is accessed out of bounds: &d [bufferAccessOutOfBounds]\n", errout_str());
+
+        // an array after a bitfield must not be counted as part of the bitfield
+        check("struct S { int a : 8; char c[0x2000000000000000]; };\n"
+              "void f() {\n"
+              "    S s;\n"
+              "    memset(&s, 0, 10);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("", errout_str());
+
+        // the size of a union is the size of its largest member, a union that fits keeps its size
+        check("union U { char a[0x6000000000000000]; char b[0x6000000000000000]; };\n"
+              "void f() {\n"
+              "    U u;\n"
+              "    memset(&u, 0, 0x7000000000000000);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("[test.cpp:4:12]: (error) Buffer is accessed out of bounds: &u [bufferAccessOutOfBounds]\n", errout_str());
+
+        // sizeof of an array variable must not wrap around
+        check("int f() {\n"
+              "    int a[0x4000000000000001];\n"
+              "    char buf[2] = {0};\n"
+              "    return buf[sizeof(a)];\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("", errout_str());
+
+        // the offset subtracted from the buffer size must not wrap around
+        check("void f() {\n"
+              "    char a[10];\n"
+              "    memset(&a[-0x7ffffffffffffffe], 0, 1);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("[test.cpp:3:14]: (error) Array 'a[10]' accessed at index -9223372036854775806, which is out of bounds. [negativeIndex]\n",
+                      errout_str());
+
+        check("void f() {\n"
+              "    memcpy(p, &\"abc\"[-0x7ffffffffffffffe], 1);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("[test.cpp:2:21]: (error) Array '\"abc\"[4]' accessed at index -9223372036854775806, which is out of bounds. [negativeIndex]\n",
+                      errout_str());
+
+        // an offset that fits still gives the right buffer size
+        check("void f() {\n"
+              "    char a[10];\n"
+              "    memset(&a[6], 0, 8);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("[test.cpp:3:12]: (error) Buffer is accessed out of bounds: &a[6] [bufferAccessOutOfBounds]\n", errout_str());
+
+        // the size in bytes of an allocated buffer must not wrap around
+        check("void f() {\n"
+              "    int *p = new int[0x4000000000000001];\n"
+              "    memset(p, 0, 10);\n"
+              "    delete[] p;\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f() {\n"
+              "    void *p = calloc(0x4000000000000001, 4);\n"
+              "    memset(p, 0, 10);\n"
+              "    free(p);\n"
+              "}\n", settings0);
+        ASSERT_EQUALS("", errout_str());
+    }
+
     // extracttests.enable
 
     void unknownType() {
@@ -5965,6 +6097,14 @@ private:
             "}\n");
         ASSERT_EQUALS("[test.cpp:6:6] -> [test.cpp:3:11]: (error) Array index out of bounds; 'd' buffer size is 4 and it is accessed at offset 8. [ctuArrayIndex]\n",
                       errout_str());
+
+        // the buffer size in bytes must not wrap around
+        ctu("void g(int *p) { p[10] = 0; }\n"
+            "void f() {\n"
+            "    int a[0x4000000000000001];\n"
+            "    g(a);\n"
+            "}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 
     void ctu_variable() {
