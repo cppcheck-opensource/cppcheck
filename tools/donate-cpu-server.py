@@ -26,10 +26,10 @@ from urllib.parse import urlparse
 # Version scheme (MAJOR.MINOR.PATCH) should orientate on "Semantic Versioning" https://semver.org/
 # Every change in this script should result in increasing the version number accordingly (exceptions may be cosmetic
 # changes)
-SERVER_VERSION = "1.3.71"
+SERVER_VERSION = "1.3.72"
 
 # TODO: fetch from GitHub tags
-OLD_VERSION = '2.22.0'
+OLD_VERSION = '2.23.0'
 
 # HTTP requests are redirected to the HTML reports served by donate-cpu-server-rest.py.
 # The URLs of the reports are the same, so the path is kept.
