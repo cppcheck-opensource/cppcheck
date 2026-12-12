@@ -19,6 +19,8 @@
 #include "fixture.h"
 #include "vfvalue.h"
 
+#include <climits>
+
 class TestValueFlowValue : public TestFixture {
 public:
     TestValueFlowValue() : TestFixture("TestValueFlowValue") {}
@@ -26,6 +28,7 @@ public:
 private:
     void run() override {
         TEST_CASE(toString);
+        TEST_CASE(invertRange);
     }
 
     void toString() const {
@@ -41,6 +44,28 @@ private:
             ASSERT_EQUALS("0.0", v.toString());
             v.floatValue = 0.0000000000001;
             ASSERT_EQUALS("1e-13", v.toString());
+        }
+    }
+
+    void invertRange() const {
+        {
+            ValueFlow::Value v(2, ValueFlow::Value::Bound::Upper);
+            v.invertRange();
+            ASSERT_EQUALS_ENUM(ValueFlow::Value::Bound::Lower, v.bound);
+            ASSERT_EQUALS(3, v.intvalue);
+        }
+        // a bound at the limit of the type wraps instead of overflowing a signed integer
+        {
+            ValueFlow::Value v(LLONG_MAX, ValueFlow::Value::Bound::Upper);
+            v.invertRange();
+            ASSERT_EQUALS_ENUM(ValueFlow::Value::Bound::Lower, v.bound);
+            ASSERT_EQUALS(LLONG_MIN, v.intvalue);
+        }
+        {
+            ValueFlow::Value v(LLONG_MIN, ValueFlow::Value::Bound::Lower);
+            v.invertRange();
+            ASSERT_EQUALS_ENUM(ValueFlow::Value::Bound::Upper, v.bound);
+            ASSERT_EQUALS(LLONG_MAX, v.intvalue);
         }
     }
 };
