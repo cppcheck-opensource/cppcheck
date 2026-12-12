@@ -69,7 +69,19 @@ static bool stateCoversCondition(const Token* tok, const ProgramMemory& pm, int 
         return true;
     if (tok->varId() > 0 || Token::simpleMatch(tok, ".")) {
         const ProgramMemory::Values* values = pm.getValues(tok->exprId());
-        return values && !values->empty() && std::all_of(values->cbegin(), values->cend(), [](const ValueFlow::Value& v) {
+        if (!values || values->empty())
+            return false;
+        // The range of a bool (not <= -1, not >= 2) does not say anything about its value, use the
+        // expression that the bool is known to be equal to instead
+        if (astIsBool(tok) && std::all_of(values->cbegin(), values->cend(), [](const ValueFlow::Value& v) {
+            return v.isImpossible() && (v.intvalue < 0 || v.intvalue > 1);
+        })) {
+            return std::any_of(tok->values().cbegin(), tok->values().cend(), [&](const ValueFlow::Value& v) {
+                return v.isSymbolicValue() && v.isKnown() && v.intvalue == 0 &&
+                       stateCoversCondition(v.tokvalue, pm, depth - 1);
+            });
+        }
+        return std::all_of(values->cbegin(), values->cend(), [](const ValueFlow::Value& v) {
             return v.isIntValue();
         });
     }

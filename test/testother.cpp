@@ -286,6 +286,7 @@ private:
         TEST_CASE(doubleMoveMemberInitialization2);
         TEST_CASE(doubleMoveMemberInitialization3); // #9974
         TEST_CASE(doubleMoveMemberInitialization4);
+        TEST_CASE(moveInLoopBoolCondition);
         TEST_CASE(moveAndAssign1);
         TEST_CASE(moveAndAssign2);
         TEST_CASE(moveAssignMoveAssign);
@@ -13038,6 +13039,31 @@ private:
               "    S d;\n"
               "};\n");
         ASSERT_EQUALS("[test.cpp:3:51]: (warning, inconclusive) Access of moved variable 'd'. [accessMoved]\n", errout_str());
+    }
+
+    void moveInLoopBoolCondition() { // #15288
+        check("struct W { std::vector<int> v; W flip() const; };\n"
+              "W w[2];\n"
+              "void f(W m) {\n"
+              "    for (int i = 0; i < 2; i++) {\n"
+              "        const bool first = (i == 0);\n"
+              "        if (first) {\n"
+              "            w[i] = m.flip();\n"
+              "        } else {\n"
+              "            w[i] = std::move(m);\n"
+              "        }\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct W { std::vector<int> v; };\n"
+              "W w[2];\n"
+              "void f(W m) {\n"
+              "    for (int i = 0; i < 2; i++) {\n"
+              "        w[i] = std::move(m);\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:5:26]: (warning) Access of moved variable 'm'. [accessMoved]\n", errout_str());
     }
 
     void moveAndAssign1() {
