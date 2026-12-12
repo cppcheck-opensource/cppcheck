@@ -7361,6 +7361,32 @@ private:
             "[test.cpp:4:26] -> [test.cpp:5:7] -> [test.cpp:3:22] -> [test.cpp:6:13]: (error) Using pointer to local variable 'v' that may be invalid. [invalidContainer]\n",
             errout_str());
 
+        check("constexpr const int* first(const std::vector<int>& v [[clang::lifetimebound]]);\n"
+              "int f() {\n"
+              "    std::vector<int> v = {1};\n"
+              "    const int* p = first(v);\n"
+              "    v.push_back(1);\n"
+              "    return *p;\n"
+              "}\n",
+              dinit(CheckOptions, $.inconclusive = true));
+        ASSERT_EQUALS(
+            "[test.cpp:4:26] -> [test.cpp:5:7] -> [test.cpp:3:22] -> [test.cpp:6:13]: (error) Using pointer to local variable 'v' that may be invalid. [invalidContainer]\n",
+            errout_str());
+
+        check("struct S {\n"
+              "    constexpr static const int& front(const std::vector<int>& v [[clang::lifetimebound]]);\n"
+              "};\n"
+              "int f() {\n"
+              "    std::vector<int> v = {1};\n"
+              "    const int& r = S::front(v);\n"
+              "    v.push_back(1);\n"
+              "    return r;\n"
+              "}\n",
+              dinit(CheckOptions, $.inconclusive = true));
+        ASSERT_EQUALS(
+            "[test.cpp:6:18] -> [test.cpp:6:23] -> [test.cpp:7:7] -> [test.cpp:8:12]: (error) Reference to v that may be invalid. [invalidContainerReference]\n",
+            errout_str());
+
         check("std::vector<int>::const_iterator iter(const std::vector<int>& v [[clang::lifetimebound]]);\n"
               "int f() {\n"
               "    std::vector<int> v = {1};\n"

@@ -1510,6 +1510,13 @@ static const Token* skipSameType(const Token* typeTok, const Token* argTok)
     return nullptr;
 }
 
+static const Token* skipDeclSpecifiers(const Token* tok)
+{
+    while (Token::Match(tok, "const|volatile|constexpr|consteval|static|extern|virtual|friend"))
+        tok = tok->next();
+    return tok;
+}
+
 static bool isSameTemplateArg(const Token* tok1, const Token* tok2)
 {
     if (!tok1 || !tok2)
@@ -1535,7 +1542,7 @@ static bool returnsElementOf(const Function* f, const ValueType& container, cons
     if (!container.containerTypeToken)
         return container.container->stdStringLike && result.pointer == 0 &&
                (result.type == ValueType::Type::CHAR || result.type == ValueType::Type::WCHAR_T);
-    const Token* tok = skipCV(skipSameType(f->retDef, container.containerTypeToken));
+    const Token* tok = skipCV(skipSameType(skipDeclSpecifiers(f->retDef), container.containerTypeToken));
     if (!tok || tok->str() != (reference ? "&" : "*"))
         return false;
     tok = skipCV(tok->next());
