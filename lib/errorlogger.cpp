@@ -241,6 +241,7 @@ ErrorMessage::ErrorMessage(const tinyxml2::XMLElement * const errmsg)
                 callStack.front().setfile(file);
         } else if (std::strcmp(name,"symbol")==0) {
             mSymbolNames += e->GetText();
+            mSymbolNames += '\n';
         }
     }
 }

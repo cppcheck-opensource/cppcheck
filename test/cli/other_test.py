@@ -3794,6 +3794,69 @@ def test_suppress_unmatched_wildcard_cached(tmp_path):  # #14585
     assert stderr.splitlines() == stderr_exp
 
 
+def __test_suppress_xml_symbolname(tmp_path, extra_args):
+    test_file = tmp_path / 'test.cpp'
+    with open(test_file, 'wt') as f:
+        f.write(
+"""struct Base {
+    void init() {}
+};
+struct Derived : Base {
+    void init() {}
+};
+""")
+
+    suppr_file = tmp_path / 'suppr.xml'
+    with open(suppr_file, 'wt') as f:
+        f.write(
+"""<?xml version="1.0"?>
+<suppressions>
+  <suppress>
+    <id>duplInheritedMember</id>
+    <symbolName>init</symbolName>
+  </suppress>
+</suppressions>
+""")
+
+    args = [
+        '-q',
+        '--template=simple',
+        '--enable=warning',
+        '--suppress-xml={}'.format(suppr_file),
+        str(test_file)
+    ]
+
+    args += extra_args
+
+    exitcode, stdout, stderr = cppcheck(args)
+    assert exitcode == 0, stdout
+    assert stdout.splitlines() == []
+    assert stderr.splitlines() == []
+
+
+def test_suppress_xml_symbolname(tmp_path):
+    __test_suppress_xml_symbolname(tmp_path, ['-j1'])
+
+
+def test_suppress_xml_symbolname_j(tmp_path):
+    __test_suppress_xml_symbolname(tmp_path, ['-j2'])
+
+
+def test_suppress_xml_symbolname_builddir_cached(tmp_path):
+    build_dir = tmp_path / 'b1'
+    os.mkdir(build_dir)
+    __test_suppress_xml_symbolname(tmp_path, ['--cppcheck-build-dir={}'.format(build_dir), '-j1'])
+    __test_suppress_xml_symbolname(tmp_path, ['--cppcheck-build-dir={}'.format(build_dir), '-j1'])
+
+
+def test_suppress_xml_symbolname_builddir_j_cached(tmp_path):
+    # the symbol names of results loaded from the build dir must still match the suppression
+    build_dir = tmp_path / 'b1'
+    os.mkdir(build_dir)
+    __test_suppress_xml_symbolname(tmp_path, ['--cppcheck-build-dir={}'.format(build_dir), '-j2'])
+    __test_suppress_xml_symbolname(tmp_path, ['--cppcheck-build-dir={}'.format(build_dir), '-j2'])
+
+
 def test_suppress_unmatched_wildcard_unchecked(tmp_path):
     # make sure that unmatched wildcards suppressions are reported if files matching the expressions were processesd
     # but isSuppressed() has never been called (i.e. no findings in file at all)
