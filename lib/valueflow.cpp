@@ -1802,7 +1802,7 @@ static std::vector<ValueFlow::LifetimeToken> getLifetimeBoundTokens(const Token*
                 if (isInteriorLifetimeKind(getLifetimeBoundKind(boundArg.relation, isInteriorLifetimeToken(lt))))
                     lt.addressOf = false;
             }
-        } else if (boundArg.param) {
+        } else {
             const LifetimeBoundByValKind byValKind{boundArg.relation, false};
             for (const ValueFlow::Value& v : boundArg.tok->values()) {
                 if (!v.isLocalLifetimeValue())
@@ -1814,10 +1814,13 @@ static std::vector<ValueFlow::LifetimeToken> getLifetimeBoundTokens(const Token*
                     getLifetimeTokens(v.tokvalue, escape, std::move(er), pred, settings, depth - 1);
                 if (isInteriorLifetimeKind(byValKind(v.lifetimeKind)))
                     vallts = ValueFlow::LifetimeToken::setAddressOf(std::move(vallts), false);
+                if (v.isInconclusive())
+                    vallts = ValueFlow::LifetimeToken::setInconclusive(std::move(vallts), true);
                 arglts.insert(arglts.end(), vallts.cbegin(), vallts.cend());
             }
         }
-        arglts = ValueFlow::LifetimeToken::setInconclusive(std::move(arglts), boundArgs.size() > 1);
+        if (boundArgs.size() > 1)
+            arglts = ValueFlow::LifetimeToken::setInconclusive(std::move(arglts), true);
         result.insert(result.end(), arglts.cbegin(), arglts.cend());
     }
     return result;
