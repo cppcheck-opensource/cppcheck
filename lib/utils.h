@@ -397,6 +397,20 @@ CPPCHECKLIB void findAndReplace(std::string &source, const std::string &searchFo
  */
 CPPCHECKLIB std::string replaceEscapeSequences(const std::string &source);
 
+/**
+ * Quote an argument so that the shell which executes a command line passes it
+ * on unmodified, i.e. without performing substitutions or word splitting.
+ * @param arg The argument to quote
+ */
+CPPCHECKLIB std::string shellQuote(const std::string &arg);
+
+/**
+ * Split a command line into arguments the way the shell would, i.e. at the
+ * unquoted spaces, and remove the quotes.
+ * @param args The command line to split
+ */
+CPPCHECKLIB std::vector<std::string> splitShellArgs(const std::string &args);
+
 namespace cppcheck
 {
     NORETURN inline void unreachable()

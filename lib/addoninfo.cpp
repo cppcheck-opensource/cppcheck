@@ -221,29 +221,6 @@ std::string AddonInfo::getAddonInfo(const std::string &fileName, const std::stri
     return parseAddonInfo(*this, json, fileName, exename);
 }
 
-// split the args like the shell running the addon, quotes only (no escapes or variables)
-static std::vector<std::string> splitArgs(const std::string &args) {
-#ifdef _WIN32
-    const std::string quotes = "\"";
-#else
-    // popen() runs /bin/sh, which also removes single quotes
-    const std::string quotes = "\"\'";
-#endif
-    std::vector<std::string> ret(1);
-    char quote = '\0';
-    for (const char c : args) {
-        if (quote == '\0' && quotes.find(c) != std::string::npos)
-            quote = c;
-        else if (c == quote)
-            quote = '\0';
-        else if (c == ' ' && quote == '\0')
-            ret.emplace_back();
-        else
-            ret.back() += c;
-    }
-    return ret;
-}
-
 void AddonInfo::initContentHash() {
     contentHash.clear();
     if (!jsonFile.empty())
@@ -253,7 +230,7 @@ void AddonInfo::initContentHash() {
     if (!executable.empty())
         contentHash += hashFileContent(executable);
     // files referenced as OPTION=FILE in args, e.g. --rule-texts=FILE
-    for (const std::string &arg : splitArgs(args)) {
+    for (const std::string &arg : splitShellArgs(args)) {
         const std::string::size_type pos = arg.find('=');
         if (pos == std::string::npos)
             continue;

@@ -864,6 +864,71 @@ extern void f()
     assert stderr == '{}:4:28: style: String concatenation in array initialization, missing comma? [misc-stringConcatInArrayInit]\n'.format(test_file)
 
 
+@pytest.mark.skipif(sys.platform == 'win32', reason='command substitution is a POSIX shell feature')
+def test_addon_file_name_command_substitution(tmp_path):
+    # the name of the file being checked must not be interpreted by the shell which runs the addon
+    addon_file = tmp_path / 'addon1.py'
+    with open(addon_file, 'wt'):
+        pass
+
+    test_file = tmp_path / 'a$(touch marker.txt).c'
+    with open(test_file, 'wt') as f:
+        f.write('void f() {}\n')
+
+    args = [
+        '--addon={}'.format(addon_file),
+        str(test_file)
+    ]
+
+    exitcode, stdout, stderr = cppcheck(args, cwd=str(tmp_path))
+    assert exitcode == 0, stdout if stdout else stderr
+    assert stdout.splitlines() == [
+        'Checking {} ...'.format(test_file)
+    ]
+    assert stderr == ''
+    assert not (tmp_path / 'marker.txt').exists()
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='single quotes are not quotes for cmd.exe')
+@pytest.mark.parametrize('name', ['x" --injected "y.c', "it's.c"])
+def test_addon_file_name_quotes(tmp_path, name):
+    # quotes in the name of the file being checked must neither add arguments nor be removed
+    addon_file = tmp_path / 'addon1.py'
+    with open(addon_file, 'wt') as f:
+        f.write("""
+import sys
+with open(sys.argv[0] + '.argv', 'wt') as f:
+    f.write('\\n'.join(sys.argv[1:]))
+""")
+
+    # the file is given via its folder because a path with a quote in it cannot be passed on the command line
+    src_dir = tmp_path / 'src'
+    os.mkdir(str(src_dir))
+    test_file = src_dir / name
+    with open(test_file, 'wt') as f:
+        f.write('void f() {}\n')
+
+    args = [
+        '-q',
+        '--addon={}'.format(addon_file),
+        '--no-cppcheck-build-dir',  # the dump file is only named after the checked file without a build dir
+        str(src_dir)
+    ]
+
+    exitcode, stdout, stderr = cppcheck(args, cwd=str(tmp_path))
+    assert exitcode == 0, stdout if stdout else stderr
+    assert stdout == ''
+    assert stderr == ''
+
+    with open(str(addon_file) + '.argv', 'rt') as f:
+        addon_args = f.read().split('\n')
+    assert len(addon_args) == 2, addon_args
+    assert addon_args[0] == '--cli'
+    # the dump file name is the name of the checked file plus ".<pid>.dump"
+    assert addon_args[1].startswith(str(test_file) + '.')
+    assert addon_args[1].endswith('.dump')
+
+
 def test_invalid_addon_json(tmpdir):
     addon_file = os.path.join(tmpdir, 'addon1.json')
     with open(addon_file, 'wt') as f:
