@@ -51,10 +51,10 @@ from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 # Version scheme (MAJOR.MINOR.PATCH) should orientate on "Semantic Versioning" https://semver.org/
-SERVER_VERSION = '2.1.0'
+SERVER_VERSION = '2.2.0'
 
 # TODO: fetch from GitHub tags
-OLD_VERSION = '2.22.0'
+OLD_VERSION = '2.23.0'
 
 HEAD_MARKER = 'head results:'
 INFO_MARKER = 'info messages:'
