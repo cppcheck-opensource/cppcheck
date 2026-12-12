@@ -323,7 +323,9 @@ bool Settings::isEnabled(const ValueFlow::Value *value, bool inconclusiveCheck) 
 
 void Settings::loadSummaries()
 {
-    Summaries::loadReturn(buildDir, summaryReturn);
+    std::set<std::string> functions;
+    Summaries::loadReturn(buildDir, functions);
+    summaryReturn = std::make_shared<const std::set<std::string>>(std::move(functions));
 }
 
 void Settings::setCheckLevel(CheckLevel level)
