@@ -316,6 +316,7 @@ private:
         TEST_CASE(requires4);
         TEST_CASE(requires5);
         TEST_CASE(requires6);
+        TEST_CASE(requires7);
 
         TEST_CASE(explicitBool1);
         TEST_CASE(explicitBool2);
@@ -6753,6 +6754,48 @@ private:
                                 "void g ( ) const { } "
                                 "} ;";
         ASSERT_EQUALS(expected, tok(code));
+    }
+
+    void requires7() { // #15296
+        const char code[] = "template <class T>\n"
+                            "struct S {\n"
+                            "    auto f() -> int requires A<T> || B<T> { return 0; }\n"
+                            "    auto g() -> S & requires (A<T> || B<T>) { return *this; }\n"
+                            "    auto h() -> std::vector<T> * requires A<T>;\n"
+                            "    auto i(T t) -> decltype(t) & requires A<T> || B<T>;\n"
+                            "    auto j() noexcept(true) -> int requires A<T> || B<T>;\n"
+                            "};";
+        const char expected[] = "template < class T > "
+                                "struct S { "
+                                "auto f ( ) . int { return 0 ; } "
+                                "auto g ( ) . S & { return * this ; } "
+                                "auto h ( ) . std :: vector < T > * ; "
+                                "auto i ( T t ) . decltype ( t ) & ; "
+                                "auto j ( ) noexcept ( true ) . int ; "
+                                "} ;";
+        ASSERT_EQUALS(expected, tok(code));
+
+        // requires-expression after a member access
+        const char code2[] = "template <class T> bool f(P* p, P** a, void* q) {\n"
+                             "    return p->x && requires (T t) { t.foo(); } &&\n"
+                             "           a[0]->x && requires (T t) { t.foo(); } &&\n"
+                             "           (*a)->x && requires (T t) { t.foo(); } &&\n"
+                             "           static_cast<P*>(q)->x && requires (T t) { t.foo(); } &&\n"
+                             "           sizeof (*a)->x && requires (T t) { t.foo(); };\n"
+                             "}";
+        const char expected2[] = "template < class T > bool f ( P * p , P * * a , void * q ) { "
+                                 "return p . x && requires ( T t ) { t . foo ( ) ; } && "
+                                 "a [ 0 ] . x && requires ( T t ) { t . foo ( ) ; } && "
+                                 "( * a ) . x && requires ( T t ) { t . foo ( ) ; } && "
+                                 "static_cast < P * > ( q ) . x && requires ( T t ) { t . foo ( ) ; } && "
+                                 "sizeof ( * a ) . x && requires ( T t ) { t . foo ( ) ; } ; "
+                                 "}";
+        ASSERT_EQUALS(expected2, tok(code2));
+
+        // lambda
+        const char code3[] = "template <class T> void g() { auto l = [](int x) -> int requires A<T> || B<T> { return x; }; }";
+        const char expected3[] = "template < class T > void g ( ) { auto l ; l = [ ] ( int x ) . int { return x ; } ; }";
+        ASSERT_EQUALS(expected3, tok(code3));
     }
 
     void explicitBool1() {

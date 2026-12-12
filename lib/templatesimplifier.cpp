@@ -63,6 +63,51 @@ static Token *skipRequires(Token *tok)
     return tok;
 }
 
+// is tok the last token of a trailing return type, as in 'auto f() -> T & requires C<T>'?
+static bool isTrailingReturnTypeEnd(const Token *tok)
+{
+    // It is if the tokens from tok backwards form a type that starts right after a '->', and that
+    // '->' comes after the parameter list (or a specifier following it). A '->' after an object,
+    // as in 'p->x', is a member access instead.
+
+    // walk back over the type: names, '::', '&', '&&', '*', template arguments '<..>' and 'decltype(..)'.
+    // The loop stops at the first token that cannot be part of the type, the token before the type.
+    while (Token::Match(tok, "%name%|::|&|&&|*|>|)")) {
+        if (tok->str() == ">") {
+            // skip the template arguments ('<' and '>' are not linked yet)
+            tok = tok->findOpeningBracket();
+            if (!tok)
+                return false;
+        } else if (tok->str() == ")") {
+            // only 'decltype(..)' ends a type with ')', skip it
+            if (!Token::simpleMatch(tok->link()->previous(), "decltype"))
+                return false;
+            tok = tok->link()->previous();
+        }
+        tok = tok->previous();
+    }
+    // the type must follow '->' (already simplified to '.')
+    if (!tok || tok->str() != "." || tok->originalName() != "->")
+        return false;
+    // a trailing return type follows a specifier or the parameter list, a member access follows an object
+    const Token *prev = tok->previous();
+    if (Token::Match(prev, "const|volatile|noexcept|mutable|&|&&"))
+        return true;
+    if (!Token::simpleMatch(prev, ")"))
+        return false;
+    // the '(' of a parameter list follows the function name, 'noexcept', template parameters or a lambda
+    // introducer, the '(' of an object as in '(*p)->x' follows an operator or a keyword like 'return' or 'sizeof'.
+    // A call result as in 'f()->x' is not told apart.
+    const Token *beforeParen = prev->link()->previous();
+    if (Token::simpleMatch(beforeParen, ">")) {
+        // the '>' closes template parameters as in '[]<class U>(U u)', or a cast as in 'static_cast<P*>(q)->x'
+        const Token *opening = beforeParen->findOpeningBracket();
+        return opening && !Token::Match(opening->previous(), "static_cast|dynamic_cast|reinterpret_cast|const_cast");
+    }
+    return Token::Match(beforeParen, "%name%|]") &&
+           !Token::Match(beforeParen, "return|throw|co_return|co_yield|co_await|sizeof|alignof|typeid|delete");
+}
+
 namespace {
     class FindToken {
     public:
@@ -3844,7 +3889,8 @@ void TemplateSimplifier::simplifyTemplates(const std::time_t maxtime)
         // Remove concepts/requires
         // TODO concepts are not removed yet
         for (Token *tok = mTokenList.front(); tok; tok = tok->next()) {
-            if (!Token::Match(tok, ")|>|>>|const|noexcept requires %name%|("))
+            if (!Token::Match(tok, ")|>|>>|const|noexcept requires %name%|(") &&
+                !(Token::Match(tok, "%name%|&|&&|* requires %name%|(") && isTrailingReturnTypeEnd(tok)))
                 continue;
             const Token* end = skipRequires(tok->next());
             if (end)
