@@ -2,6 +2,7 @@ import errno
 import logging
 import os
 import select
+import shutil
 import subprocess
 import time
 import tempfile
@@ -89,6 +90,18 @@ def __lookup_cppcheck_exe():
         exe_path = os.path.abspath(exe_path)
         print("using '{}'".format(exe_path))
     return exe_path
+
+
+def copy_cppcheck_exe(dest_dir, copy_cfg=True):
+    """Copy the cppcheck executable to dest_dir and return the path of the copy."""
+    exe = __lookup_cppcheck_exe()
+    bin_dir = os.path.dirname(exe)
+    exe_copy = shutil.copy2(exe, dest_dir)
+    if sys.platform == 'win32':
+        shutil.copy2(os.path.join(bin_dir, 'cppcheck-core.dll'), dest_dir)
+    if copy_cfg:
+        shutil.copytree(os.path.join(bin_dir, 'cfg'), os.path.join(dest_dir, 'cfg'))
+    return exe_copy
 
 
 def __run_subprocess_tty(args, env=None, cwd=None, timeout=None):
