@@ -62,13 +62,15 @@ long __stdcall MyOleObject::XMyInterface::QueryInterface(REFIID iid, void** ppvO
     return 0;
 }
 
-class MyOleObject2 {
+class MyOleObject2 : public CCmdTarget {
 public:
     MyOleObject2() {
-        USE_INTERFACE_PART(MyInterface2)
+        // only for parts declared with END_INTERFACE_PART_OPTIONAL
+        USE_INTERFACE_PART(MyInterface3)
         USE_INTERFACE_PART_STD(MyInterface3)
     }
     unsigned long m_refCount = 0;
+    IUnknown* m_pAggregate = nullptr;
 
     DECLARE_INTERFACE_MAP()
     BEGIN_INTERFACE_PART_DERIVE(MyInterface2, IUnknown)
