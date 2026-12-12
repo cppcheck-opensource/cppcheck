@@ -4069,6 +4069,42 @@ private:
             "[test.cpp:1:51] -> [test.cpp:5:12] -> [test.cpp:9:12] -> [test.cpp:9:13]: (error) Reference to local variable returned. [returnReference]\n",
             errout_str());
 
+        // An argument that the function body returns is followed once
+        check("const int& pass(const int& x [[clang::lifetimebound]]) { return x; }\n"
+              "const int& f() {\n"
+              "    int a = 0;\n"
+              "    return pass(pass(a));\n"
+              "}\n");
+        ASSERT_EQUALS(
+            "[test.cpp:1:54] -> [test.cpp:1:65] -> [test.cpp:4:12] -> [test.cpp:1:54] -> [test.cpp:1:65] -> [test.cpp:4:17] -> [test.cpp:4:16]: (error) Reference to local variable returned. [returnReference]\n",
+            errout_str());
+
+        check("struct S {\n"
+              "    int x;\n"
+              "    S& self() [[clang::lifetimebound]] { return *this; }\n"
+              "};\n"
+              "int& f() {\n"
+              "    S s;\n"
+              "    return s.self().self().x;\n"
+              "}\n");
+        ASSERT_EQUALS(
+            "[test.cpp:3:49] -> [test.cpp:7:21] -> [test.cpp:3:49] -> [test.cpp:7:14] -> [test.cpp:7:27]: (error) Reference to local variable returned. [returnReference]\n",
+            errout_str());
+
+        check("const int& pick(const int& x [[clang::lifetimebound]], const int& y [[clang::lifetimebound]], bool b) {\n"
+              "    if (b)\n"
+              "        return x;\n"
+              "    return x;\n"
+              "}\n"
+              "const int& f(bool b) {\n"
+              "    int a = 0;\n"
+              "    static int s = 0;\n"
+              "    return pick(pick(s, a, b), s, b);\n"
+              "}\n");
+        ASSERT_EQUALS(
+            "[test.cpp:1:54] -> [test.cpp:3:16] -> [test.cpp:9:12] -> [test.cpp:9:17] -> [test.cpp:9:16]: (error, inconclusive) Reference to local variable returned. [returnReference]\n",
+            errout_str());
+
         check("const char* get(const std::string& s);\n"
               "struct View {\n"
               "    View(const std::string& s [[clang::lifetimebound]], const int* q) : mq(q) { mp = get(s); }\n"

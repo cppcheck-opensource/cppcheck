@@ -1749,10 +1749,34 @@ static std::vector<ValueFlow::LifetimeToken> getLifetimeTokens(const Token* tok,
                                                                const Settings& settings,
                                                                int depth = 20);
 
-// The lifetimes that the reference returned by the call at tok has from the lifetimebound attribute
+// The lifetimes of an argument of a call, without the error path that leads to the argument
+struct ArgLifetimeTokens {
+    const Token* tok;
+    std::vector<ValueFlow::LifetimeToken> lts;
+};
+
+static const ArgLifetimeTokens* findArgLifetimeTokens(const std::vector<ArgLifetimeTokens>& args, const Token* tok)
+{
+    const auto it = std::find_if(args.cbegin(), args.cend(), [&](const ArgLifetimeTokens& arg) {
+        return arg.tok == tok;
+    });
+    return it == args.cend() ? nullptr : &*it;
+}
+
+static std::vector<ValueFlow::LifetimeToken> prependErrorPath(std::vector<ValueFlow::LifetimeToken> lts,
+                                                              const ErrorPath& errorPath)
+{
+    for (ValueFlow::LifetimeToken& lt : lts)
+        lt.errorPath.insert(lt.errorPath.begin(), errorPath.cbegin(), errorPath.cend());
+    return lts;
+}
+
+// The lifetimes that the reference returned by the call at tok has from the lifetimebound attribute.
+// An argument in followedArgs is not followed again, otherwise nested calls take exponential time.
 template<class Predicate>
 static std::vector<ValueFlow::LifetimeToken> getLifetimeBoundTokens(const Token* tok,
-                                                                    const Function* f,
+                                                                    const std::vector<LifetimeBoundArg>& boundArgs,
+                                                                    const std::vector<ArgLifetimeTokens>& followedArgs,
                                                                     bool escape,
                                                                     const ErrorPath& errorPath,
                                                                     Predicate pred,
@@ -1760,7 +1784,6 @@ static std::vector<ValueFlow::LifetimeToken> getLifetimeBoundTokens(const Token*
                                                                     int depth)
 {
     std::vector<ValueFlow::LifetimeToken> result;
-    const std::vector<LifetimeBoundArg> boundArgs = getLifetimeBoundArgs(tok->previous(), f);
     for (const LifetimeBoundArg& boundArg : boundArgs) {
         const std::string argExpr = boundArg.tok->expressionString();
         const ErrorPathItem errorPathItem{
@@ -1771,7 +1794,10 @@ static std::vector<ValueFlow::LifetimeToken> getLifetimeBoundTokens(const Token*
         if (boundArg.byRef) {
             ErrorPath er = errorPath;
             er.push_back(errorPathItem);
-            arglts = getLifetimeTokens(boundArg.tok, escape, std::move(er), pred, settings, depth - 1);
+            if (const ArgLifetimeTokens* followed = findArgLifetimeTokens(followedArgs, boundArg.tok))
+                arglts = prependErrorPath(followed->lts, er);
+            else
+                arglts = getLifetimeTokens(boundArg.tok, escape, std::move(er), pred, settings, depth - 1);
             for (ValueFlow::LifetimeToken& lt : arglts) {
                 if (isInteriorLifetimeKind(getLifetimeBoundKind(boundArg.relation, isInteriorLifetimeToken(lt))))
                     lt.addressOf = false;
@@ -1875,8 +1901,8 @@ static std::vector<ValueFlow::LifetimeToken> getLifetimeTokens(const Token* tok,
         if (f) {
             if (!Function::returnsReference(f))
                 return {{tok, std::move(errorPath)}};
-            std::vector<ValueFlow::LifetimeToken> boundlts =
-                getLifetimeBoundTokens(tok, f, escape, errorPath, pred, settings, depth);
+            const std::vector<LifetimeBoundArg> boundArgs = getLifetimeBoundArgs(tok->previous(), f);
+            std::vector<ArgLifetimeTokens> followedArgs;
             std::vector<ValueFlow::LifetimeToken> result;
             std::vector<const Token*> returns = Function::findReturns(f);
             for (const Token* returnTok : returns) {
@@ -1890,11 +1916,11 @@ static std::vector<ValueFlow::LifetimeToken> getLifetimeTokens(const Token* tok,
                     if (argvar && argvar->isArgument() && (argvar->isReference() || argvar->isRValueReference())) {
                         const int n = getArgumentPos(argvar, f);
                         if (n < 0)
-                            return boundlts;
+                            return getLifetimeBoundTokens(tok, boundArgs, followedArgs, escape, errorPath, pred, settings, depth);
                         std::vector<const Token*> args = getArguments(tok->previous());
                         // TODO: Track lifetimes of default parameters
                         if (n >= args.size())
-                            return boundlts;
+                            return getLifetimeBoundTokens(tok, boundArgs, followedArgs, escape, errorPath, pred, settings, depth);
                         argTok = args[n];
                         lt.errorPath.emplace_back(returnTok, "Return reference.");
                         lt.errorPath.emplace_back(tok->previous(), "Called function passing '" + argTok->expressionString() + "'.");
@@ -1909,16 +1935,21 @@ static std::vector<ValueFlow::LifetimeToken> getLifetimeTokens(const Token* tok,
                                                   "Calling member function on '" + argTok->expressionString() + "'.");
                     }
                     if (argTok) {
-                        std::vector<ValueFlow::LifetimeToken> arglts = ValueFlow::LifetimeToken::setInconclusive(
-                            getLifetimeTokens(argTok, escape, std::move(lt.errorPath), pred, settings, depth - returns.size()),
-                            returns.size() > 1);
+                        std::vector<ValueFlow::LifetimeToken> arglts =
+                            getLifetimeTokens(argTok, escape, ErrorPath{}, pred, settings, depth - returns.size());
+                        if (!boundArgs.empty())
+                            followedArgs.push_back({argTok, arglts});
+                        arglts = ValueFlow::LifetimeToken::setInconclusive(prependErrorPath(std::move(arglts), lt.errorPath),
+                                                                           returns.size() > 1);
                         for (ValueFlow::LifetimeToken& arglt : arglts)
                             arglt.addressOf = arglt.addressOf && returnsObject;
                         result.insert(result.end(), arglts.cbegin(), arglts.cend());
                     }
                 }
             }
-            return addLifetimeBoundTokens(std::move(result), boundlts);
+            return addLifetimeBoundTokens(
+                std::move(result),
+                getLifetimeBoundTokens(tok, boundArgs, followedArgs, escape, errorPath, pred, settings, depth));
         }
         if (Token::Match(tok->tokAt(-2), ". %name% (") && tok->tokAt(-2)->originalName() != "->" && astIsContainer(tok->tokAt(-2)->astOperand1())) {
             const Library::Container* library = getLibraryContainer(tok->tokAt(-2)->astOperand1());
