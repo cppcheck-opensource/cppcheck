@@ -303,6 +303,7 @@ void CheckBufferOverrunImpl::arrayIndex()
     logChecker("CheckBufferOverrun::arrayIndex");
 
     for (const Token *tok = mTokenizer->tokens(); tok; tok = tok->next()) {
+        tok = skipUnreachableBranch(tok);
         if (tok->str() != "[")
             continue;
         const Token *array = tok->astOperand1();
@@ -490,6 +491,7 @@ void CheckBufferOverrunImpl::pointerArithmetic()
     logChecker("CheckBufferOverrun::pointerArithmetic"); // portability
 
     for (const Token *tok = mTokenizer->tokens(); tok; tok = tok->next()) {
+        tok = skipUnreachableBranch(tok);
         if (!Token::Match(tok, "+|-"))
             continue;
         if (!tok->valueType() || tok->valueType()->pointer == 0)
@@ -737,6 +739,7 @@ void CheckBufferOverrunImpl::bufferOverflow()
     const SymbolDatabase *symbolDatabase = mTokenizer->getSymbolDatabase();
     for (const Scope * scope : symbolDatabase->functionScopes) {
         for (const Token *tok = scope->bodyStart; tok != scope->bodyEnd; tok = tok->next()) {
+            tok = skipUnreachableBranch(tok);
             if (!Token::Match(tok, "%name% (") || Token::simpleMatch(tok, ") {"))
                 continue;
             if (!mSettings.library.hasminsize(tok))
@@ -1173,6 +1176,7 @@ void CheckBufferOverrunImpl::objectIndex()
     const SymbolDatabase *symbolDatabase = mTokenizer->getSymbolDatabase();
     for (const Scope *functionScope : symbolDatabase->functionScopes) {
         for (const Token *tok = functionScope->bodyStart; tok != functionScope->bodyEnd; tok = tok->next()) {
+            tok = skipUnreachableBranch(tok);
             if (!Token::simpleMatch(tok, "["))
                 continue;
             const Token *obj = tok->astOperand1();
@@ -1282,12 +1286,21 @@ static bool isVLAIndex(const Token* tok)
     return isVLAIndex(tok->astOperand1()) || isVLAIndex(tok->astOperand2());
 }
 
+static bool isInUnreachableBranch(const Scope* scope)
+{
+    for (; scope; scope = scope->nestedIn) {
+        if (skipUnreachableBranch(scope->bodyStart) != scope->bodyStart)
+            return true;
+    }
+    return false;
+}
+
 void CheckBufferOverrunImpl::negativeArraySize()
 {
     logChecker("CheckBufferOverrun::negativeArraySize");
     const SymbolDatabase* symbolDatabase = mTokenizer->getSymbolDatabase();
     for (const Variable* var : symbolDatabase->variableList()) {
-        if (!var || !var->isArray())
+        if (!var || !var->isArray() || isInUnreachableBranch(var->scope()))
             continue;
         const Token* const nameToken = var->nameToken();
         if (!Token::Match(nameToken, "%var% [") || !nameToken->next()->astOperand2())
@@ -1300,6 +1313,7 @@ void CheckBufferOverrunImpl::negativeArraySize()
 
     for (const Scope* functionScope : symbolDatabase->functionScopes) {
         for (const Token* tok = functionScope->bodyStart; tok != functionScope->bodyEnd; tok = tok->next()) {
+            tok = skipUnreachableBranch(tok);
             if (!tok->isKeyword() || tok->str() != "new" || !tok->astOperand1() || tok->astOperand1()->str() != "[")
                 continue;
             const Token* valOperand = tok->astOperand1()->astOperand2();

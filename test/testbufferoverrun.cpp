@@ -168,6 +168,7 @@ private:
         TEST_CASE(array_index_78);
         TEST_CASE(array_index_79); // #15225
         TEST_CASE(array_index_80);
+        TEST_CASE(array_index_81); // #14992, #14989
         TEST_CASE(array_index_multidim);
         TEST_CASE(array_index_switch_in_for);
         TEST_CASE(array_index_for_in_for);   // FP: #2634
@@ -235,6 +236,7 @@ private:
         TEST_CASE(buffer_overrun_38);
         TEST_CASE(buffer_overrun_39);
         TEST_CASE(buffer_overrun_40);
+        TEST_CASE(buffer_overrun_41);
         TEST_CASE(buffer_overrun_errorpath);
         TEST_CASE(buffer_overrun_bailoutIfSwitch);  // ticket #2378 : bailoutIfSwitch
         TEST_CASE(buffer_overrun_function_array_argument);
@@ -254,6 +256,7 @@ private:
         TEST_CASE(pointer_out_of_bounds_3);
         TEST_CASE(pointer_out_of_bounds_4);
         TEST_CASE(pointer_out_of_bounds_5); // #10227
+        TEST_CASE(pointer_out_of_bounds_6);
         TEST_CASE(pointer_out_of_bounds_sub);
 
         TEST_CASE(strcat1);
@@ -2128,6 +2131,44 @@ private:
         ASSERT_EQUALS("", errout_str());
     }
 
+    void array_index_81()
+    {
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n" // #14992
+              "int f() {\n"
+              "    if constexpr (4 < sizeof(arr) / sizeof(arr[0])) {\n"
+              "        return arr[4];\n"
+              "    } else {\n"
+              "        return -1;\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "int f() {\n"
+              "    if constexpr (4 == sizeof(arr) / sizeof(arr[0])) {\n"
+              "        return arr[4];\n"
+              "    } else {\n"
+              "        return -1;\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:19]: (error) Array 'arr[4]' accessed at index 4, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+
+        check("struct S {\n" // #14989
+              "    int a[10];\n"
+              "};\n"
+              "template <int N>\n"
+              "int g(const S& x) {\n"
+              "    if (N == 7)\n"
+              "        return x.a[N];\n"
+              "    else\n"
+              "        return x.a[N - 17];\n"
+              "}\n"
+              "int f(const S& x) {\n"
+              "    return g<7>(x);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+    }
+
     void array_index_multidim() {
         check("void f()\n"
               "{\n"
@@ -3830,6 +3871,26 @@ private:
         ASSERT_EQUALS("", errout_str());
     }
 
+    void buffer_overrun_41() {
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f(char *p) {\n"
+              "    if constexpr (4 < sizeof(arr)) {\n"
+              "        memcpy(p, arr, 10);\n"
+              "        char buf[2];\n"
+              "        strcpy(buf, \"hello\");\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f(char *p) {\n"
+              "    if constexpr (4 == sizeof(arr)) {\n"
+              "        memcpy(p, arr, 10);\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:19]: (error) Buffer is accessed out of bounds: arr [bufferAccessOutOfBounds]\n", errout_str());
+    }
+
     void buffer_overrun_errorpath() {
         setMultiline();
         Settings s = settings0;
@@ -4341,6 +4402,26 @@ private:
               "    return !((0 && *(\"STRING\" + 14) == 0) || memcmp(str, \"STRING\", 6) == 0);\n"
               "}\n", settings0_p);
         ASSERT_EQUALS("", errout_str());
+    }
+
+    void pointer_out_of_bounds_6() {
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f() {\n"
+              "    if constexpr (4 < sizeof(arr)) {\n"
+              "        const char *p = arr + 10;\n"
+              "        (void)p;\n"
+              "    }\n"
+              "}\n", settings0_p);
+        ASSERT_EQUALS("", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f() {\n"
+              "    if constexpr (4 == sizeof(arr)) {\n"
+              "        const char *p = arr + 10;\n"
+              "        (void)p;\n"
+              "    }\n"
+              "}\n", settings0_p);
+        ASSERT_EQUALS("[test.cpp:4:29]: (portability) Undefined behaviour, pointer arithmetic 'arr+10' is out of bounds. [pointerOutOfBounds]\n", errout_str());
     }
 
     void pointer_out_of_bounds_sub() {
@@ -5736,6 +5817,26 @@ private:
               "    return p;\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:5:14]: (warning, inconclusive) Memory allocation size is negative. [negativeMemoryAllocationSize]\n", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f() {\n"
+              "    if constexpr (4 < sizeof(arr)) {\n"
+              "        int n = -1;\n"
+              "        int *p = new int[n];\n"
+              "        delete [] p;\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f() {\n"
+              "    if constexpr (4 == sizeof(arr)) {\n"
+              "        int n = -1;\n"
+              "        int *p = new int[n];\n"
+              "        delete [] p;\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:5:18]: (error) Memory allocation size is negative. [negativeMemoryAllocationSize]\n", errout_str());
     }
 
     void negativeArraySize() {
@@ -5751,6 +5852,50 @@ private:
               "int b[x?1:-1];\n"
               "int c[x?y:-1];\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f() {\n"
+              "    if constexpr (4 < sizeof(arr)) {\n"
+              "        int n = -1;\n"
+              "        int a[n];\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f() {\n"
+              "    if constexpr (4 == sizeof(arr)) {\n"
+              "        int n = -1;\n"
+              "        int a[n];\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:5:13]: (error) Declaration of array 'a' with negative size is undefined behaviour [negativeArraySize]\n", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f() {\n"
+              "    if constexpr (4 < sizeof(arr)) {\n"
+              "        struct L {\n"
+              "            void g() {\n"
+              "                int n = -1;\n"
+              "                int a[n];\n"
+              "            }\n"
+              "        };\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f() {\n"
+              "    if constexpr (4 == sizeof(arr)) {\n"
+              "        struct L {\n"
+              "            void g() {\n"
+              "                int n = -1;\n"
+              "                int a[n];\n"
+              "            }\n"
+              "        };\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:7:21]: (error) Declaration of array 'a' with negative size is undefined behaviour [negativeArraySize]\n", errout_str());
     }
 
     void pointerAddition1() {
@@ -6254,6 +6399,26 @@ private:
               "    g(q);\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f() {\n"
+              "    if constexpr (4 < sizeof(arr)) {\n"
+              "        int x = 0;\n"
+              "        int *p = &x;\n"
+              "        p[1] = 0;\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("constexpr char arr[] = {'A', 'B', 'C', 'D'};\n"
+              "void f() {\n"
+              "    if constexpr (4 == sizeof(arr)) {\n"
+              "        int x = 0;\n"
+              "        int *p = &x;\n"
+              "        p[1] = 0;\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:5:18] -> [test.cpp:6:10]: (error) The address of variable 'x' is accessed at non-zero index. [objectIndex]\n", errout_str());
     }
 
     void checkPipeParameterSize() { // #3521
