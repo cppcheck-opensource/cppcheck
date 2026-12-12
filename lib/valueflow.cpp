@@ -4870,7 +4870,7 @@ struct ConditionHandler {
                 }
             }
 
-            bool deadBranch[] = {false, false};
+            Analyzer::Result results[2];
             // start token of conditional code
             Token* startTokens[] = {nullptr, nullptr};
             // determine startToken(s)
@@ -4890,14 +4890,17 @@ struct ConditionHandler {
                 if (allowKnown)
                     valueFlowSetConditionToKnown(condTok, values, i == 0);
 
-                Analyzer::Result r = forward(startTokens[i], startTokens[i]->link(), cond.vartok, values, tokenlist, errorLogger, settings);
-                deadBranch[i] = r.terminate == Analyzer::Terminate::Escape;
-                if (r.action.isModified() && !deadBranch[i])
-                    changeBlock = i;
-                if (r.terminate != Analyzer::Terminate::None && r.terminate != Analyzer::Terminate::Escape &&
-                    r.terminate != Analyzer::Terminate::Modified)
-                    bailBlock = i;
+                results[i] = forward(startTokens[i], startTokens[i]->link(), cond.vartok, values, tokenlist, errorLogger, settings);
+                const Analyzer::Terminate terminate = results[i].terminate;
+                if (terminate != Analyzer::Terminate::Escape && terminate != Analyzer::Terminate::Partial) {
+                    if (results[i].action.isModified())
+                        changeBlock = i;
+                    if (terminate != Analyzer::Terminate::None && terminate != Analyzer::Terminate::Modified)
+                        bailBlock = i;
+                }
                 changeKnownToPossible(values);
+                if (terminate == Analyzer::Terminate::Partial)
+                    values.remove_if(std::mem_fn(&ValueFlow::Value::isImpossible));
             }
             if (changeBlock >= 0 && !Token::simpleMatch(top->previous(), "while (")) {
                 if (settings.debugwarnings)
@@ -4920,8 +4923,8 @@ struct ConditionHandler {
             // After conditional code..
             if (Token::simpleMatch(top->link(), ") {")) {
                 Token* after = top->link()->linkAt(1);
-                bool dead_if = deadBranch[0];
-                bool dead_else = deadBranch[1];
+                bool dead_if = results[0].terminate == Analyzer::Terminate::Escape;
+                bool dead_else = results[1].terminate == Analyzer::Terminate::Escape;
                 const Token* unknownFunction = nullptr;
                 if (condTok->astParent() && Token::Match(top->previous(), "while|for ("))
                     dead_if = !isBreakScope(after);
@@ -4993,7 +4996,7 @@ struct ConditionHandler {
                     if (possible) {
                         values.remove_if(std::mem_fn(&ValueFlow::Value::isImpossible));
                         changeKnownToPossible(values);
-                    } else if (allowKnown) {
+                    } else if (allowKnown && results[dead_if ? 1 : 0].terminate != Analyzer::Terminate::Partial) {
                         valueFlowSetConditionToKnown(condTok, values, true);
                         valueFlowSetConditionToKnown(condTok, values, false);
                     }
