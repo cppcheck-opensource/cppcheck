@@ -281,6 +281,11 @@ std::list<FileWithDetails> ThreadHandler::getReCheckFiles(bool all) const
     std::copy_if(mLastFiles.cbegin(), mLastFiles.cend(), std::back_inserter(files), [&](const FileWithDetails &f) {
         return needsReCheck(QString::fromStdString(f.path()), modified, unmodified);
     });
+    for (auto it = mLastFileSettings.cbegin(); it != mLastFileSettings.cend(); ++it) {
+        if (needsReCheck(QString::fromStdString(it->file.path()), modified, unmodified)) {
+            files.push_back(it->file);
+        }
+    }
     return files;
 }
 
