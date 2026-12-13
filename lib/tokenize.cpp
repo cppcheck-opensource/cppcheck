@@ -7432,7 +7432,7 @@ void Tokenizer::simplifyPointerToStandardType()
         return;
 
     for (Token *tok = list.front(); tok; tok = tok->next()) {
-        if (!Token::Match(tok, "& %name% [ 0 ] !!["))
+        if (!Token::Match(tok, "& %name% [ 0 ]") || Token::Match(tok->tokAt(5), ".|["))
             continue;
 
         if (!Token::Match(tok->previous(), "[,(=]"))
