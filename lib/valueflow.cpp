@@ -122,6 +122,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -7468,7 +7469,53 @@ struct ValueFlowPassRunner {
         return false;
     }
 
-    // Number of values in each function scope (same order as symboldatabase.functionScopes)
+    static std::size_t hashValue(const ValueFlow::Value& v)
+    {
+        auto h = static_cast<std::size_t>(v.valueType);
+        const auto combine = [&h](std::size_t x) {
+            h ^= x + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+        };
+        // only the members that are used for the value type, see Value::equalValue
+        switch (v.valueType) {
+        case ValueFlow::Value::ValueType::INT:
+        case ValueFlow::Value::ValueType::CONTAINER_SIZE:
+        case ValueFlow::Value::ValueType::BUFFER_SIZE:
+        case ValueFlow::Value::ValueType::ITERATOR_START:
+        case ValueFlow::Value::ValueType::ITERATOR_END:
+            combine(std::hash<MathLib::bigint>{}(v.intvalue));
+            break;
+        case ValueFlow::Value::ValueType::TOK:
+            combine(std::hash<const Token*>{}(v.tokvalue));
+            break;
+        case ValueFlow::Value::ValueType::FLOAT:
+            combine(std::hash<double>{}(v.floatValue));
+            break;
+        case ValueFlow::Value::ValueType::MOVED:
+            combine(static_cast<std::size_t>(v.moveKind));
+            break;
+        case ValueFlow::Value::ValueType::UNINIT:
+            break;
+        case ValueFlow::Value::ValueType::LIFETIME:
+            combine(std::hash<const Token*>{}(v.tokvalue));
+            combine(static_cast<std::size_t>(v.lifetimeKind));
+            combine(static_cast<std::size_t>(v.lifetimeScope));
+            break;
+        case ValueFlow::Value::ValueType::SYMBOLIC:
+            combine(std::hash<const Token*>{}(v.tokvalue));
+            combine(std::hash<MathLib::bigint>{}(v.intvalue));
+            break;
+        }
+        combine(static_cast<std::size_t>(v.valueKind));
+        combine(static_cast<std::size_t>(v.bound));
+        combine(std::hash<const Token*>{}(v.condition));
+        combine(std::hash<MathLib::bigint>{}(v.varvalue));
+        combine(std::hash<MathLib::bigint>{}(v.path));
+        combine(v.varId);
+        combine(static_cast<std::size_t>(v.conditional));
+        return h;
+    }
+
+    // Hash of the values in each function scope (same order as symboldatabase.functionScopes)
     std::vector<std::size_t> getFunctionValues() const
     {
         const std::vector<const Scope*>& functionScopes = state.symboldatabase().functionScopes;
@@ -7477,8 +7524,14 @@ struct ValueFlowPassRunner {
             const Scope* scope = functionScopes[i];
             if (!scope->bodyStart)
                 continue;
-            for (const Token* tok = scope->bodyStart; tok != scope->bodyEnd; tok = tok->next())
-                result[i] += tok->values().size();
+            std::size_t h = 0;
+            for (const Token* tok = scope->bodyStart; tok != scope->bodyEnd; tok = tok->next()) {
+                const std::size_t tokHash = (2 * reinterpret_cast<std::uintptr_t>(tok)) + 1;
+                h = std::accumulate(tok->values().cbegin(), tok->values().cend(), h, [&](std::size_t sum, const ValueFlow::Value& v) {
+                    return sum + (hashValue(v) * tokHash);
+                });
+            }
+            result[i] = h;
         }
         return result;
     }
