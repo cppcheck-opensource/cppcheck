@@ -3643,7 +3643,8 @@ void CheckOtherImpl::checkIncompleteArrayFill()
                 if ((size != 1 && size != 100 && size != 0) || var->isPointer()) {
                     if (printWarning)
                         incompleteArrayFillError(tok, tok3->expressionString(), tok->str(), false);
-                } else if (var->valueType()->type == ValueType::Type::BOOL && printPortability) // sizeof(bool) is not 1 on all platforms
+                } else if (var->valueType()->type == ValueType::Type::BOOL && printPortability && // sizeof(bool) is not 1 on all platforms
+                           !Token::simpleMatch(args[2]->previous(), "sizeof (")) // sizeof gives the size in bytes
                     incompleteArrayFillError(tok, tok3->expressionString(), tok->str(), true);
             }
         }
