@@ -1712,11 +1712,10 @@ namespace {
             if (!expr->valueType() || expr->valueType()->pointer == 0 || values.size() != 1)
                 return false;
             const ValueFlow::Value& value = values.front();
-            // A pointer from a dynamic_cast is null when the cast fails
-            if (value.dynamicCast)
-                return false;
+            // A possible address can also be null, as the result of a dynamic_cast. The values passed
+            // to a function are made possible as well, since the function can have other callers.
             if (value.isLifetimeValue() && value.lifetimeKind == ValueFlow::Value::LifetimeKind::Address)
-                return true;
+                return value.isKnown() || value.lifetimeScope == ValueFlow::Value::LifetimeScope::SubFunction;
             if (!value.isLifetimeValue() && !value.isTokValue() && !(value.isSymbolicValue() && value.intvalue == 0))
                 return false;
             const Token* tok = value.tokvalue;

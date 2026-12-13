@@ -32,7 +32,6 @@ namespace ValueFlow {
         conditional(false),
         macro(false),
         defaultArg(false),
-        dynamicCast(false),
         intvalue(val),
         varvalue(val),
         condition(c) {

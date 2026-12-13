@@ -55,7 +55,6 @@ namespace ValueFlow
             conditional(false),
             macro(false),
             defaultArg(false),
-            dynamicCast(false),
             intvalue(val),
             varvalue(val),
             wideintvalue(val)
@@ -326,10 +325,7 @@ namespace ValueFlow
         /** Is this value passed as default parameter to the function? */
         bool defaultArg : 1;
 
-        /** Is this value the result of a dynamic_cast, which is null when the cast fails? */
-        bool dynamicCast : 1;
-
-        long long : 3; // padding
+        long long : 4; // padding
 
         /** kind of moved  */
         enum class MoveKind : std::uint8_t { NonMovedVariable, MovedVariable, ForwardedVariable } moveKind = MoveKind::NonMovedVariable;
