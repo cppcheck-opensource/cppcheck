@@ -2269,11 +2269,15 @@ void CheckClassImpl::thisSubtraction()
 
     const Token *tok = mTokenizer->tokens();
     for (;;) {
-        tok = Token::findmatch(tok, "this - %name%");
+        tok = Token::findmatch(tok, "this - %name% !!::");
         if (!tok)
             break;
 
-        if (tok->strAt(-1) != "*")
+        // if x is a known variable that is not a member then "this->x" can't be intended
+        const Token* const rhs = tok->tokAt(2);
+        const Scope* const classScope = tok->valueType() ? tok->valueType()->typeScope : nullptr;
+        const bool isNotMember = rhs->variable() && classScope && !classScope->getVariable(rhs->str());
+        if (tok->strAt(-1) != "*" && !isNotMember)
             thisSubtractionError(tok);
 
         tok = tok->next();
