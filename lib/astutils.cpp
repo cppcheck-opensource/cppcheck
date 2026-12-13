@@ -2041,9 +2041,11 @@ bool isOppositeExpression(const Token * const tok1, const Token * const tok2, co
         return false;
     if (isOppositeCond(true, tok1, tok2, settings, pure, followVar, errors))
         return true;
-    if (tok1->isUnaryOp("-") && !(tok2->astParent() && tok2->astParent()->tokType() == Token::eBitOp))
+    const Token* const parent = tok2->astParent();
+    const bool isBitOp = parent && (parent->tokType() == Token::eBitOp || contains({"&=", "|=", "^="}, parent->str()));
+    if (tok1->isUnaryOp("-") && !isBitOp)
         return isSameExpression(true, tok1->astOperand1(), tok2, settings, pure, followVar, errors);
-    if (tok2->isUnaryOp("-") && !(tok2->astParent() && tok2->astParent()->tokType() == Token::eBitOp))
+    if (tok2->isUnaryOp("-") && !isBitOp)
         return isSameExpression(true, tok2->astOperand1(), tok1, settings, pure, followVar, errors);
     return false;
 }

@@ -9073,6 +9073,20 @@ private:
               "    return true;\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("void f(unsigned int x, unsigned int y, unsigned int z) {\n" // #15342
+              "    x |= -x;\n"
+              "    y &= -y;\n"
+              "    z ^= -z;\n"
+              "    g(x, y, z);\n"
+              "}");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(bool x) {\n"
+              "    x |= !x;\n"
+              "    g(x);\n"
+              "}");
+        ASSERT_EQUALS("[test.cpp:2:7]: (style) Opposite expression on both sides of '|='. [oppositeExpression]\n", errout_str());
     }
 
     void duplicateVarExpression() {
