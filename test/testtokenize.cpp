@@ -4282,6 +4282,11 @@ private:
                       tokenizeAndStringify("foo data[100]; something(&foo[0]);\n", dinit(TokenizeOptions, $.cpp = false)));
         ASSERT_EQUALS("", errout_str());
 
+        // #15437 - no simplification when there is a member access
+        ASSERT_EQUALS("struct S { int x ; } ; void f ( struct S * s ) { g ( & s [ 0 ] . x ) ; }",
+                      tokenizeAndStringify("struct S { int x; }; void f(struct S *s) { g(&s[0].x); }\n", dinit(TokenizeOptions, $.cpp = false)));
+        ASSERT_EQUALS("", errout_str());
+
         // C++: No pointer simplification
         ASSERT_EQUALS("foo data [ 100 ] ; something ( & foo [ 0 ] ) ;",
                       tokenizeAndStringify("foo data[100]; something(&foo[0]);\n"));
