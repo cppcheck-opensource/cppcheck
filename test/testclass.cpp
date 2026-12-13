@@ -9601,6 +9601,18 @@ private:
         ASSERT_EQUALS("[test.cpp:10:17]: (performance) Function 'get2()' should return member 'str' by const reference. [returnByReference]\n",
                       errout_str());
 
+        checkReturnByReference("struct S { std::string str; };\n" // #15343
+                               "struct T {\n"
+                               "    std::string get1(S s) { return s.str; }\n"
+                               "    std::string get2(const S& s) { return s.str; }\n"
+                               "    std::string get3(S* s) { return s->str; }\n"
+                               "    std::string get4(std::vector<S> s) { return s[0].str; }\n"
+                               "    std::string get5() { return m.str; }\n"
+                               "    S m;\n"
+                               "};\n");
+        ASSERT_EQUALS("[test.cpp:7:17]: (performance) Function 'get5()' should return member 'str' by const reference. [returnByReference]\n",
+                      errout_str());
+
         checkReturnByReference("struct S {\n" // #13845
                                "    std::string m;\n"
                                "    std::string get() { return m; }\n"

@@ -3612,6 +3612,8 @@ static const Variable* getSingleReturnVar(const Scope* scope) {
             top = top->astOperand1();
         if (!Token::Match(top, "%var%"))
             return nullptr;
+        if (top->variable() && top->variable()->isArgument())
+            return nullptr;
         tok = tok->astOperand2();
     }
     return tok->variable();
