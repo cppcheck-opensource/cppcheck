@@ -51,7 +51,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 # Version scheme (MAJOR.MINOR.PATCH) should orientate on "Semantic Versioning" https://semver.org/
-SERVER_VERSION = '2.2.0'
+SERVER_VERSION = '2.3.0'
 
 # TODO: fetch from GitHub tags
 OLD_VERSION = '2.23.0'
@@ -1108,12 +1108,30 @@ def clients_report(entries: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     return {k: dict(sorted(v.items())) for k, v in out.items()}
 
 
+def triage_section(lines: Sequence[str]) -> str:
+    """'head': warnings that head reports, 'old': warnings that only the old version reports"""
+    return 'old' if all(is_old_warning(line) for line in lines) else 'head'
+
+
+def triage_listing(results: List[Dict[str, str]], verdict: Optional[str], section: Optional[str],
+                   message_id: Optional[str]) -> List[Dict[str, Any]]:
+    """The triage results that are counted in triage_report, a filter that is None matches everything"""
+    out = []
+    for result in results:
+        lines = triage_lines(result['warning'])
+        item = {'package': package_of_url(result['url']), 'url': result['url'], 'message_id': message_id_of(lines[0]) or '',
+                'section': triage_section(lines), 'warning': result['warning'],
+                'verdict': verdict_of(result['verdict']), 'verdict_text': result['verdict']}
+        if verdict in (None, item['verdict']) and section in (None, item['section']) and message_id in (None, item['message_id']):
+            out.append(item)
+    return sorted(out, key=lambda item: (item['message_id'], item['package'], item['warning']))
+
+
 def triage_report(results: List[Dict[str, str]]) -> Dict[str, Any]:
-    # 'head': warnings that head reports, 'old': warnings that only the old version reports
     counts: Dict[str, Dict[str, Dict[str, Any]]] = {'head': {}, 'old': {}}
     for result in results:
         lines = triage_lines(result['warning'])
-        part = counts['old' if all(is_old_warning(line) for line in lines) else 'head']
+        part = counts[triage_section(lines)]
         item = part.setdefault(message_id_of(lines[0]) or '', {'tp': 0, 'fp': 0, 'other': 0})
         item[verdict_of(result['verdict'])] += 1
 
@@ -1267,6 +1285,18 @@ footer { margin-top: 2em; font-size: 0.8em; color: #777; }
 <h3><a href="{{ p.href }}">{{ p.package }}</a></h3>
 <p class="note">{{ p.url or '' }}{% if p.cppcheck_options %}<br>cppcheck-options: {{ p.cppcheck_options }}{% endif %}</p>
 <pre>{{ p.lines|join('\n') }}</pre>
+{% endfor %}
+{% endblock %}
+''',
+
+    'triage_results.html': r'''{% extends 'base.html' %}
+{% block content %}
+<p>{{ results|length }} triage results.</p>
+{% for r in results %}
+<h3><a href="{{ r.href }}">{{ r.package }}</a></h3>
+<p class="note">{{ r.url }}</p>
+<pre>{{ r.warning }}</pre>
+<p>{{ r.verdict_text }}</p>
 {% endfor %}
 {% endblock %}
 ''',
@@ -1519,6 +1549,10 @@ def create_app(work_path: str, rescan_interval: float = DEFAULT_RESCAN_INTERVAL)
         # not cached: this is cheap and does not depend on the index
         return {'generated': datetime.datetime.now().isoformat(sep=' ', timespec='seconds'), **triage_report(triage.results())}
 
+    def get_triage_results(verdict: Optional[str], section: Optional[str], message_id: Optional[str]) -> Dict[str, Any]:
+        return {'generated': datetime.datetime.now().isoformat(sep=' ', timespec='seconds'),
+                'results': triage_listing(triage.results(), verdict, section, message_id)}
+
     def get_summary(kind: str) -> Dict[str, Any]:
         ids_key = 'head_ids' if kind == 'results' else 'info_ids'
         return report(('summary', kind), lambda: summary_report(index.snapshot(kind), ids_key))
@@ -1649,6 +1683,13 @@ def create_app(work_path: str, rescan_interval: float = DEFAULT_RESCAN_INTERVAL)
         stats = await run_in_threadpool(triage.merge, [r.model_dump() for r in results], packages.contains)
         logger.info('triage results uploaded: %s', stats)
         return stats
+
+    @app.get('/api/v1/triage/results', tags=['triage'])
+    def api_triage_results(verdict: Optional[str] = Query(None, pattern='^(tp|fp|other)$'),
+                           section: Optional[str] = Query(None, pattern='^(head|old)$', description='old: only reported by the old version'),
+                           message_id: Optional[str] = None) -> Dict[str, Any]:
+        """The warnings that have been triaged, with the verdicts."""
+        return get_triage_results(verdict, section, message_id)
 
     @app.get('/api/v1/triage/suggestions', tags=['triage'])
     def api_triage_suggestions() -> Dict[str, Any]:
@@ -1867,20 +1908,41 @@ def create_app(work_path: str, rescan_interval: float = DEFAULT_RESCAN_INTERVAL)
     def html_triage():
         data = get_triage()
 
-        def cells(item: Dict[str, Any]) -> List[Any]:
+        def cells(item: Dict[str, Any], section: str, message_id: Optional[str] = None) -> List[Any]:
+            def count(verdict: str) -> Dict[str, Any]:
+                if not item[verdict]:
+                    return num(0)
+                query = {'verdict': verdict, 'section': section}
+                if message_id is not None:
+                    query['message_id'] = message_id
+                return dict(num(item[verdict]), href='/triage_results.html?' + urllib.parse.urlencode(query))
             ratios = [num('' if item[key] is None else '{:.0%}'.format(item[key])) for key in ('tp_ratio', 'fp_ratio')]
-            return [num(item['tp']), num(item['fp'])] + ratios + [num(item['other'])]
+            return [count('tp'), count('fp')] + ratios + [count('other')]
 
         sections = []
         for key, heading, href in (('head', 'Warnings in head', '/head-'),
                                    ('old', 'Lost warnings (only reported by {})'.format(OLD_VERSION), '/diff-')):
             part = data[key]
-            rows = [[link(mid, href + urllib.parse.quote(mid))] + cells(item) for mid, item in part['message_ids'].items()]
+            rows = [[link(mid, href + urllib.parse.quote(mid))] + cells(item, key, mid) for mid, item in part['message_ids'].items()]
             sections.append({'heading': heading,
                              'columns': ['Message id', num('TP'), num('FP'), num('TP %'), num('FP %'), num('Other')],
-                             'rows': rows, 'footer': ['Total'] + cells(part['total'])})
-        sections[0]['note'] = 'The ratios are calculated from the TP and FP verdicts. Other verdicts (rephrased, not verified, ...) are not included.'
+                             'rows': rows, 'footer': ['Total'] + cells(part['total'], key)})
+        sections[0]['note'] = 'The ratios are calculated from the TP and FP verdicts. Other verdicts (rephrased, not verified, ...) are not included. ' \
+                              'Click on a number to see the warnings and the verdicts.'
         return render('tables.html', 'Triage report', data, [('JSON', '/api/v1/reports/triage')], sections=sections)
+
+    @app.get('/triage_results.html', response_class=HTMLResponse, include_in_schema=False)
+    def html_triage_results(request: Request, verdict: Optional[str] = Query(None, pattern='^(tp|fp|other)$'),
+                            section: Optional[str] = Query(None, pattern='^(head|old)$'), message_id: Optional[str] = None):
+        data = get_triage_results(verdict, section, message_id)
+        title = {'tp': 'True positives', 'fp': 'False positives', 'other': 'Other verdicts', None: 'Triage results'}[verdict]
+        if section == 'old':
+            title += ' (only reported by {})'.format(OLD_VERSION)
+        if message_id is not None:
+            title += ': ' + message_id
+        json_url = '/api/v1/triage/results' + ('?' + request.url.query if request.url.query else '')
+        return render('triage_results.html', title, data, [('Triage report', '/triage.html'), ('JSON', json_url)],
+                      results=[dict(r, href=package_href(r['package'])) for r in data['results']])
 
     @app.get('/head.html', response_class=HTMLResponse, include_in_schema=False)
     def html_head():

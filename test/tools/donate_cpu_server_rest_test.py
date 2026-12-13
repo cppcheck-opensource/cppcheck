@@ -1,5 +1,7 @@
+import html
 from importlib import import_module
 import json
+import re
 import time
 import warnings
 
@@ -331,8 +333,43 @@ def test_triage_report(client):
     }
     assert data['head']['total'] == {'tp': 1, 'fp': 1, 'other': 1, 'tp_ratio': 0.5, 'fp_ratio': 0.5}
     assert list(data['old']['message_ids']) == ['knownConditionTrueFalse']
-    html = client.get('/triage.html').text
-    assert '/head-arrayIndexOutOfBounds' in html and '/diff-knownConditionTrueFalse' in html and '50%' in html
+    text = client.get('/triage.html').text
+    assert '/head-arrayIndexOutOfBounds' in text and '/diff-knownConditionTrueFalse' in text and '50%' in text
+
+
+def test_triage_results(client):
+    upload_triage(client)
+
+    def get(query):
+        return client.get('/api/v1/triage/results' + query).json()['results']
+
+    assert len(get('')) == 4
+    assert get('?verdict=fp&section=head') == [{
+        'package': 'ccc', 'url': PKG_C, 'message_id': 'unknownMacro', 'section': 'head', 'warning': WARNING_MACRO,
+        'verdict': 'fp', 'verdict_text': 'Intentional ; False positive - x'}]
+    assert [r['warning'] for r in get('?verdict=fp&section=old')] == [WARNING_OLD]
+    assert [r['verdict'] for r in get('?message_id=arrayIndexOutOfBounds')] == ['tp', 'other']
+    assert get('?verdict=fp&message_id=arrayIndexOutOfBounds') == []
+    for path in ('/api/v1/triage/results', '/triage_results.html'):
+        assert client.get(path + '?verdict=x').status_code == 422
+        assert client.get(path + '?section=x').status_code == 422
+
+
+def test_triage_results_html(client):
+    upload_triage(client)
+    client.post('/api/v1/triage', json=[triage(WARNING_MACRO, 'False positive - <script>')])
+    # the links in the triage report show as many results as the number that is clicked
+    links = re.findall(r'<a href="(/triage_results[^"]+)">(\d+)</a>', client.get('/triage.html').text)
+    assert len(links) == 8
+    for href, count in links:
+        r = client.get(html.unescape(href))
+        assert r.status_code == 200
+        assert '<p>{} triage results.</p>'.format(count) in r.text
+    text = client.get('/triage_results.html?verdict=fp&section=head&message_id=unknownMacro').text
+    assert 'False positives: unknownMacro' in text and 'ccc/b.c:4:1' in text and 'href="/ccc"' in text
+    assert '&lt;script&gt;' in text and '<script>' not in text
+    assert '/api/v1/triage/results?verdict=fp&amp;section=head&amp;message_id=unknownMacro' in text
+    assert client.get('/triage_results.html').status_code == 200
 
 
 def test_triage_merge(client, work_path):
