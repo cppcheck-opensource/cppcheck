@@ -9236,6 +9236,24 @@ private:
                         "{ int",
                         Token::Cpp11init::NOINIT); // don't hang
 
+        testIsCpp11init("enum E { A, B };\n" // #15350
+                        "void f() { std::vector<enum E> v{A, B}; }\n",
+                        "{ A , B } ; }",
+                        Token::Cpp11init::CPP11INIT);
+
+        testIsCpp11init("struct S { int x; };\n" // #15350
+                        "void f() { std::vector<struct S> v{S{1}, S{2}}; }\n",
+                        "{ S {",
+                        Token::Cpp11init::CPP11INIT);
+
+        testIsCpp11init("class X : public A<struct S> {};\n", // #15350
+                        "{ }",
+                        Token::Cpp11init::NOINIT);
+
+        testIsCpp11init("template <> struct X<struct S> {};\n", // #15350
+                        "{ }",
+                        Token::Cpp11init::NOINIT);
+
         ASSERT_NO_THROW(tokenizeAndStringify("template<typename U> struct X {};\n" // don't crash
                                              "template<typename T> auto f(T t) -> X<decltype(t + 1)> {}\n"));
         ASSERT_EQUALS("[test.cpp:2:22]: (debug) auto token with no type. [autoNoType]\n", errout_str());
