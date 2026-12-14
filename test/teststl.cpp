@@ -7734,6 +7734,58 @@ private:
               "}\n",
               dinit(CheckOptions, $.inconclusive = true));
         ASSERT_EQUALS("", errout_str());
+
+        // The call is in a function that passes its parameter
+        check("struct VecRef {\n"
+              "    const std::vector<int>* p;\n"
+              "};\n"
+              "VecRef make(const std::vector<int>* p [[clang::lifetimebound]]);\n"
+              "VecRef wrap(const std::vector<int>* p) { return make(p); }\n"
+              "std::size_t f() {\n"
+              "    std::vector<int> v = {1};\n"
+              "    VecRef r = wrap(&v);\n"
+              "    v.push_back(2);\n"
+              "    return r.p->size();\n"
+              "}\n",
+              dinit(CheckOptions, $.inconclusive = true));
+        ASSERT_EQUALS("", errout_str());
+
+        check("const std::vector<int>* same(const std::vector<int>* p [[clang::lifetimebound]]);\n"
+              "const std::vector<int>* wrap(const std::vector<int>* p) { return same(p); }\n"
+              "std::size_t f() {\n"
+              "    std::vector<int> v = {1};\n"
+              "    const std::vector<int>* p = wrap(&v);\n"
+              "    v.push_back(2);\n"
+              "    return p->size();\n"
+              "}\n",
+              dinit(CheckOptions, $.inconclusive = true));
+        ASSERT_EQUALS("", errout_str());
+
+        check("const int* first(const std::vector<int>* p [[clang::lifetimebound]]);\n"
+              "const int* wrap(const std::vector<int>* p) { return first(p); }\n"
+              "int f() {\n"
+              "    std::vector<int> v = {1};\n"
+              "    const int* p = wrap(&v);\n"
+              "    v.push_back(2);\n"
+              "    return *p;\n"
+              "}\n",
+              dinit(CheckOptions, $.inconclusive = true));
+        ASSERT_EQUALS(
+            "[test.cpp:5:25] -> [test.cpp:5:25] -> [test.cpp:2:58] -> [test.cpp:2:59] -> [test.cpp:6:7] -> [test.cpp:4:22] -> [test.cpp:7:13]: (error) Using pointer to local variable 'v' that may be invalid. [invalidContainer]\n",
+            errout_str());
+
+        check("const int* fwd(const int* p [[clang::lifetimebound]]);\n"
+              "const int* wrap(const int* p) { return fwd(p); }\n"
+              "int f() {\n"
+              "    std::vector<int> v = {1};\n"
+              "    const int* p = wrap(v.data());\n"
+              "    v.push_back(2);\n"
+              "    return *p;\n"
+              "}\n",
+              dinit(CheckOptions, $.inconclusive = true));
+        ASSERT_EQUALS(
+            "[test.cpp:5:31] -> [test.cpp:5:31] -> [test.cpp:2:43] -> [test.cpp:2:44] -> [test.cpp:6:7] -> [test.cpp:4:22] -> [test.cpp:7:13]: (error) Using pointer to local variable 'v' that may be invalid. [invalidContainer]\n",
+            errout_str());
     }
 
     // The result of a call has the kind of lifetime that the returned expression has
@@ -7786,6 +7838,31 @@ private:
               dinit(CheckOptions, $.inconclusive = true));
         ASSERT_EQUALS(
             "[test.cpp:6:30] -> [test.cpp:6:30] -> [test.cpp:7:7] -> [test.cpp:5:22] -> [test.cpp:8:13]: (error) Using pointer to local variable 'v' that may be invalid. [invalidContainer]\n",
+            errout_str());
+
+        // The parameter is returned through another function
+        check("const std::vector<int>* fwd(const std::vector<int>* p) { return p; }\n"
+              "const std::vector<int>* wrap(const std::vector<int>* p) { return fwd(p); }\n"
+              "std::size_t f() {\n"
+              "    std::vector<int> v = {1};\n"
+              "    const std::vector<int>* p = wrap(&v);\n"
+              "    v.push_back(1);\n"
+              "    return p->size();\n"
+              "}\n",
+              dinit(CheckOptions, $.inconclusive = true));
+        ASSERT_EQUALS("", errout_str());
+
+        check("const int* fwd(const int* p) { return p; }\n"
+              "const int* wrap(const int* p) { return fwd(p); }\n"
+              "int f() {\n"
+              "    std::vector<int> v = {1};\n"
+              "    const int* p = wrap(v.data());\n"
+              "    v.push_back(1);\n"
+              "    return *p;\n"
+              "}\n",
+              dinit(CheckOptions, $.inconclusive = true));
+        ASSERT_EQUALS(
+            "[test.cpp:5:31] -> [test.cpp:5:31] -> [test.cpp:2:43] -> [test.cpp:2:44] -> [test.cpp:6:7] -> [test.cpp:4:22] -> [test.cpp:7:13]: (error) Using pointer to local variable 'v' that may be invalid. [invalidContainer]\n",
             errout_str());
 
         check("const int* first(const std::vector<int>& v) {\n"

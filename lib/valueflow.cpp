@@ -2578,7 +2578,10 @@ struct LifetimeStore {
                 value.tokvalue = lt.token;
                 value.capturetok = argtok;
                 value.errorPath = er;
-                value.lifetimeKind = getKind(tok, lt, type);
+                // The kind of the argument's lifetime is not known here so it is assumed to be the address of the
+                // object. An Address kind is replaced by the kind of the caller's argument where the function is called.
+                value.lifetimeKind =
+                    getKind(tok, lt, byValKind ? byValKind(ValueFlow::Value::LifetimeKind::Address) : type);
                 value.setInconclusive(inconclusive || lt.inconclusive);
                 value.lifetimeScope = ValueFlow::Value::LifetimeScope::Argument;
 
@@ -3010,6 +3013,9 @@ static void valueFlowLifetimeFunction(Token *tok, const TokenList &tokenlist, Er
                     update |= ls.byRef(tok->next(), tokenlist, errorLogger, settings);
                 } else if (v.isArgumentLifetimeValue()) {
                     ls.type = getReturnedLifetimeKind(v, false);
+                    // The result is the argument so it has the kind of lifetime that the argument has
+                    if (v.lifetimeKind == ValueFlow::Value::LifetimeKind::Address)
+                        ls.byValKind = LifetimeBoundByValKind{LifetimeBoundRelation::Same, astIsIterator(tok->next())};
                     update |= ls.byVal(tok->next(), tokenlist, errorLogger, settings);
                 }
             }
