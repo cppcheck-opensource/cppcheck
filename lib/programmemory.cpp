@@ -2155,26 +2155,25 @@ namespace {
             }
             // Return the tracked values and write them back when they differ, so later reads see the
             // same values (as fillProgramMemoryFromAssignments used to do).
-            if (const Values* tracked = getTrackedValues(expr)) {
+            const Values* values = getTrackedValues(expr);
+            if (values) {
                 const Values* stored = pm->getValues(expr->exprId());
-                if (!stored || *stored != *tracked)
-                    pm->setValues(expr, *tracked);
-                // A pointer to an object is true as a bool
-                if (isObjectAddress(expr, *tracked) && isUsedAsBool(expr, settings)) {
-                    ValueFlow::Value result{1};
-                    result.setKnown();
-                    return single(std::move(result));
-                }
-                return *tracked;
+                if (!stored || *stored != *values)
+                    pm->setValues(expr, *values);
+            } else {
+                values = getStoredValues(expr);
             }
-            if (const Values* stored = getStoredValues(expr)) {
-                // Int constraints that exclude zero make the expression true as a bool
-                if (isConstraints(*stored) && stored->front().isIntValue() && isTrue(*stored) && isUsedAsBool(expr, settings)) {
-                    ValueFlow::Value result{1};
-                    result.setKnown();
-                    return single(std::move(result));
+            if (values) {
+                if (isUsedAsBool(expr, settings)) {
+                    // Int constraints that exclude zero, or the address of an object, make the expression true as a bool
+                    if ((isConstraints(*values) && values->front().isIntValue() && isTrue(*values)) ||
+                        isObjectAddress(expr, *values)) {
+                        ValueFlow::Value result{1};
+                        result.setKnown();
+                        return single(std::move(result));
+                    }
                 }
-                return *stored;
+                return *values;
             }
 
             if (Token::Match(expr->previous(), ">|%name% {|(")) {
