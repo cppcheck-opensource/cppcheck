@@ -335,7 +335,8 @@ void CheckStlImpl::outOfBoundsIndexExpression()
             // we want to warn for string classes
             if (container->stdStringLike && container->startPatternHasStd && !container->view &&
                 isContainerSize(tok, tok->next()->astOperand2()) &&
-                !(Token::Match(tok->next()->astParent(), "%assign%") && astIsLHS(tok->next())))
+                !(Token::Match(tok->next()->astParent(), "%assign%") && astIsLHS(tok->next())) &&
+                !Token::Match(tok->next()->astParent(), "++|--"))
                 continue;
             if (isContainerSizeGE(tok, tok->next()->astOperand2()))
                 outOfBoundsIndexExpressionError(tok, tok->next()->astOperand2());
