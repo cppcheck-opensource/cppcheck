@@ -2609,7 +2609,7 @@ void CheckOtherImpl::checkNanInArithmeticExpression()
     for (const Token *tok = mTokenizer->tokens(); tok; tok = tok->next()) {
         if (tok->str() != "/")
             continue;
-        if (!Token::Match(tok->astParent(), "[+-]"))
+        if (!Token::Match(tok->astParent(), "[+-]") || !tok->astParent()->isBinaryOp())
             continue;
         if (Token::simpleMatch(tok->astOperand2(), "0.0"))
             nanInArithmeticExpressionError(tok);

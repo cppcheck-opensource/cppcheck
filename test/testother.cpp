@@ -1007,6 +1007,15 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
+        // #15354 - unary operator
+        check("double f() { return -(1.0 / 0.0); }\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("double f() { return +(1.0 / 0.0); }\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("double f() { return 1.0 - -(1.0 / 0.0); }\n");
+        ASSERT_EQUALS("[test.cpp:1:33]: (style) Using NaN/Inf in a computation. [nanInArithmeticExpression]\n", errout_str());
     }
 
     void varScope1() {
