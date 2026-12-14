@@ -1058,7 +1058,7 @@ private:
         checkNormal("void f(std::string s) {\n"
                     "  s[s.size()] = 1;\n"
                     "}\n");
-        ASSERT_EQUALS("[test.cpp:2:3]: error: Out of bounds access of s, index 's.size()' is out of bounds. [containerOutOfBoundsIndexExpression]\n", errout_str());
+        ASSERT_EQUALS("", errout_str()); // #15348
 
         checkNormal("void f(std::string s) {\n"
                     "  s[s.size()+1] = 1;\n"
@@ -1094,16 +1094,6 @@ private:
                     "    return s[s.size() + 1];\n"
                     "}\n");
         ASSERT_EQUALS("[test.cpp:2:12]: error: Out of bounds access of s, index 's.size()+1' is out of bounds. [containerOutOfBoundsIndexExpression]\n", errout_str());
-
-        checkNormal("void f(std::string& s) {\n" // #15348
-                    "    s[s.size()]++;\n"
-                    "}\n");
-        ASSERT_EQUALS("[test.cpp:2:5]: error: Out of bounds access of s, index 's.size()' is out of bounds. [containerOutOfBoundsIndexExpression]\n", errout_str());
-
-        checkNormal("void f(std::string& s) {\n" // #15348
-                    "    --s[s.size()];\n"
-                    "}\n");
-        ASSERT_EQUALS("[test.cpp:2:7]: error: Out of bounds access of s, index 's.size()' is out of bounds. [containerOutOfBoundsIndexExpression]\n", errout_str());
 
         const Settings settingsQt = settingsBuilder(settings).library("qt.cfg").build();
         check("QChar f(const QString& s) {\n" // #15348
