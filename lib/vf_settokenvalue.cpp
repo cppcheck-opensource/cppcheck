@@ -85,12 +85,11 @@ namespace ValueFlow
             return value;
         const size_t n1 = vt1->getSizeOf(settings, ValueType::Accuracy::ExactOrZero, ValueType::SizeOf::Pointer);
         const size_t n2 = vt2->getSizeOf(settings, ValueType::Accuracy::ExactOrZero, ValueType::SizeOf::Pointer);
-        ValueType::Sign sign = ValueType::Sign::UNSIGNED;
-        if (n1 < n2)
-            sign = vt2->sign;
-        else // (n1 >= n2)
-            sign = vt1->sign;
-        Value v = castValue(value, sign, std::max(n1, n2) * 8);
+        const ValueType* vt = (n1 < n2) ? vt2 : vt1;
+        // plain char, the sign depends on the platform
+        if (vt->type == ValueType::Type::CHAR && vt->sign == ValueType::Sign::UNKNOWN_SIGN)
+            return value;
+        Value v = castValue(value, vt->sign, std::max(n1, n2) * 8);
         v.wideintvalue = value.intvalue;
         return v;
     }
@@ -130,9 +129,17 @@ namespace ValueFlow
     {
         if (valueType.pointer || value.isImpossible())
             setTokenValue(parent,std::move(value),settings);
-        else if (valueType.type == ValueType::Type::CHAR)
-            setTokenValue(parent, castValue(std::move(value), valueType.sign, settings.platform.char_bit), settings);
-        else if (valueType.type == ValueType::Type::SHORT)
+        else if (valueType.type == ValueType::Type::CHAR) {
+            // plain char is signed or unsigned depending on the platform
+            ValueType::Sign sign = valueType.sign;
+            if (valueType.sign == ValueType::Sign::UNKNOWN_SIGN) {
+                if (settings.platform.defaultSign == 's')
+                    sign = ValueType::Sign::SIGNED;
+                else if (settings.platform.defaultSign == 'u')
+                    sign = ValueType::Sign::UNSIGNED;
+            }
+            setTokenValue(parent, castValue(std::move(value), sign, settings.platform.char_bit), settings);
+        } else if (valueType.type == ValueType::Type::SHORT)
             setTokenValue(parent, castValue(std::move(value), valueType.sign, settings.platform.short_bit), settings);
         else if (valueType.type == ValueType::Type::INT)
             setTokenValue(parent, castValue(std::move(value), valueType.sign, settings.platform.int_bit), settings);
