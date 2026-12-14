@@ -7628,6 +7628,13 @@ private:
     }
 
     void checkKnownEmptyContainer() {
+        check("enum E { A, B };\n" // #15350
+              "void f() {\n"
+              "    std::vector<enum E> v{A, B};\n"
+              "    for (auto x : v) {}\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
         check("void f() {\n"
               "    std::vector<int> v;\n"
               "    for(auto x:v) {}\n"

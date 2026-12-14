@@ -674,7 +674,8 @@ static bool iscpp11init_impl(const Token * const tok)
     while (Token::Match(prev, "%name%|::|:|<|>|(|)|,|%num%|%cop%|...")) {
         if (Token::Match(prev, "class|struct|union|enum"))
             return false;
-
+        if (prev->str() == ">" && prev->link()) // skip template arguments, i.e. "vector<enum E> v{A};"
+            prev = prev->link();
         prev = prev->previous();
     }
     return true;
