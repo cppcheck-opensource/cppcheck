@@ -6277,6 +6277,30 @@ private:
               "    g(q);\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("void f(int n, int s) {\n" // #15353
+              "    std::vector<double> vals(n * s);\n"
+              "    std::vector<double*> rows(n);\n"
+              "    for (int i = 0; i < n; i++)\n"
+              "        rows[i] = &vals[i * s];\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct M { std::vector<double> entries; };\n" // #15353
+              "void use(double);\n"
+              "void f(M& m, int n) {\n"
+              "    auto it = m.entries.begin();\n"
+              "    for (int j = 0; j < n; ++j)\n"
+              "        use(it[j]);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("int f() {\n" // #15353 - pointer to container
+              "    std::vector<int> v;\n"
+              "    std::vector<int>* p = &v;\n"
+              "    return p[1][0];\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:3:27] -> [test.cpp:4:13]: (error) The address of variable 'v' is accessed at non-zero index. [objectIndex]\n", errout_str());
     }
 
     void checkPipeParameterSize() { // #3521

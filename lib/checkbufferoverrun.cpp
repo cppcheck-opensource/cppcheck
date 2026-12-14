@@ -1179,6 +1179,10 @@ void CheckBufferOverrunImpl::objectIndex()
             const Token *idx = tok->astOperand2();
             if (!idx || !obj)
                 continue;
+            // indexing a container or iterator, not the address of an object
+            if (obj->valueType() && obj->valueType()->pointer == 0 &&
+                (obj->valueType()->type == ValueType::Type::CONTAINER || obj->valueType()->type == ValueType::Type::ITERATOR))
+                continue;
             if (const ValueFlow::Value* v = idx->getKnownValue(ValueFlow::Value::ValueType::INT)) {
                 if (v->intvalue == 0)
                     continue;
