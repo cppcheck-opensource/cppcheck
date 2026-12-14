@@ -2928,7 +2928,7 @@ int main()
     assert out_text.splitlines() == out_exp
 
 
-def test_internal_error_loc_int(tmp_path):
+def test_syntax_error_loc_int(tmp_path):
     test_file = tmp_path / 'test.c'
     with open(test_file, 'wt') as f:
         f.write(
@@ -2947,7 +2947,7 @@ void f() {
     assert exitcode == 0, stdout
     assert stdout.splitlines() == []
     assert stderr.splitlines() == [
-        '{}:3:13: error: Internal Error. MathLib::toBigUNumber: out_of_range: 0x10000000000000000 [internalError]'.format(test_file)
+        '{}:3:13: error: syntax error: integer literal too large [syntaxError]'.format(test_file)
     ]
 
 
