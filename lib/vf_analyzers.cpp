@@ -835,8 +835,9 @@ private:
     void resetState(const Analyzer& before, const Token* tok) override
     {
         // 'before' is a copy of this analyzer
-        assert(dynamic_cast<const ValueFlowAnalyzer*>(&before));
-        pms = static_cast<const ValueFlowAnalyzer&>(before).pms;
+        const auto *beforeAnalyzer = dynamic_cast<const ValueFlowAnalyzer*>(&before);
+        assert(beforeAnalyzer);
+        pms = beforeAnalyzer->pms;
         updateState(tok);
     }
 
