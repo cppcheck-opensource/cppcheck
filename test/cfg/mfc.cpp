@@ -51,7 +51,7 @@ unsigned long __stdcall MyOleObject::XMyInterface::Release()
     return --pThis->m_refCount;
 }
 
-long __stdcall MyOleObject::XMyInterface::QueryInterface(REFIID iid, void** ppvObj)
+long __stdcall MyOleObject::XMyInterface::QueryInterface(REFIID iid, LPVOID* ppvObj)
 {
     METHOD_PROLOGUE_EX_(MyOleObject, MyInterface)
     (void)iid;
