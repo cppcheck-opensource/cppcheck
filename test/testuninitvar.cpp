@@ -7976,6 +7976,54 @@ private:
                         "    *v[0] = 0;\n"
                         "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        valueFlowUninit("struct S { int *p; };\n" // #15366
+                        "void f(int n) {\n"
+                        "    S s;\n"
+                        "    int buf[10];\n"
+                        "    s.p = buf;\n"
+                        "    int *p1 = &s.p[n];\n"
+                        "    int *p2 = s.p + n;\n"
+                        "    int *p3 = s.p;\n"
+                        "    g(p1, p2, p3);\n"
+                        "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        valueFlowUninit("struct S { int *p; };\n"
+                        "int f() {\n"
+                        "    S s;\n"
+                        "    int buf[10];\n"
+                        "    s.p = buf;\n"
+                        "    return s.p[1];\n"
+                        "}\n");
+        ASSERT_EQUALS("[test.cpp:5:11] -> [test.cpp:6:14]: (error) Uninitialized variable: s.p [uninitvar]\n", errout_str());
+
+        valueFlowUninit("struct S { int *p; };\n"
+                        "int f() {\n"
+                        "    S s;\n"
+                        "    int buf[10];\n"
+                        "    s.p = buf;\n"
+                        "    int x = s.p[0]; return x;\n"
+                        "}\n");
+        ASSERT_EQUALS("[test.cpp:5:11] -> [test.cpp:6:15]: (error) Uninitialized variable: s.p [uninitvar]\n", errout_str());
+
+        valueFlowUninit("struct S { int *p; };\n"
+                        "int f() {\n"
+                        "    S s;\n"
+                        "    int buf[10];\n"
+                        "    s.p = buf;\n"
+                        "    return s.p[0] + 1;\n"
+                        "}\n");
+        ASSERT_EQUALS("[test.cpp:5:11] -> [test.cpp:6:14]: (error) Uninitialized variable: s.p [uninitvar]\n", errout_str());
+
+        valueFlowUninit("struct S { int *p; };\n"
+                        "bool f() {\n"
+                        "    S s;\n"
+                        "    int buf[10];\n"
+                        "    s.p = buf;\n"
+                        "    return !s.p[1];\n"
+                        "}\n");
+        ASSERT_EQUALS("[test.cpp:5:11] -> [test.cpp:6:15]: (error) Uninitialized variable: s.p [uninitvar]\n", errout_str());
     }
 
     void valueFlowUninitForLoop()
