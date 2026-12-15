@@ -849,6 +849,34 @@ private:
               "  } while (!feof(fp));\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("void foo(FILE *fp) {\n" // #15361
+              "  char line[100];\n"
+              "  while (!feof(fp)) {\n"
+              "    if (fgets(line, sizeof(line), fp))\n"
+              "      dostuff(line);\n"
+              "  }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void foo(FILE *fp) {\n"
+              "  char buf[100];\n"
+              "  while (!feof(fp)) {\n"
+              "    size_t n = fread(buf, 1, sizeof(buf), fp);\n"
+              "    if (n > 0)\n"
+              "      fwrite(buf, 1, n, stdout);\n"
+              "  }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void foo(FILE *fp) {\n"
+              "  int x;\n"
+              "  while (!feof(fp)) {\n"
+              "    if (fscanf(fp, \"%d\", &x) == 1)\n"
+              "      dostuff(x);\n"
+              "  }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 
 
