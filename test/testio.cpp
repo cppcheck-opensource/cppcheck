@@ -2316,6 +2316,12 @@ private:
               "    scanf(\"%hhu\", s.a);\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("struct Q { float x; };\n" // #15437
+              "void f(FILE *file, struct Q *q) {\n"
+              "    fscanf(file, \"%f\", &q[0].x);\n"
+              "}\n", dinit(CheckOptions, $.cpp = false));
+        ASSERT_EQUALS("", errout_str());
     }
 
     void testPrintfArgument() {

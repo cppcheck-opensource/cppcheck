@@ -202,6 +202,17 @@ private:
         check("#define X  0\n"
               "void f() { X; }\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("void f(int a, int b, int c) {\n" // #15358
+              "    (void)a, (void)b, (void)c;\n"
+              "    static_cast<void>(a), static_cast<void>(b);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(int a, int b) {\n"
+              "    (void)a, b;\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:2:12]: (warning) Found suspicious operator ',', result is not used. [constStatement]\n", errout_str());
     }
 
     void intarray() {

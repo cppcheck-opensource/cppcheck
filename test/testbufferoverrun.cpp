@@ -166,6 +166,8 @@ private:
         TEST_CASE(array_index_76);
         TEST_CASE(array_index_77);
         TEST_CASE(array_index_78);
+        TEST_CASE(array_index_79); // #15225
+        TEST_CASE(array_index_80);
         TEST_CASE(array_index_multidim);
         TEST_CASE(array_index_switch_in_for);
         TEST_CASE(array_index_for_in_for);   // FP: #2634
@@ -279,6 +281,7 @@ private:
         TEST_CASE(terminateStrncpy3);
         TEST_CASE(terminateStrncpy4);
         TEST_CASE(terminateStrncpy5); // #9944
+        TEST_CASE(terminateStrncpy6); // #15356
         TEST_CASE(terminateStrncpy_handle_addr_of_var); // #7570
         TEST_CASE(recursive_long_time);
 
@@ -444,7 +447,7 @@ private:
               "    str[i] = 0;\n"
               "}\n"
               "void b() { a(16); }\n");
-        ASSERT_EQUALS("[test.cpp:4:8]: (error) Array 'str[16]' accessed at index 16, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:3:15] -> [test.cpp:4:8]: (error) Array 'str[16]' accessed at index 16, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
     }
 
     void array_index_4() {
@@ -1306,7 +1309,7 @@ private:
               "  p[10] = 7;\n"
               "  free(p);\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:4]: (error) Array 'p[10]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:3:14] -> [test.cpp:4:4]: (error) Array 'p[10]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void f()\n"
               "{\n"
@@ -1314,7 +1317,7 @@ private:
               "  p[10] = 7;\n"
               "  free(p);\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:4]: (error) Array 'p[10]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:3:15] -> [test.cpp:4:4]: (error) Array 'p[10]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void f()\n"
               "{\n"
@@ -2049,6 +2052,84 @@ private:
         ASSERT_EQUALS("", errout_str());
     }
 
+    void array_index_79()
+    {
+        check("struct S { char c[4]; };\n" // #15225
+              "void f() {\n"
+              "    char a[10 + sizeof(struct S)];\n"
+              "    a[sizeof(a)] = 0;\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:6]: (error) Array 'a[14]' accessed at index 14, which is out of bounds. [arrayIndexOutOfBounds]\n",
+                      errout_str());
+
+        check("void f(char a[10]) {\n"
+              "    a[sizeof(a)] = 0;\n"
+              "    a[sizeof(a) / sizeof(a[0])] = 0;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct S { char c[4]; };\n"
+              "void f() {\n"
+              "    std::array<char, 3 + sizeof(S)> a[2];\n"
+              "    char buf[sizeof(a)];\n"
+              "    buf[5] = 0;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void array_index_80()
+    {
+        check("const int a[5] = {1,2,3,4,5};\n"
+              "const int b[5] = {6,7,8,9,0};\n"
+              "int f(bool c) {\n"
+              "    int s = 0;\n"
+              "    const int N = c ? (sizeof(a) / sizeof(a[0])) : (sizeof(b) / sizeof(b[0]));\n"
+              "    for (int i = 0; i < N; i++) {\n"
+              "        s += (c ? a[i] : b[i]);\n"
+              "        if (i == 4) {}\n"
+              "    }\n"
+              "    return s;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("const int a[5] = {1,2,3,4,5};\n"
+              "int f(bool c) {\n"
+              "    int s = 0;\n"
+              "    int N = 4;\n"
+              "    if (c)\n"
+              "        N = 5;\n"
+              "    for (int i = 0; i < N; i++) {\n"
+              "        s += a[i];\n"
+              "        if (i == 4) {}\n"
+              "    }\n"
+              "    return s;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("const int a[5] = {1,2,3,4,5};\n"
+              "int f(int N) {\n"
+              "    int s = 0;\n"
+              "    for (int i = 0; i < N; i++) {\n"
+              "        s += a[i];\n"
+              "        if (i == 4) {}\n"
+              "    }\n"
+              "    return s;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("const int a[5] = {1,2,3,4,5};\n"
+              "int f(int N, int i) {\n"
+              "    if (i < N) {\n"
+              "        if (i == 4) {}\n"
+              "        i++;\n"
+              "        if (i < N)\n"
+              "            return a[i];\n"
+              "    }\n"
+              "    return 0;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+    }
+
     void array_index_multidim() {
         check("void f()\n"
               "{\n"
@@ -2629,6 +2710,29 @@ private:
               "    }\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:4:14]: (error) Array 'a[10]' accessed at index 9998, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+
+        check("int f() {\n"
+              "    const char s[] = \"abc\";\n"
+              "    int n = 0;\n"
+              "    for (int i = 0, done = 0; done == 0; i++) {\n"
+              "        if (s[i] == '\\0')\n"
+              "            done = 1;\n"
+              "        else\n"
+              "            n++;\n"
+              "    }\n"
+              "    return n;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f() {\n"
+              "    int a[10];\n"
+              "    for (int i = 0, done = 0; done == 0; i++) {\n"
+              "        a[i] = 0;\n"
+              "        if (i == 9)\n"
+              "            done = 1;\n"
+              "    }\n"
+              "}\n");
+        TODO_ASSERT_EQUALS("", "[test.cpp:5:15] -> [test.cpp:4:10]: (warning) Either the condition 'i==9' is redundant or the array 'a[10]' is accessed at index 10, which is out of bounds. [arrayIndexOutOfBoundsCond]\n", errout_str());
     }
 
     void array_index_for_neq() {
@@ -2729,14 +2833,14 @@ private:
               "    const char *str = \"abc\";\n"
               "    bar(str[10]);\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:3:12]: (error) Array 'str[4]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:2:23] -> [test.cpp:3:12]: (error) Array 'str[4]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void f()\n"
               "{\n"
               "    const char *str = \"abc\";\n"
               "    bar(str[4]);\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:12]: (error) Array 'str[4]' accessed at index 4, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:3:23] -> [test.cpp:4:12]: (error) Array 'str[4]' accessed at index 4, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void f()\n"
               "{\n"
@@ -2750,7 +2854,7 @@ private:
               "    const char *str = \"a\tc\";\n"
               "    bar(str[4]);\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:12]: (error) Array 'str[4]' accessed at index 4, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:3:23] -> [test.cpp:4:12]: (error) Array 'str[4]' accessed at index 4, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void f() {\n" // #6973
               "    const char *name = \"\";\n"
@@ -2955,7 +3059,7 @@ private:
               "    p[5] = 1;\n"
               "}\n");
         ASSERT_EQUALS(
-            "[test.cpp:4:6]: (error) Array 'p[3]' accessed at index 5, which is out of bounds. [arrayIndexOutOfBounds]\n",
+            "[test.cpp:3:20] -> [test.cpp:4:6]: (error) Array 'p[3]' accessed at index 5, which is out of bounds. [arrayIndexOutOfBounds]\n",
             errout_str());
 
         check("void f() {\n"
@@ -3050,7 +3154,7 @@ private:
               "        z[n] = 0;\n"
               "    delete[] z;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:10]: (error) Array 'z[1]' accessed at index 7, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:2:12] -> [test.cpp:4:10]: (error) Array 'z[1]' accessed at index 7, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void f() {\n"
               "    int* z = new int(1);\n"
@@ -3058,7 +3162,7 @@ private:
               "        z[n] = 0;\n"
               "    delete[] z;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:10]: (error) Array 'z[1]' accessed at index 7, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:2:12] -> [test.cpp:4:10]: (error) Array 'z[1]' accessed at index 7, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void f() {\n"
               "    int* z = new int{};\n"
@@ -3066,7 +3170,7 @@ private:
               "        z[n] = 0;\n"
               "    delete[] z;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:10]: (error) Array 'z[1]' accessed at index 7, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:2:12] -> [test.cpp:4:10]: (error) Array 'z[1]' accessed at index 7, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void f() {\n"
               "    int* z = new int[5];\n"
@@ -3074,7 +3178,7 @@ private:
               "        z[n] = 0;\n"
               "    delete[] z;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:10]: (error) Array 'z[5]' accessed at index 7, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:2:12] -> [test.cpp:4:10]: (error) Array 'z[5]' accessed at index 7, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void g() {\n"
               "    int* z = new int[5]();\n"
@@ -3082,7 +3186,7 @@ private:
               "        z[n] = 1;\n"
               "    delete[] z;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:10]: (error) Array 'z[5]' accessed at index 7, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:2:12] -> [test.cpp:4:10]: (error) Array 'z[5]' accessed at index 7, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void h() {\n"
               "    int** z = new int* [5];\n"
@@ -3090,7 +3194,7 @@ private:
               "        z[n] = nullptr;\n"
               "    delete[] z;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:10]: (error) Array 'z[5]' accessed at index 7, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:2:13] -> [test.cpp:4:10]: (error) Array 'z[5]' accessed at index 7, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void h() {\n"
               "    int** z = new int* [5]();\n"
@@ -3098,7 +3202,7 @@ private:
               "        z[n] = nullptr;\n"
               "    delete[] z;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:10]: (error) Array 'z[5]' accessed at index 7, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:2:13] -> [test.cpp:4:10]: (error) Array 'z[5]' accessed at index 7, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void h() {\n"
               "    int** z = new int* [5]{};\n"
@@ -3106,7 +3210,7 @@ private:
               "        z[n] = nullptr;\n"
               "    delete[] z;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:10]: (error) Array 'z[5]' accessed at index 7, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:2:13] -> [test.cpp:4:10]: (error) Array 'z[5]' accessed at index 7, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void h() {\n"
               "    int** z = new int* [5]{ 0 };\n"
@@ -3114,7 +3218,7 @@ private:
               "        z[n] = nullptr;\n"
               "    delete[] z;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:10]: (error) Array 'z[5]' accessed at index 7, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:2:13] -> [test.cpp:4:10]: (error) Array 'z[5]' accessed at index 7, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
     }
 
     void buffer_overrun_2_struct() {
@@ -3817,6 +3921,17 @@ private:
                       "[test.cpp:9:14]: note: Assignment 'j=-1', assigned value is -1\n"
                       "[test.cpp:10:9]: note: Assuming condition is false\n"
                       "[test.cpp:12:13]: note: Negative array index\n", errout_str());
+
+        check("char g(const char* s) {\n" // #10253
+              "    return s[6];\n"
+              "}\n"
+              "void f() {\n"
+              "    g(\"abc\");\n"
+              "}\n", s);
+        ASSERT_EQUALS("[test.cpp:2:13]: error: Array 's[4]' accessed at index 6, which is out of bounds. [arrayIndexOutOfBounds]\n"
+                      "[test.cpp:5:7]: note: Calling function 'g', 1st argument '\"abc\"' value is \"abc\"\n"
+                      "[test.cpp:2:13]: note: Array index out of bounds\n",
+                      errout_str());
     }
 
     void buffer_overrun_bailoutIfSwitch() {
@@ -4089,7 +4204,7 @@ private:
               "  if (cond) x = \"abcde\";\n"
               "  return x[20];\n" // <- array index out of bounds when x is "abcde"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:11]: (error) Array 'x[6]' accessed at index 20, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:3:17] -> [test.cpp:3:7] -> [test.cpp:4:11]: (error) Array 'x[6]' accessed at index 20, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
     }
 
     void pointer_out_of_bounds_1() {
@@ -4329,7 +4444,7 @@ private:
               "    char *s; s = new char[10];\n"
               "    s[10] = 0;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:6]: (error) Array 's[10]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:3:16] -> [test.cpp:4:6]: (error) Array 's[10]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         // ticket #1670 - false negative when using return
         check("char f()\n"
@@ -4337,7 +4452,7 @@ private:
               "    int *s; s = new int[10];\n"
               "    return s[10];\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:13]: (error) Array 's[10]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:3:15] -> [test.cpp:4:13]: (error) Array 's[10]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("struct Fred { char c[10]; };\n"
               "char f()\n"
@@ -4370,7 +4485,7 @@ private:
               "  buf[9] = 0;\n"
               "  delete [] buf;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:6:6]: (error) Array 'buf[9]' accessed at index 9, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:5:7] -> [test.cpp:6:6]: (error) Array 'buf[9]' accessed at index 9, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void foo()\n"
               "{\n"
@@ -4378,7 +4493,7 @@ private:
               "    char *s; s = new char[Size];\n"
               "    s[Size] = 0;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:5:6]: (error) Array 's[10]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:4:16] -> [test.cpp:5:6]: (error) Array 's[10]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void foo()\n"
               "{\n"
@@ -4386,7 +4501,7 @@ private:
               "    E *e; e = new E[10];\n"
               "    e[10] = ZERO;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:5:6]: (error) Array 'e[10]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:4:13] -> [test.cpp:5:6]: (error) Array 'e[10]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
     }
 
     // data is allocated with malloc
@@ -4396,14 +4511,14 @@ private:
               "    char *s; s = (char *)malloc(10);\n"
               "    s[10] = 0;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:6]: (error) Array 's[10]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:3:16] -> [test.cpp:4:6]: (error) Array 's[10]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         // ticket #842
         check("void f() {\n"
               "    int *tab4 = (int *)malloc(20 * sizeof(int));\n"
               "    tab4[20] = 0;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:3:9]: (error) Array 'tab4[20]' accessed at index 20, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:2:15] -> [test.cpp:3:9]: (error) Array 'tab4[20]' accessed at index 20, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         // ticket #1478
         check("void foo() {\n"
@@ -4412,7 +4527,7 @@ private:
               "    p = (char *)malloc(10);\n"
               "    p[10] = 0;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:5:6]: (error) Array 'p[10]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:4:7] -> [test.cpp:5:6]: (error) Array 'p[10]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         // ticket #1134
         check("void f() {\n"
@@ -4420,7 +4535,7 @@ private:
               "    x = (int *)malloc(10 * sizeof(int));\n"
               "    x[10] = 0;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:6]: (error) Array 'x[10]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:3:7] -> [test.cpp:4:6]: (error) Array 'x[10]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void f() {\n"
               "  int *tab4; tab4 = malloc(20 * sizeof(int));\n"
@@ -4446,21 +4561,21 @@ private:
               "    E *tab4 = (E *)malloc(Size * 4);\n"
               "    tab4[Size] = Size;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:9]: (error) Array 'tab4[20]' accessed at index 20, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:3:13] -> [test.cpp:4:9]: (error) Array 'tab4[20]' accessed at index 20, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void f() {\n"
               "    enum E { Size = 20 };\n"
               "    E *tab4 = (E *)malloc(4 * Size);\n"
               "    tab4[Size] = Size;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:9]: (error) Array 'tab4[20]' accessed at index 20, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:3:13] -> [test.cpp:4:9]: (error) Array 'tab4[20]' accessed at index 20, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void f() {\n"
               "    enum E { ZERO };\n"
               "    E *tab4 = (E *)malloc(20 * sizeof(E));\n"
               "    tab4[20] = ZERO;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:9]: (error) Array 'tab4[20]' accessed at index 20, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:3:13] -> [test.cpp:4:9]: (error) Array 'tab4[20]' accessed at index 20, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void f() {\n" // #8721
               "  unsigned char **cache = malloc(32);\n"
@@ -4474,14 +4589,14 @@ private:
               "  for (int i = 0; i < 3; i++)\n"
               "    a[i] = NULL;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:6]: (error) Array 'a[2]' accessed at index 2, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:2:11] -> [test.cpp:4:6]: (error) Array 'a[2]' accessed at index 2, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void f() {\n"
               "  int **a = new int*[2];\n"
               "  for (int i = 0; i < 3; i++)\n"
               "    a[i] = NULL;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:6]: (error) Array 'a[2]' accessed at index 2, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:2:11] -> [test.cpp:4:6]: (error) Array 'a[2]' accessed at index 2, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void f(const uint8_t* a) {\n" // 10421
               "    uint8_t* p = (uint8_t*)malloc(20U * sizeof(uint8_t));\n"
@@ -4490,7 +4605,7 @@ private:
               "        p[i] = a[i];\n"
               "    free(p);\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:5:10]: (error) Array 'p[20]' accessed at index 29, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:2:16] -> [test.cpp:3:9] -> [test.cpp:5:10]: (error) Array 'p[20]' accessed at index 29, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
     }
 
     // statically allocated buffer
@@ -4500,14 +4615,14 @@ private:
               "    const char *s = \"123\";\n"
               "    s[10] = 0;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:6]: (error) Array 's[4]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:3:21] -> [test.cpp:4:6]: (error) Array 's[4]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void foo()\n"
               "{\n"
               "    char *s; s = \"\";\n"
               "    s[10] = 0;\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:4:6]: (error) Array 's[1]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:3:18] -> [test.cpp:4:6]: (error) Array 's[1]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
 
         check("void foo() {\n"
               "    const char *s = \"\";\n"
@@ -5114,6 +5229,42 @@ private:
         ASSERT_EQUALS("[test.cpp:4:9]: (warning, inconclusive) The buffer 'v' may not be null-terminated after the call to strncpy(). [terminateStrncpy]\n", errout_str());
     }
     // extracttests.enable
+
+    void terminateStrncpy6() { // #15356
+        check("struct O { char desc[256]; };\n"
+              "void f(const char* s) {\n"
+              "    struct O o;\n"
+              "    strncpy(&o.desc[0], s, 256);\n"
+              "    o.desc[255] = '\\0';\n"
+              "    puts(o.desc);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct O { char desc[256]; };\n"
+              "void f(const char* s) {\n"
+              "    struct O o;\n"
+              "    strncpy(&o.desc[0], s, 256);\n"
+              "    puts(o.desc);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:5]: (warning, inconclusive) The buffer '&o.desc[0]' may not be null-terminated after the call to strncpy(). [terminateStrncpy]\n", errout_str());
+
+        check("void f(const char* s) {\n"
+              "    char buf[20];\n"
+              "    strncpy(&buf[10], s, 10);\n"
+              "    buf[19] = '\\0';\n"
+              "    puts(buf);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct O { char desc[256]; };\n"
+              "void f(const char* s) {\n"
+              "    struct O o;\n"
+              "    strncpy(&o.desc[10], s, 246);\n"
+              "    o.desc[255] = '\\0';\n"
+              "    puts(o.desc);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+    }
 
     void terminateStrncpy_handle_addr_of_var() { // #7570
         check("void foo() {\n"
@@ -6164,6 +6315,30 @@ private:
               "    g(q);\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("void f(int n, int s) {\n" // #15353
+              "    std::vector<double> vals(n * s);\n"
+              "    std::vector<double*> rows(n);\n"
+              "    for (int i = 0; i < n; i++)\n"
+              "        rows[i] = &vals[i * s];\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct M { std::vector<double> entries; };\n" // #15353
+              "void use(double);\n"
+              "void f(M& m, int n) {\n"
+              "    auto it = m.entries.begin();\n"
+              "    for (int j = 0; j < n; ++j)\n"
+              "        use(it[j]);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("int f() {\n" // #15353 - pointer to container
+              "    std::vector<int> v;\n"
+              "    std::vector<int>* p = &v;\n"
+              "    return p[1][0];\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:3:27] -> [test.cpp:4:13]: (error) The address of variable 'v' is accessed at non-zero index. [objectIndex]\n", errout_str());
 
         check("struct W {\n"
               "    const int* p;\n"

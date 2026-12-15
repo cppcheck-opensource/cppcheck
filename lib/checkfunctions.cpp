@@ -35,6 +35,7 @@
 #include "valueflow.h"
 #include "vfvalue.h"
 
+#include <cmath>
 #include <iomanip>
 #include <list>
 #include <map>
@@ -218,9 +219,14 @@ void CheckFunctionsImpl::invalidFunctionArgError(const Token *tok, const std::st
                << " or $symbol() argument nr " << argnr << " can have invalid value.";
     else
         errmsg << "Invalid $symbol() argument nr " << argnr << '.';
-    if (invalidValue)
-        errmsg << " The value is " << std::setprecision(10) << (invalidValue->isIntValue() ? invalidValue->intvalue : invalidValue->floatValue) << " but the valid values are '" << validstr << "'.";
-    else
+    if (invalidValue) {
+        errmsg << " The value is ";
+        if (!invalidValue->isIntValue() && std::isnan(invalidValue->floatValue))
+            errmsg << "nan";
+        else
+            errmsg << std::setprecision(10) << (invalidValue->isIntValue() ? invalidValue->intvalue : invalidValue->floatValue);
+        errmsg << " but the valid values are '" << validstr << "'.";
+    } else
         errmsg << " The value is 0 or 1 (boolean) but the valid values are '" << validstr << "'.";
     if (invalidValue) {
         const auto severity = invalidValue->errorSeverity() && invalidValue->isKnown() && !invalidValue->conditional ? Severity::error : Severity::warning;

@@ -19,6 +19,7 @@
 #include "vf_common.h"
 
 #include "astutils.h"
+#include "errortypes.h"
 #include "library.h"
 #include "mathlib.h"
 #include "path.h"
@@ -98,7 +99,7 @@ namespace ValueFlow
 
     MathLib::bigint truncateIntValue(MathLib::bigint value, size_t value_size, const ValueType* dst, const Platform& platform)
     {
-        if (value_size == 0)
+        if (value_size == 0 || value_size >= sizeof(MathLib::biguint))
             return value;
 
         const MathLib::biguint unsignedMaxValue = std::numeric_limits<MathLib::biguint>::max() >> ((sizeof(unsignedMaxValue) - value_size) * 8);
@@ -136,6 +137,8 @@ namespace ValueFlow
                     value.setKnown();
                 setTokenValue(tok, std::move(value), settings);
             } catch (const std::exception & /*e*/) {
+                // Bad character literal
+            } catch (const InternalError & /*e*/) {
                 // Bad character literal
             }
         } else if (tok->isNumber() && MathLib::isFloat(tok->str())) {
@@ -234,6 +237,7 @@ namespace ValueFlow
                 if (varid1 &&
                     sz1->variable() &&
                     sz1->variable()->isArray() &&
+                    !sz1->variable()->isDecayedArrayArgument() &&
                     !sz1->variable()->dimensions().empty() &&
                     sz1->variable()->dimensionKnown(0) &&
                     Token::Match(sz2->astOperand2(), "*|[") && Token::Match(sz2->astOperand2()->astOperand1(), "%varid%", varid1)) {
@@ -245,8 +249,11 @@ namespace ValueFlow
             } else if (Token::Match(tok2, "%var% )")) {
                 if (const Variable *var = tok2->variable()) {
                     // find the size of the type
+                    const bool isPointer = var->isDecayedArrayArgument();
                     size_t size = 0;
-                    if (var->isEnumType()) {
+                    if (isPointer) {
+                        size = settings.platform.sizeof_pointer;
+                    } else if (var->isEnumType()) {
                         size = settings.platform.sizeof_int;
                         if (var->type()->classScope && var->type()->classScope->enumType)
                             size = getSizeOfType(var->type()->classScope->enumType, settings);
@@ -262,7 +269,7 @@ namespace ValueFlow
                     }
                     // find the number of elements
                     size_t count = 1;
-                    for (size_t i = 0; i < var->dimensions().size(); ++i) {
+                    for (size_t i = 0; !isPointer && i < var->dimensions().size(); ++i) {
                         if (var->dimensionKnown(i))
                             count *= var->dimension(i);
                         else
@@ -319,6 +326,9 @@ namespace ValueFlow
                         catch (const std::exception& /*e*/) {
                             // Bad integer literal
                         }
+                        catch (const InternalError& /*e*/) {
+                            // Bad character literal
+                        }
                     }
                     sz = 0;
                     break;
@@ -360,7 +370,7 @@ namespace ValueFlow
                 value.intvalue = 0;
             }
         }
-        if (bit < MathLib::bigint_bits) {
+        if (bit > 0 && bit < MathLib::bigint_bits) {
             constexpr MathLib::biguint one = 1;
             value.intvalue &= (one << bit) - 1;
             if (sign == ValueType::Sign::SIGNED && value.intvalue & (one << (bit - 1))) {

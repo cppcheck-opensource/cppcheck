@@ -241,6 +241,8 @@ private:
         TEST_CASE(vardecl34);
         TEST_CASE(vardecl35);
         TEST_CASE(vardecl36);
+        TEST_CASE(vardecl37);
+        TEST_CASE(vardecl38);
         TEST_CASE(vardecl_stl_1);
         TEST_CASE(vardecl_stl_2);
         TEST_CASE(vardecl_stl_3);
@@ -252,6 +254,7 @@ private:
         TEST_CASE(vardecl_par2);    // #3912 - set correct links
         TEST_CASE(vardecl_par3);    // #6556 - Fred x1(a), x2(b);
         TEST_CASE(vardecl_class_ref);
+        TEST_CASE(vardecl_funcptr_splitted);
         TEST_CASE(volatile_variables);
 
         // unsigned i; => unsigned int i;
@@ -465,6 +468,8 @@ private:
         // Make sure the Tokenizer::findGarbageCode() does not have false positives
         // The TestGarbage ensures that there are true positives
         TEST_CASE(findGarbageCode);
+        TEST_CASE(memberAccessWithoutName);
+        TEST_CASE(nameBraceAtEndOfFile);
         TEST_CASE(checkEnableIf);
         TEST_CASE(checkTemplates);
         TEST_CASE(checkNamespaces);
@@ -488,6 +493,8 @@ private:
         TEST_CASE(checkConfiguration);
 
         TEST_CASE(unknownMacroBeforeReturn);
+        TEST_CASE(unknownMacroBracedArgument);
+        TEST_CASE(unknownMacroTooLargeInt);
 
         TEST_CASE(cppKeywordInCSource);
 
@@ -545,6 +552,8 @@ private:
         TEST_CASE(simplifyEnum1);
 
         TEST_CASE(simplifyEnum2);
+
+        TEST_CASE(nonStandardCharLiteral);
     }
 
     class TokenizerTest final : public Tokenizer
@@ -2560,6 +2569,17 @@ private:
         ASSERT_EQUALS("class A { B & b1 ; B & b2 ; } ;", tokenizeAndStringify(code));
     }
 
+    void vardecl_funcptr_splitted() {
+        const char code[] = "int g(int);\n"
+                            "void f() { int (*fp)(int) = g; }\n";
+        SimpleTokenizer tokenizer(settings1, *this);
+        ASSERT(tokenizer.tokenize(code));
+        const Token* semi = Token::findsimplematch(tokenizer.tokens(), "; fp = g ;");
+        ASSERT(semi);
+        ASSERT(semi->isSplittedVarDeclEq());
+        ASSERT(!semi->tokAt(2)->isSplittedVarDeclEq());
+    }
+
     void vardec_static() {
         {
             // don't simplify declarations of static variables
@@ -3068,6 +3088,59 @@ private:
                                 "return b ;\n"
                                 "}";
         ASSERT_EQUALS(expected, tokenizeAndStringify(code));
+    }
+
+    void vardecl37() { // #15244 specifiers before a trailing return type
+        {
+            const char code[] = "struct S {\n"
+                                "    auto f() const -> int;\n"
+                                "    auto g() volatile & -> int;\n"
+                                "    auto h() && -> int;\n"
+                                "    auto i() const noexcept -> int;\n"
+                                "};\n"
+                                "auto S::f() const -> int { int a = 1, b = 2; return a + b; }\n"
+                                "auto S::g() volatile & -> int { int a = 1, b = 2; return a + b; }\n"
+                                "auto S::h() && -> int { int a = 1, b = 2; return a + b; }\n"
+                                "auto S::i() const noexcept -> int { int a = 1, b = 2; return a + b; }\n"
+                                "auto j() noexcept -> int { int a = 1, b = 2; return a + b; }\n"
+                                "auto k() noexcept(true) -> int { int a = 1, b = 2; return a + b; }\n";
+            const char expected[] = "struct S {\n"
+                                    "auto f ( ) const . int ;\n"
+                                    "auto g ( ) volatile & . int ;\n"
+                                    "auto h ( ) && . int ;\n"
+                                    "auto i ( ) const noexcept . int ;\n"
+                                    "} ;\n"
+                                    "auto S :: f ( ) const . int { int a ; a = 1 ; int b ; b = 2 ; return a + b ; }\n"
+                                    "auto S :: g ( ) volatile & . int { int a ; a = 1 ; int b ; b = 2 ; return a + b ; }\n"
+                                    "auto S :: h ( ) && . int { int a ; a = 1 ; int b ; b = 2 ; return a + b ; }\n"
+                                    "auto S :: i ( ) const noexcept . int { int a ; a = 1 ; int b ; b = 2 ; return a + b ; }\n"
+                                    "auto j ( ) noexcept . int { int a ; a = 1 ; int b ; b = 2 ; return a + b ; }\n"
+                                    "auto k ( ) noexcept ( true ) . int { int a ; a = 1 ; int b ; b = 2 ; return a + b ; }";
+            ASSERT_EQUALS(expected, tokenizeAndStringify(code));
+            ignore_errout();
+        }
+        { // a structured binding is not a lambda
+            const char code[] = "struct R { int a; int b; };\n"
+                                "R f();\n"
+                                "auto g() noexcept -> int { auto [p, c]{f()}; return p; }\n";
+            ASSERT_EQUALS("struct R { int a ; int b ; } ;\n"
+                          "R f ( ) ;\n"
+                          "auto g ( ) noexcept . int { auto [ p , c ] { f ( ) } ; return p ; }",
+                          tokenizeAndStringify(code));
+            ignore_errout();
+        }
+        { // lambdas
+            const char code[] = "auto l = [](int x) mutable -> int { int a = 1, b = 2; return a + b + x; };\n"
+                                "auto m = [](int x) noexcept(true) -> int { int a = 1, b = 2; return a + b + x; };\n";
+            ASSERT_EQUALS("auto l ; l = [ ] ( int x ) mutable . int { int a ; a = 1 ; int b ; b = 2 ; return a + b + x ; } ;\n"
+                          "auto m ; m = [ ] ( int x ) noexcept ( true ) . int { int a ; a = 1 ; int b ; b = 2 ; return a + b + x ; } ;",
+                          tokenizeAndStringify(code));
+        }
+    }
+
+    void vardecl38() { // #15245 range ending in ')' before a braced initializer's '}'
+        ASSERT_EQUALS("int * q { new int [ 2 ] { ( 1 ) } } ;",
+                      tokenizeAndStringify("int* q{new int[2]{(1)}};"));
     }
 
     void volatile_variables() {
@@ -4209,6 +4282,11 @@ private:
         // Simplification of unknown type - C only
         ASSERT_EQUALS("foo data [ 100 ] ; something ( foo ) ;",
                       tokenizeAndStringify("foo data[100]; something(&foo[0]);\n", dinit(TokenizeOptions, $.cpp = false)));
+        ASSERT_EQUALS("", errout_str());
+
+        // #15437 - no simplification when there is a member access
+        ASSERT_EQUALS("struct S { int x ; } ; void f ( struct S * s ) { g ( & s [ 0 ] . x ) ; }",
+                      tokenizeAndStringify("struct S { int x; }; void f(struct S *s) { g(&s[0].x); }\n", dinit(TokenizeOptions, $.cpp = false)));
         ASSERT_EQUALS("", errout_str());
 
         // C++: No pointer simplification
@@ -8104,6 +8182,29 @@ private:
         ignore_errout();
     }
 
+    void memberAccessWithoutName() {
+        const char code[] = "void f(void) {\n"
+                            "\ti = x->(a, b);\n"
+                            "}\n";
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify(code, dinit(TokenizeOptions, $.cpp = false)), SYNTAX, "syntax error: ->(");
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("void f(P *p) { p->1; }\n"), SYNTAX, "syntax error: ->1");
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("void f(P p) { p.; }\n"), SYNTAX, "syntax error: .;");
+        ASSERT_NO_THROW(tokenizeAndStringify("void f(P *p) { p.operator->(); }\n"));
+    }
+
+    void nameBraceAtEndOfFile() {
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("x{a}\n"), SYNTAX, "syntax error");
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("ABC { void f() {} }\n"),
+                                     UNKNOWN_MACRO,
+                                     "There is an unknown macro here somewhere. Configuration is required. If ABC is a macro then please configure it.");
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("${prologue}\nvoid f() {}\n${epilogue}\n"),
+                                     UNKNOWN_MACRO,
+                                     "There is an unknown macro here somewhere. Configuration is required. If $ is a macro then please configure it.");
+        ASSERT_NO_THROW(tokenizeAndStringify("DECLARE_FUNCTION { return 0; }\n"));
+        ASSERT_NO_THROW(tokenizeAndStringify("struct B {};\nstruct D : public B {}\n"));
+        ASSERT_NO_THROW(tokenizeAndStringify("namespace N {}\n"));
+    }
+
     void findGarbageCode() { // Test Tokenizer::findGarbageCode()
         // C++ try/catch in global scope
         ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("try { }\n"), SYNTAX, "syntax error: keyword 'try' is not allowed in global scope");
@@ -8329,6 +8430,27 @@ private:
 
         ASSERT_EQUALS(";", tokenizeAndStringify("typedef std::size_t size_t;\n")); // #14809
         ASSERT_EQUALS("struct S { int i { 0 } ; } ;", tokenizeAndStringify("struct S { int i : 1{0}; };\n")); // #15070
+
+        ASSERT_EQUALS( // #15183
+            "int f ( int i ) {\n"
+            "if ( i > 0 ) {\n"
+            "return - ! ! i ; }\n"
+            "return - ~ i ;\n"
+            "}\n"
+            "int * g ( int & i ) {\n"
+            "if ( - -- i ) { }\n"
+            "if ( - ++ i ) { }\n"
+            "return + & i ;\n"
+            "}", tokenizeAndStringify("int f(int i) {\n"
+                                      "    if (i > 0)\n"
+                                      "        return -!!i;\n"
+                                      "    return -~i;\n"
+                                      "}\n"
+                                      "int* g(int& i) {\n"
+                                      "    if (- --i) {}\n"
+                                      "    if (- ++i) {}\n"
+                                      "    return +&i;\n"
+                                      "}\n"));
     }
 
 
@@ -8869,6 +8991,32 @@ private:
         ASSERT_THROW_INTERNAL(tokenizeAndStringify("int f() { X return 0; }\n"), UNKNOWN_MACRO);
     }
 
+    void unknownMacroBracedArgument() {
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("F(a, { float y = p.y; return 0 });\n"),
+                                     UNKNOWN_MACRO,
+                                     "There is an unknown macro here somewhere. Configuration is required. If F is a macro then please configure it.");
+    }
+
+    void unknownMacroTooLargeInt() {
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("int x = STR(123456789012345678901234567890123456789);\n"),
+                                     UNKNOWN_MACRO,
+                                     "There is an unknown macro here somewhere. Configuration is required. If STR is a macro then please configure it.");
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("int x = 123456789012345678901234567890123456789;\n"),
+                                     SYNTAX,
+                                     "syntax error: integer literal too large");
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("void f() { printf(\"%llu\", 123456789012345678901234567890123456789); }\n"),
+                                     SYNTAX,
+                                     "syntax error: integer literal too large");
+        // more specific errors take priority
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("struct S s = MAC(.a = { 123456789012345678901234567890123456789 });\n", dinit(TokenizeOptions, $.cpp = false)),
+                                     SYNTAX,
+                                     "syntax error: ( . a");
+        // macro argument with braces
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("int x = STR({ 123456789012345678901234567890123456789 });\n"),
+                                     UNKNOWN_MACRO,
+                                     "There is an unknown macro here somewhere. Configuration is required. If STR is a macro then please configure it.");
+    }
+
     void cppKeywordInCSource() {
         ASSERT_NO_THROW(tokenizeAndStringify("int throw() {}\n", dinit(TokenizeOptions, $.cpp = false)));
 
@@ -9191,6 +9339,24 @@ private:
         testIsCpp11init("void f() { g([] { if (int x = 1; x) {} }); }\n", // #14790
                         "{ int",
                         Token::Cpp11init::NOINIT); // don't hang
+
+        testIsCpp11init("enum E { A, B };\n" // #15350
+                        "void f() { std::vector<enum E> v{A, B}; }\n",
+                        "{ A , B } ; }",
+                        Token::Cpp11init::CPP11INIT);
+
+        testIsCpp11init("struct S { int x; };\n" // #15350
+                        "void f() { std::vector<struct S> v{S{1}, S{2}}; }\n",
+                        "{ S {",
+                        Token::Cpp11init::CPP11INIT);
+
+        testIsCpp11init("class X : public A<struct S> {};\n", // #15350
+                        "{ }",
+                        Token::Cpp11init::NOINIT);
+
+        testIsCpp11init("template <> struct X<struct S> {};\n", // #15350
+                        "{ }",
+                        Token::Cpp11init::NOINIT);
 
         ASSERT_NO_THROW(tokenizeAndStringify("template<typename U> struct X {};\n" // don't crash
                                              "template<typename T> auto f(T t) -> X<decltype(t + 1)> {}\n"));
@@ -9562,6 +9728,18 @@ private:
         ASSERT(tok);
         ASSERT_EQUALS(tok->column(), 24);
         ASSERT_EQUALS(tok->next()->column(), 16);
+    }
+
+    void nonStandardCharLiteral() {
+        const Settings s = settingsBuilder(settings2).severity(Severity::portability).build();
+        (void)tokenizeAndStringify("int a = '\\s';\n", s, false);
+        ASSERT_EQUALS("[test.c:1:9]: (portability) Non-standard character literal '\\s'. invalid escape sequence [nonStandardCharLiteral]\n", errout_str());
+
+        (void)tokenizeAndStringify("void f(char c) { switch (c) { case '\\s' ... 'z': break; } }\n", s, false);
+        ASSERT_EQUALS("[test.c:1:36]: (portability) Non-standard character literal '\\s'. invalid escape sequence [nonStandardCharLiteral]\n", errout_str());
+
+        (void)tokenizeAndStringify("int n = sizeof(char['\\s']);\n", s, false);
+        ASSERT_EQUALS("[test.c:1:21]: (portability) Non-standard character literal '\\s'. invalid escape sequence [nonStandardCharLiteral]\n", errout_str());
     }
 };
 

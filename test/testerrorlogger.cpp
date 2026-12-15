@@ -65,6 +65,7 @@ private:
         TEST_CASE(ToXmlLocations);
         TEST_CASE(ToXmlV2Encoding);
         TEST_CASE(FromXmlV2);
+        TEST_CASE(FromXmlSymbolNames);
         TEST_CASE(ToXmlV3);
 
         // Inconclusive results in xml reports..
@@ -599,6 +600,20 @@ private:
         ASSERT_EQUALS("bar.cpp", msg.callStack.back().getfile(false));
         ASSERT_EQUALS(8, msg.callStack.back().line);
         ASSERT_EQUALS(1u, msg.callStack.back().column);
+    }
+
+    void FromXmlSymbolNames() const {
+        // symbol names must survive a toXML() / XML constructor round trip (as done for results cached in the build dir)
+        const ErrorMessage msg({}, "", Severity::warning, "$symbol:sym1\n$symbol:sym2\nmessage $symbol", "id", Certainty::normal);
+        ASSERT_EQUALS("sym1\nsym2\n", msg.symbolNames());
+
+        const std::string xmldata = msg.toXML();
+        tinyxml2::XMLDocument doc;
+        ASSERT(doc.Parse(xmldata.c_str(), xmldata.size()) == tinyxml2::XML_SUCCESS);
+        const auto * const rootnode = doc.FirstChildElement();
+        ASSERT(rootnode);
+        const ErrorMessage msg2(rootnode);
+        ASSERT_EQUALS(msg.symbolNames(), msg2.symbolNames());
     }
 
     void ToXmlV3() const {

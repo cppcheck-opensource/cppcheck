@@ -221,7 +221,7 @@ static bool getDimensionsEtc(const Token * const arrayToken, const Settings &set
                 return ChildrenToVisit::op1_and_op2;
             });
         }
-    } else if (const Token *stringLiteral = array->getValueTokenMinStrSize(settings, &path)) {
+    } else if (const Token *stringLiteral = array->getValueTokenMinStrSize(settings, &path, &errorPath)) {
         Dimension dim;
         dim.tok = nullptr;
         dim.num = Token::getStrArraySize(stringLiteral);
@@ -360,7 +360,7 @@ void CheckBufferOverrunImpl::arrayIndex()
             const std::vector<ValueFlow::Value>& indexValues =
                 getOverrunIndexValues(tok, tok->astOperand1(), dimensions, indexTokens, path);
             if (!indexValues.empty())
-                arrayIndexError(tok, dimensions, indexValues);
+                arrayIndexError(tok, dimensions, indexValues, std::move(errorPath));
         }
 
         // Negative index
@@ -421,7 +421,8 @@ static std::string arrayIndexMessage(const Token* tok,
 
 void CheckBufferOverrunImpl::arrayIndexError(const Token* tok,
                                              const std::vector<Dimension>& dimensions,
-                                             const std::vector<ValueFlow::Value>& indexes)
+                                             const std::vector<ValueFlow::Value>& indexes,
+                                             ErrorPath errorPath)
 {
     if (!tok) {
         reportError(tok, Severity::error, "arrayIndexOutOfBounds", "Array 'arr[16]' accessed at index 16, which is out of bounds.", CWE_BUFFER_OVERRUN, Certainty::normal);
@@ -440,7 +441,10 @@ void CheckBufferOverrunImpl::arrayIndexError(const Token* tok,
             index = &indexValue;
     }
 
-    reportError(getErrorPath(tok, index, "Array index out of bounds"),
+    const ErrorPath errorPathTok = getErrorPath(tok, index, "Array index out of bounds");
+    errorPath.insert(errorPath.end(), errorPathTok.begin(), errorPathTok.end());
+
+    reportError(errorPath,
                 index->errorSeverity() ? Severity::error : Severity::warning,
                 index->condition ? "arrayIndexOutOfBoundsCond" : "arrayIndexOutOfBounds",
                 arrayIndexMessage(tok, dimensions, indexes, condition),
@@ -894,6 +898,9 @@ void CheckBufferOverrunImpl::stringNotZeroTerminated()
                     continue;
             }
             // Is the buffer zero terminated after the call?
+            const Token* buf = args[0];
+            if (buf->isUnaryOp("&") && Token::simpleMatch(buf->astOperand1(), "["))
+                buf = buf->astOperand1()->astOperand1(); // &x[i] => x
             bool isZeroTerminated = false;
             for (const Token *tok2 = tok->linkAt(1); tok2 != scope->bodyEnd; tok2 = tok2->next()) {
                 if (!Token::simpleMatch(tok2, "] ="))
@@ -901,7 +908,7 @@ void CheckBufferOverrunImpl::stringNotZeroTerminated()
                 const Token *rhs = tok2->next()->astOperand2();
                 if (!rhs || !rhs->hasKnownIntValue() || rhs->getKnownIntValue() != 0)
                     continue;
-                if (isSameExpression(false, args[0], tok2->link()->astOperand1(), mSettings, false, false))
+                if (isSameExpression(false, buf, tok2->link()->astOperand1(), mSettings, false, false))
                     isZeroTerminated = true;
             }
             if (isZeroTerminated)
@@ -1345,7 +1352,7 @@ void CheckBufferOverrun::runChecks(const Tokenizer &tokenizer, ErrorLogger& erro
 void CheckBufferOverrun::getErrorMessages(ErrorLogger& errorLogger, const Settings &settings) const
 {
     CheckBufferOverrunImpl c(nullptr, settings, errorLogger);
-    c.arrayIndexError(nullptr, std::vector<Dimension>(), std::vector<ValueFlow::Value>());
+    c.arrayIndexError(nullptr, std::vector<Dimension>(), std::vector<ValueFlow::Value>(), {});
     c.pointerArithmeticError(nullptr, nullptr, nullptr);
     c.negativeIndexError(nullptr, std::vector<Dimension>(), std::vector<ValueFlow::Value>());
     c.arrayIndexThenCheckError(nullptr, "i");

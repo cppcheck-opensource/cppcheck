@@ -8,7 +8,7 @@ import json
 import subprocess
 import shutil
 
-from testutils import cppcheck, assert_cppcheck, cppcheck_ex, __lookup_cppcheck_exe, create_compile_commands
+from testutils import cppcheck, assert_cppcheck, cppcheck_ex, __lookup_cppcheck_exe, create_compile_commands, create_gui_project_file
 from xml.etree import ElementTree
 
 
@@ -90,6 +90,37 @@ def test_preprocessor_error(tmpdir):
     assert exitcode != 0
 
 
+# without -D the header is loaded by Preprocessor::loadAllIncludes(), with -D by Preprocessor::preprocess()
+@pytest.mark.parametrize("extra_args", [[], ['-DA']])
+def test_simplecpp_portability_header(tmpdir, extra_args):
+    test_file = os.path.join(tmpdir, 'test.c')
+    with open(test_file, 'wt') as f:
+        f.write('#include "test.h"\n')
+    test_h = os.path.join(tmpdir, 'test.h')
+    with open(test_h, 'wt') as f:
+        f.write('#ifdef A\nint a;\n#endif\nint x;')  # no newline at end of file
+
+    args = ['-q', '--enable=portability', '--template=simple'] + extra_args + [test_file]
+
+    _, _, stderr = cppcheck(args)
+    assert stderr == '{}:4:7: portability: No newline at end of file is undefined behavior in C. [simplecppPortabilityNoEofNewline]\n'.format(test_h)
+
+
+@pytest.mark.parametrize("extra_args", [[], ['-DA']])
+def test_simplecpp_portability_header_inline_suppr(tmpdir, extra_args):
+    test_file = os.path.join(tmpdir, 'test.c')
+    with open(test_file, 'wt') as f:
+        f.write('#include "test.h"\n')
+    test_h = os.path.join(tmpdir, 'test.h')
+    with open(test_h, 'wt') as f:
+        f.write('#ifdef A\nint a;\n#endif\n// cppcheck-suppress simplecppPortabilityNoEofNewline\nint x;')
+
+    args = ['-q', '--enable=portability', '--inline-suppr', '--template=simple'] + extra_args + [test_file]
+
+    _, _, stderr = cppcheck(args)
+    assert stderr == ''
+
+
 __ANSI_BOLD = "\x1b[1m"
 __ANSI_FG_RED = "\x1b[31m"
 __ANSI_FG_DEFAULT = "\x1b[39m"
@@ -157,7 +188,7 @@ def test_progress(tmpdir):
                 int main(int argc)
                 {
                 }
-                """)
+""")
 
     args = ['--report-progress=0', '--enable=all', '--inconclusive', '-j1', test_file]
 
@@ -182,8 +213,8 @@ def test_progress(tmpdir):
             "progress: SymbolDatabase (find all scopes) 87%\n"
             "progress: SymbolDatabase (find all scopes) 100%\n"
             "progress: ValueFlow 0%\n"
-            "progress: ValueFlow::valueFlowImpossibleValues(tokenlist, settings) 1 0%\n"
-            "progress: ValueFlow::valueFlowImpossibleValues(tokenlist, settings) 1 100%\n"
+            "progress: ValueFlow::valueFlowImpossibleValues(tokenlist, settings, unchangedFunctions) 1 0%\n"
+            "progress: ValueFlow::valueFlowImpossibleValues(tokenlist, settings, unchangedFunctions) 1 100%\n"
             "progress: ValueFlow::valueFlowSymbolicOperators(symboldatabase, settings) 1 0%\n"
             "progress: ValueFlow::valueFlowSymbolicOperators(symboldatabase, settings) 1 100%\n"
             "progress: ValueFlow::valueFlowCondition(SymbolicConditionHandler{}, tokenlist, symboldatabase, errorLogger, settings, skippedFunctions) 1 0%\n"
@@ -248,7 +279,7 @@ def test_progress_j(tmpdir):
                 int main(int argc)
                 {
                 }
-                """)
+""")
 
     args = ['--report-progress=0', '--enable=all', '--inconclusive', '-j2', '--disable=unusedFunction', test_file]
 
@@ -1132,6 +1163,36 @@ def test_showtime_summary_clang_tidy(tmp_path):
 @pytest.mark.skipif(not __has_clang_tidy, reason='clang-tidy is not available')
 def test_showtime_summary_clang_tidy_compdb(tmp_path):
     __test_showtime_summary(tmp_path, use_clang_tidy=True, use_compdb=True)
+
+
+@pytest.mark.skipif(not __has_clang_tidy, reason='clang-tidy is not available')
+def test_clang_tidy_builddir_project_configurations(tmp_path):
+    test_file = tmp_path / 'test.c'
+    with open(test_file, 'wt') as f:
+        f.write('int main(void) { return 0; }\n')
+
+    configs = ''.join(
+        f'<ProjectConfiguration Include="{c}|x64"><Configuration>{c}</Configuration><Platform>x64</Platform></ProjectConfiguration>'
+        for c in ('Debug', 'Release'))
+    project_file = tmp_path / 'test.vcxproj'
+    with open(project_file, 'wt') as f:
+        f.write('<?xml version="1.0" encoding="utf-8"?>'
+                '<Project DefaultTargets="Build" ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">'
+                f'<ItemGroup Label="ProjectConfigurations">{configs}</ItemGroup>'
+                '<ItemGroup><ClCompile Include="test.c" /></ItemGroup>'
+                '</Project>')
+
+    build_dir = tmp_path / 'b'
+    os.mkdir(build_dir)
+
+    args = ['-q', '--clang-tidy', '--project=test.vcxproj', '--cppcheck-build-dir=b']
+    exitcode, stdout, _ = cppcheck(args, cwd=str(tmp_path))
+    assert exitcode == 0, stdout
+
+    files = os.listdir(build_dir)
+    assert 'test.c.analyzerinfo.clang-tidy-cmd' not in files
+    for i in range(1, 3):
+        assert f'test.a{i}.clang-tidy-cmd' in files
 
 
 def __test_showtime_file_total(tmp_path, use_compdb=False):
@@ -2355,6 +2416,59 @@ void f(bool b)
     assert hash_1 != hash_2
 
 
+def test_builddir_hash_addon(tmp_path):
+    test_file = tmp_path / 'test.c'
+    with open(test_file, 'wt') as f:
+        f.write('void f() {}\n')
+
+    addon_script = tmp_path / 'addon1.py'
+    with open(addon_script, 'wt') as f:
+        f.write('# addon1.py\n')
+
+    rule_texts = tmp_path / 'rule texts.txt'
+    with open(rule_texts, 'wt') as f:
+        f.write('# rule texts.txt\n')
+
+    extra_file = tmp_path / 'extra file.txt'
+    with open(extra_file, 'wt') as f:
+        f.write('# extra file.txt\n')
+
+    addon_file = tmp_path / 'addon1.json'
+    with open(addon_file, 'wt') as f:
+        f.write(json.dumps({
+            'script': str(addon_script),
+            'args': ['"--rule-texts={}"'.format(rule_texts), '--extra="{}"'.format(extra_file)]
+        }))
+
+    build_dir = tmp_path / 'b1'
+    os.mkdir(build_dir)
+
+    args = [
+        '--addon={}'.format(addon_file),
+        '--cppcheck-build-dir={}'.format(build_dir),
+        str(test_file)
+    ]
+
+    cache_file = build_dir / 'test.a1'
+
+    def get_hash():
+        exitcode, stdout, stderr = cppcheck(args)
+        assert exitcode == 0, stdout
+        assert stderr == ''
+        root = ElementTree.fromstring(cache_file.read_text())
+        return root.findtext('hash')
+
+    hash_1 = get_hash()
+    assert get_hash() == hash_1
+
+    for changed_file in (addon_script, rule_texts, extra_file, addon_file):
+        with open(changed_file, 'a') as f:
+            f.write('\n')
+        hash_2 = get_hash()
+        assert hash_2 != hash_1
+        hash_1 = hash_2
+
+
 def test_def_undef(tmp_path):
     test_file = tmp_path / 'test.c'
     with open(test_file, 'wt') as f:
@@ -2590,6 +2704,86 @@ def test_inline_suppr_builddir_j_cached(tmp_path):
     __test_inline_suppr(tmp_path, ['--cppcheck-build-dir={}'.format(build_dir), '-j2'])
 
 
+def __test_inline_suppr_project(tmp_path, extra_args):
+    test_file = tmp_path / 'test.c'
+    with open(test_file, 'wt') as f:
+        f.write("""
+void f() {
+  // cppcheck-suppress memleak
+}
+""")
+
+    configs = ''.join(
+        f'<ProjectConfiguration Include="{c}|x64"><Configuration>{c}</Configuration><Platform>x64</Platform></ProjectConfiguration>'
+        for c in ('Debug', 'Release'))
+    project_file = tmp_path / 'test.vcxproj'
+    with open(project_file, 'wt') as f:
+        f.write('<?xml version="1.0" encoding="utf-8"?>'
+                '<Project DefaultTargets="Build" ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">'
+                f'<ItemGroup Label="ProjectConfigurations">{configs}</ItemGroup>'
+                '<ItemGroup><ClCompile Include="test.c" /></ItemGroup>'
+                '</Project>')
+
+    args = [
+        '-q',
+        '--template=simple',
+        '--enable=information',
+        '--inline-suppr',
+        '--project={}'.format(project_file)
+    ]
+
+    args += extra_args
+
+    exitcode, stdout, stderr, = cppcheck(args)
+    assert exitcode == 0, stdout
+    assert stdout == ''
+    assert stderr.splitlines() == [
+        '{}:4:1: information: Unmatched suppression: memleak [unmatchedSuppression]'.format(test_file)
+    ]
+
+
+def test_inline_suppr_builddir_project_cached(tmp_path):
+    build_dir = tmp_path / 'b1'
+    os.mkdir(build_dir)
+    __test_inline_suppr_project(tmp_path, ['--cppcheck-build-dir={}'.format(build_dir), '-j1'])
+    __test_inline_suppr_project(tmp_path, ['--cppcheck-build-dir={}'.format(build_dir), '-j1'])
+
+
+def test_inline_suppr_builddir_compdb_duplicate(tmp_path):
+    test_file = tmp_path / 'test.c'
+    with open(test_file, 'wt') as f:
+        f.write("""
+void f() {
+  // cppcheck-suppress memleak
+}
+""")
+
+    # The same file listed twice gets one analyzer information file per entry
+    compdb_file = tmp_path / 'compile_commands.json'
+    create_compile_commands(compdb_file, [test_file, test_file])
+
+    build_dir = tmp_path / 'b1'
+    os.mkdir(build_dir)
+
+    args = [
+        '-q',
+        '--template=simple',
+        '--enable=information',
+        '--inline-suppr',
+        '--cppcheck-build-dir={}'.format(build_dir),
+        '--project={}'.format(compdb_file)
+    ]
+
+    exitcode, stdout, stderr, = cppcheck(args)
+    assert exitcode == 0, stdout
+    assert stdout == ''
+    assert '{}:4:1: information: Unmatched suppression: memleak [unmatchedSuppression]'.format(test_file) in stderr.splitlines()
+
+    for afile in ('test.a1', 'test.a2'):
+        with open(build_dir / afile, 'rt') as f:
+            assert f.read().count('id="unmatchedSuppression"') == 1, afile
+
+
 def test_duplicate_suppression(tmp_path):
     test_file = tmp_path / 'file.cpp'
     with open(test_file, 'wt'):
@@ -2734,7 +2928,7 @@ int main()
     assert out_text.splitlines() == out_exp
 
 
-def test_internal_error_loc_int(tmp_path):
+def test_syntax_error_loc_int(tmp_path):
     test_file = tmp_path / 'test.c'
     with open(test_file, 'wt') as f:
         f.write(
@@ -2753,7 +2947,7 @@ void f() {
     assert exitcode == 0, stdout
     assert stdout.splitlines() == []
     assert stderr.splitlines() == [
-        '{}:3:13: error: Internal Error. MathLib::toBigUNumber: out_of_range: 0x10000000000000000 [internalError]'.format(test_file)
+        '{}:3:13: error: syntax error: integer literal too large [syntaxError]'.format(test_file)
     ]
 
 
@@ -2764,7 +2958,7 @@ def __test_addon_suppr(tmp_path, extra_args):
 // cppcheck-suppress misra-c2012-2.3
 typedef int MISRA_5_6_VIOLATION;
 typedef int MISRA_5_6_VIOLATION_1;
-        """)
+""")
 
     args = [
         '-q',
@@ -2818,7 +3012,7 @@ int main() {
     int *p = 0;
 f(p);
 }
-        """)
+""")
 
     args = [
         '-q',
@@ -2868,7 +3062,7 @@ int main() {
     int *p = 0;
 f(p);
 }
-        """)
+""")
 
     args = [
         '-q',
@@ -3598,6 +3792,69 @@ def test_suppress_unmatched_wildcard_cached(tmp_path):  # #14585
     assert exitcode == 0, stdout
     assert stdout.splitlines() == []
     assert stderr.splitlines() == stderr_exp
+
+
+def __test_suppress_xml_symbolname(tmp_path, extra_args):
+    test_file = tmp_path / 'test.cpp'
+    with open(test_file, 'wt') as f:
+        f.write(
+"""struct Base {
+    void init() {}
+};
+struct Derived : Base {
+    void init() {}
+};
+""")
+
+    suppr_file = tmp_path / 'suppr.xml'
+    with open(suppr_file, 'wt') as f:
+        f.write(
+"""<?xml version="1.0"?>
+<suppressions>
+  <suppress>
+    <id>duplInheritedMember</id>
+    <symbolName>init</symbolName>
+  </suppress>
+</suppressions>
+""")
+
+    args = [
+        '-q',
+        '--template=simple',
+        '--enable=warning',
+        '--suppress-xml={}'.format(suppr_file),
+        str(test_file)
+    ]
+
+    args += extra_args
+
+    exitcode, stdout, stderr = cppcheck(args)
+    assert exitcode == 0, stdout
+    assert stdout.splitlines() == []
+    assert stderr.splitlines() == []
+
+
+def test_suppress_xml_symbolname(tmp_path):
+    __test_suppress_xml_symbolname(tmp_path, ['-j1'])
+
+
+def test_suppress_xml_symbolname_j(tmp_path):
+    __test_suppress_xml_symbolname(tmp_path, ['-j2'])
+
+
+def test_suppress_xml_symbolname_builddir_cached(tmp_path):
+    build_dir = tmp_path / 'b1'
+    os.mkdir(build_dir)
+    __test_suppress_xml_symbolname(tmp_path, ['--cppcheck-build-dir={}'.format(build_dir), '-j1'])
+    __test_suppress_xml_symbolname(tmp_path, ['--cppcheck-build-dir={}'.format(build_dir), '-j1'])
+
+
+def test_suppress_xml_symbolname_builddir_j_cached(tmp_path):
+    # the symbol names of results loaded from the build dir must still match the suppression
+    build_dir = tmp_path / 'b1'
+    os.mkdir(build_dir)
+    __test_suppress_xml_symbolname(tmp_path, ['--cppcheck-build-dir={}'.format(build_dir), '-j2'])
+    __test_suppress_xml_symbolname(tmp_path, ['--cppcheck-build-dir={}'.format(build_dir), '-j2'])
 
 
 def test_suppress_unmatched_wildcard_unchecked(tmp_path):
@@ -4522,7 +4779,7 @@ def test_analyzerinfo(tmp_path):
 
     # modified file
     with open(test_file, 'a') as f:
-        f.write('\n#define DEF')
+        f.write('\n#define DEF\n')
 
     run_and_assert_cppcheck([
         "discarding cached result from '{}' for '{}' - hash mismatch".format(test_a1_file_s, test_file_s)
@@ -4930,7 +5187,7 @@ def test_ipc_inline_suppressions(tmp_path):
 def test_ipc_hash_suppressions(tmp_path):
     test_file = tmp_path / 'test.c'
     with open(test_file, "w") as f:
-        f.write('void f() { int x = 1; }')
+        f.write('void f() { int x = 1; }\n')
 
     _, _, stderr = cppcheck(['--enable=style', '--xml-version=3', str(test_file)])
     error_hash = ElementTree.fromstring(stderr).find('.//error').get('hash')
@@ -5058,3 +5315,118 @@ def test_builddir_summary_define(tmp_path):
 
 def test_builddir_summary_filename(tmp_path):
     __test_builddir_summary(tmp_path, 'my.api.c', [])
+
+
+def test_builddir_relative_paths(tmp_path):
+    src_dir = tmp_path / 'src'
+    os.mkdir(src_dir)
+    test_file = src_dir / 'test.c'
+    with open(test_file, 'wt') as f:
+        f.write(
+"""void f(void)
+{
+    char buf[2];
+    buf[2] = 0;
+}
+""")
+
+    build_dir = tmp_path / 'b1'
+    os.mkdir(build_dir)
+
+    args = [
+        '-q',
+        '--cppcheck-build-dir={}'.format(build_dir),
+        '--template={file}:{line}:{column}: {id}',
+        str(test_file)
+    ]
+
+    exitcode, stdout, stderr = cppcheck(args + ['-rp={}'.format(tmp_path)])
+    assert exitcode == 0, stdout
+    assert stderr.splitlines() == ['{}:4:8: arrayIndexOutOfBounds'.format(os.path.join('src', 'test.c'))]
+
+    exitcode, stdout, stderr = cppcheck(args + ['-rp={}'.format(src_dir)])
+    assert exitcode == 0, stdout
+    assert stderr.splitlines() == ['test.c:4:8: arrayIndexOutOfBounds']
+
+    exitcode, stdout, stderr = cppcheck(args)
+    assert exitcode == 0, stdout
+    assert stderr.splitlines() == ['{}:4:8: arrayIndexOutOfBounds'.format(test_file)]
+
+
+def test_relative_paths_dotdot(tmp_path):
+    src_dir = tmp_path / 'src'
+    os.mkdir(src_dir)
+    test_file = src_dir / 'test.c'
+    with open(test_file, 'wt') as f:
+        f.write(
+"""void f(void)
+{
+    char buf[2];
+    buf[2] = 0;
+}
+""")
+
+    args = [
+        '-q',
+        '--template={file}:{line}:{column}: {id}',
+        '-rp={}'.format(os.path.join(str(src_dir), '..')),
+        str(test_file)
+    ]
+
+    exitcode, stdout, stderr = cppcheck(args)
+    assert exitcode == 0, stdout
+    assert stderr.splitlines() == ['{}:4:8: arrayIndexOutOfBounds'.format(os.path.join('src', 'test.c'))]
+
+
+def test_relative_paths_dotdot_no_base(tmp_path):
+    src_dir = tmp_path / 'src'
+    os.mkdir(src_dir)
+    test_file = src_dir / 'test.c'
+    with open(test_file, 'wt') as f:
+        f.write(
+"""void f(void)
+{
+    char buf[2];
+    buf[2] = 0;
+}
+""")
+
+    args = [
+        '-q',
+        '--template={file}:{line}:{column}: {id}',
+        '-rp',
+        os.path.join(str(src_dir), '..')
+    ]
+
+    exitcode, stdout, stderr = cppcheck(args)
+    assert exitcode == 0, stdout
+    assert stderr.splitlines() == ['{}:4:8: arrayIndexOutOfBounds'.format(os.path.join('src', 'test.c'))]
+
+
+def test_relative_paths_dotdot_project(tmp_path):
+    src_dir = tmp_path / 'src'
+    os.mkdir(src_dir)
+    test_file = src_dir / 'test.c'
+    with open(test_file, 'wt') as f:
+        f.write(
+"""void f(void)
+{
+    char buf[2];
+    buf[2] = 0;
+}
+""")
+
+    project_file = tmp_path / 'test.cppcheck'
+    create_gui_project_file(project_file,
+                            root_path=os.path.join(str(src_dir), '..'),
+                            paths=[str(src_dir)])
+
+    args = [
+        '-q',
+        '--template={file}:{line}:{column}: {id}',
+        '--project={}'.format(project_file)
+    ]
+
+    exitcode, stdout, stderr = cppcheck(args)
+    assert exitcode == 0, stdout
+    assert stderr.splitlines() == ['{}:4:8: arrayIndexOutOfBounds'.format(os.path.join('src', 'test.c'))]

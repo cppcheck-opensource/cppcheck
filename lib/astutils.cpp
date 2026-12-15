@@ -1090,27 +1090,29 @@ bool isAliasOf(const Token* tok, const Token* expr, nonneg int* indirect)
     const Token* r = nullptr;
     for (const ReferenceToken& ref : tok->refs()) {
         const bool pointer = astIsPointer(ref.token);
+        const bool deref = expr && ref.token != tok && ref.token->isUnaryOp("*") && expr->exprId() == ref.token->astOperand1()->exprId();
+        std::vector<const Token*> aliasValues;
+        for (const ValueFlow::Value& val : ref.token->values()) {
+            if (val.isImpossible())
+                continue;
+            if (val.isLocalLifetimeValue() || (pointer && val.isSymbolicValue() && val.intvalue == 0))
+                aliasValues.push_back(val.tokvalue);
+        }
+        if (!deref && aliasValues.empty())
+            continue;
         r = findAstNode(expr, [&](const Token* childTok) {
             if (childTok->exprId() == 0)
                 return false;
-            if (ref.token != tok && expr->exprId() == childTok->exprId() && ref.token->isUnaryOp("*") && expr->exprId() == ref.token->astOperand1()->exprId()) {
+            if (deref && expr->exprId() == childTok->exprId()) {
                 if (indirect)
                     *indirect = 0;
                 return true;
             }
-            for (const ValueFlow::Value& val : ref.token->values()) {
-                if (val.isImpossible())
-                    continue;
-                if (val.isLocalLifetimeValue() || (pointer && val.isSymbolicValue() && val.intvalue == 0)) {
-                    if (findAstNode(val.tokvalue,
-                                    [&](const Token* aliasTok) {
-                        return aliasTok != childTok && aliasTok->exprId() == childTok->exprId();
-                    })) {
-                        return true;
-                    }
-                }
-            }
-            return false;
+            return std::any_of(aliasValues.cbegin(), aliasValues.cend(), [&](const Token* aliasValue) {
+                return findAstNode(aliasValue, [&](const Token* aliasTok) {
+                    return aliasTok != childTok && aliasTok->exprId() == childTok->exprId();
+                }) != nullptr;
+            });
         });
         if (r)
             break;
@@ -1160,7 +1162,7 @@ bool exprDependsOnThis(const Token* expr, bool onVar, nonneg int depth)
         }
         if (expr->isOperatorKeyword() && !Token::simpleMatch(expr->next()->astParent(), "."))
             return true;
-        if (expr->variable() && expr->variable()->isArgument() && !expr->variable()->type() && expr->variable()->scope()->function && expr->variable()->scope()->function->templateDef)
+        if (expr->variable() && expr->variable()->isArgument() && !expr->variable()->type() && expr->variable()->scope() && expr->variable()->scope()->function && expr->variable()->scope()->function->templateDef)
             return true;
     }
     if (onVar && expr->variable()) {
@@ -2039,9 +2041,11 @@ bool isOppositeExpression(const Token * const tok1, const Token * const tok2, co
         return false;
     if (isOppositeCond(true, tok1, tok2, settings, pure, followVar, errors))
         return true;
-    if (tok1->isUnaryOp("-") && !(tok2->astParent() && tok2->astParent()->tokType() == Token::eBitOp))
+    const Token* const parent = tok2->astParent();
+    const bool isBitOp = parent && (parent->tokType() == Token::eBitOp || contains({"&=", "|=", "^="}, parent->str()));
+    if (tok1->isUnaryOp("-") && !isBitOp)
         return isSameExpression(true, tok1->astOperand1(), tok2, settings, pure, followVar, errors);
-    if (tok2->isUnaryOp("-") && !(tok2->astParent() && tok2->astParent()->tokType() == Token::eBitOp))
+    if (tok2->isUnaryOp("-") && !isBitOp)
         return isSameExpression(true, tok2->astOperand1(), tok1, settings, pure, followVar, errors);
     return false;
 }

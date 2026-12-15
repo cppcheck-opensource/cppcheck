@@ -110,23 +110,15 @@ public:
     void setLocationMacros(const Token* startTok, const std::vector<std::string>& files, const std::list<simplecpp::MacroUsage>& macroUsage)
     {
         mLocationMacros.clear();
-        std::set<std::string> usedNames;
-        std::transform(macroUsage.cbegin(), macroUsage.cend(), std::inserter(usedNames, usedNames.end()), [](const simplecpp::MacroUsage& usage) {
-            return usage.macroName;
-        });
-        std::set<std::pair<Location, int>> unexpanded;
         for (const Token* tok = startTok; tok; tok = tok->next()) {
-            const Location loc(files[tok->fileIndex()], tok->linenr());
             if (!tok->getMacroName().empty())
-                mLocationMacros[loc].emplace(tok->getMacroName());
-            else if (tok->isName() && usedNames.count(tok->str()) != 0)
-                unexpanded.emplace(loc, tok->column());
+                mLocationMacros[Location(files[tok->fileIndex()], tok->linenr())].emplace(tok->getMacroName());
         }
-        // a token only knows the innermost macro it was expanded from; usages that produced no tokens are skipped
+        // a token only knows the innermost macro it was expanded from; usages on lines without macro-expanded tokens are skipped
         for (const simplecpp::MacroUsage& usage : macroUsage) {
             const Location loc(files[usage.useLocation.fileIndex], usage.useLocation.line);
             const auto it = mLocationMacros.find(loc);
-            if (it != mLocationMacros.end() && unexpanded.count({loc, usage.useLocation.col}) == 0)
+            if (it != mLocationMacros.end())
                 it->second.emplace(usage.macroName);
         }
     }
@@ -365,7 +357,7 @@ static std::vector<std::string> split(const std::string &str, const std::string 
     return ret;
 }
 
-static std::string getDumpFileName(const Settings& settings, const FileWithDetails& file)
+static std::string getDumpFileName(const Settings& settings, const FileWithDetails& file, const std::string& cfg)
 {
     std::string extension = ".dump";
     if (file.fsFileId() > 0)
@@ -374,7 +366,7 @@ static std::string getDumpFileName(const Settings& settings, const FileWithDetai
         extension = "." + std::to_string(settings.pid) + extension;
 
     if (!settings.dump && !settings.buildDir.empty())
-        return AnalyzerInformation::getAnalyzerInfoFile(settings.buildDir, file.spath(), "", file.fsFileId()) + extension;
+        return AnalyzerInformation::getAnalyzerInfoFile(settings.buildDir, file.spath(), cfg, file.fsFileId()) + extension;
     return file.spath() + extension;
 }
 
@@ -385,12 +377,13 @@ static std::string getCtuInfoFileName(const std::string &dumpFile)
 
 static void createDumpFile(const Settings& settings,
                            const FileWithDetails& file,
+                           const std::string& cfg,
                            std::ofstream& fdump,
                            std::string& dumpFile)
 {
     if (!settings.dump && settings.addons.empty())
         return;
-    dumpFile = getDumpFileName(settings, file);
+    dumpFile = getDumpFileName(settings, file, cfg);
 
     fdump.open(dumpFile);
     if (!fdump.is_open())
@@ -791,7 +784,7 @@ unsigned int CppCheck::checkClang(const FileWithDetails &file)
         // create dumpfile
         std::ofstream fdump;
         std::string dumpFile;
-        createDumpFile(mSettings, file, fdump, dumpFile);
+        createDumpFile(mSettings, file, "", fdump, dumpFile);
         if (fdump.is_open()) {
             fdump << getLibraryDumpData();
             // TODO: use tinyxml2 to create XML
@@ -913,8 +906,12 @@ std::size_t CppCheck::calculateHash(const Preprocessor& preprocessor, const std:
     for (const auto &a : mSettings.addonInfos) {
         toolinfo << a.name;
         toolinfo << a.args;
+        toolinfo << a.contentHash;
     }
     toolinfo << mSettings.premiumArgs;
+    toolinfo << (mSettings.relativePaths ? 'r' : ' ');
+    for (const std::string &bp : mSettings.basePaths)
+        toolinfo << bp << ';';
     // TODO: do we need to add more options?
     mSuppressions.nomsg.dump(toolinfo, filePath);
     return preprocessor.calculateHash(toolinfo.str());
@@ -1055,6 +1052,8 @@ unsigned int CppCheck::checkInternal(const FileWithDetails& file, const std::str
         if (!mSettings.keepComments)
             preprocessor.removeComments();
 
+        preprocessor.reportSimplecppPortability(outputList);
+
         // Get directives
         std::list<Directive> directives;
         preprocessor.createDirectives(directives);
@@ -1162,7 +1161,7 @@ unsigned int CppCheck::checkInternal(const FileWithDetails& file, const std::str
         // write dump file xml prolog
         std::ofstream fdump;
         std::string dumpFile;
-        createDumpFile(mSettings, file, fdump, dumpFile);
+        createDumpFile(mSettings, file, cfgname, fdump, dumpFile);
         if (fdump.is_open()) {
             fdump << getLibraryDumpData();
             if (!mSettings.dump)
@@ -1731,12 +1730,12 @@ void CppCheck::executeAddonsWholeProgram(const std::list<FileWithDetails> &files
 
     std::vector<std::string> ctuInfoFiles;
     for (const auto &f: files) {
-        const std::string &dumpFileName = getDumpFileName(mSettings, f);
+        const std::string &dumpFileName = getDumpFileName(mSettings, f, "");
         ctuInfoFiles.push_back(getCtuInfoFileName(dumpFileName));
     }
 
     for (const auto &fs: fileSettings) {
-        const std::string &dumpFileName = getDumpFileName(mSettings, fs.file);
+        const std::string &dumpFileName = getDumpFileName(mSettings, fs.file, fs.cfg);
         ctuInfoFiles.push_back(getCtuInfoFileName(dumpFileName));
     }
 
@@ -1848,7 +1847,7 @@ void CppCheck::analyseClangTidy(const FileSettings &fileSettings)
     std::string line;
 
     if (!mSettings.buildDir.empty()) {
-        const std::string analyzerInfoFile = AnalyzerInformation::getAnalyzerInfoFile(mSettings.buildDir, fileSettings.sfilename(), "", fileSettings.file.fsFileId());
+        const std::string analyzerInfoFile = AnalyzerInformation::getAnalyzerInfoFile(mSettings.buildDir, fileSettings.sfilename(), fileSettings.cfg, fileSettings.file.fsFileId());
         std::ofstream fcmd(analyzerInfoFile + ".clang-tidy-cmd");
         fcmd << istr.str();
     }

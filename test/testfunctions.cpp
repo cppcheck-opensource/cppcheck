@@ -60,6 +60,7 @@ private:
         // Invalid function argument
         TEST_CASE(invalidFunctionArg1);
         TEST_CASE(invalidFunctionArgErrorPath);
+        TEST_CASE(invalidFunctionArgNonFinite);
 
         // Math function usage
         TEST_CASE(mathfunctionCall_fmod);
@@ -808,6 +809,24 @@ private:
                       "[test.cpp:2:18]: note: Assignment 'd=-1.0', assigned value is -1.0\n"
                       "[test.cpp:3:9]: note: Assuming condition is false\n"
                       "[test.cpp:5:21]: note: Invalid argument\n", errout_str());
+    }
+
+    void invalidFunctionArgNonFinite() {
+        check("void f() {\n"
+              "    double c = 0.9;\n"
+              "    c = asin(c);\n"
+              "    c = asin(c);\n"
+              "    c = asin(c);\n"
+              "}\n"
+              "void g() {\n"
+              "    double c = 1e300;\n"
+              "    c = c * c;\n"
+              "    c = asin(c);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:14]: (error) Invalid asin() argument nr 1. The value is 1.119769515 but the valid values are '-1.0:1.0'. [invalidFunctionArg]\n"
+                      "[test.cpp:5:14]: (error) Invalid asin() argument nr 1. The value is nan but the valid values are '-1.0:1.0'. [invalidFunctionArg]\n"
+                      "[test.cpp:10:14]: (error) Invalid asin() argument nr 1. The value is inf but the valid values are '-1.0:1.0'. [invalidFunctionArg]\n",
+                      errout_str());
     }
 
     void mathfunctionCall_sqrt() {

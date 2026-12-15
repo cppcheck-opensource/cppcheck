@@ -106,6 +106,10 @@ private:
         TEST_CASE(varid_for_1);
         TEST_CASE(varid_for_2);
         TEST_CASE(varid_for_3);
+        TEST_CASE(varid_for_4);
+        TEST_CASE(varid_static_assert);
+        TEST_CASE(varid_noexcept);
+        TEST_CASE(varid_requires);
         TEST_CASE(varid_cpp_keywords_in_c_code);
         TEST_CASE(varid_cpp_keywords_in_c_code2); // #5373: varid=0 for argument called "delete"
         TEST_CASE(varid_cpp_keywords_in_c_code3);
@@ -1461,6 +1465,77 @@ private:
         ASSERT_EQUALS(expected2, tokenize(code2));
     }
 
+    void varid_for_4() {
+        const char code[] = "void f(int x) {\n"
+                            "    for (V v{ 1, x, true }, w{ 2, x, false }; ;) { x = 1; }\n"
+                            "}\n";
+        const char expected[] = "1: void f ( int x@1 ) {\n"
+                                "2: for ( V v@2 { 1 , x@1 , true } , w@3 { 2 , x@1 , false } ; ; ) { x@1 = 1 ; }\n"
+                                "3: }\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+    }
+
+    void varid_static_assert() {
+        const char code[] = "struct S { static const bool v = false; };\n"
+                            "static_assert(S::v && true, \"\");\n";
+        const char expected[] = "1: struct S { static const bool v@1 = false ; } ;\n"
+                                "2: static_assert ( S :: v@1 && true , \"\" ) ;\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+
+        // static_assert is not a keyword in C17 and C++03
+        const char code2[] = "int static_assert(int x) {\n"
+                             "    return x;\n"
+                             "}\n";
+        const char expected2[] = "1: int static_assert ( int x@1 ) {\n"
+                                 "2: return x@1 ;\n"
+                                 "3: }\n";
+        const Settings s1 = settingsBuilder(settings).c(Standards::C17).build();
+        ASSERT_EQUALS(expected2, tokenize(code2, s1, false));
+        const Settings s2 = settingsBuilder(settings).cpp(Standards::CPP03).build();
+        ASSERT_EQUALS(expected2, tokenize(code2, s2));
+    }
+
+    void varid_noexcept() {
+        const char code[] = "struct S { static const bool v = false; };\n"
+                            "void k() noexcept(S::v && true);\n";
+        const char expected[] = "1: struct S { static const bool v@1 = false ; } ;\n"
+                                "2: void k ( ) noexcept ( S :: v@1 && true ) ;\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+
+        // noexcept is not a keyword in C and C++03
+        const char code2[] = "int noexcept(int x) {\n"
+                             "    return x;\n"
+                             "}\n";
+        const char expected2[] = "1: int noexcept ( int x@1 ) {\n"
+                                 "2: return x@1 ;\n"
+                                 "3: }\n";
+        ASSERT_EQUALS(expected2, tokenize(code2, dinit(TokenizeOptions, $.cpp = false)));
+        const Settings s = settingsBuilder(settings).cpp(Standards::CPP03).build();
+        ASSERT_EQUALS(expected2, tokenize(code2, s));
+    }
+
+    void varid_requires() {
+        const char code[] = "template<class T>\n"
+                            "concept C = requires (T x) { requires true; };\n";
+        const char expected[] = "1: template < class T >\n"
+                                "2: concept C = requires ( T x@1 ) { requires true ; } ;\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+
+        // requires is not a keyword in C++17
+        const char code2[] = "struct requires {};\n"
+                             "void f() {\n"
+                             "    requires r;\n"
+                             "    (void)r;\n"
+                             "}\n";
+        const char expected2[] = "1: struct requires { } ;\n"
+                                 "2: void f ( ) {\n"
+                                 "3: requires r@1 ;\n"
+                                 "4: ( void ) r@1 ;\n"
+                                 "5: }\n";
+        const Settings s = settingsBuilder(settings).cpp(Standards::CPP17).build();
+        ASSERT_EQUALS(expected2, tokenize(code2, s));
+    }
+
     void varid_cpp_keywords_in_c_code() {
         const char code[] = "void f() {\n"
                             "    delete d;\n"
@@ -1632,12 +1707,22 @@ private:
                 "A f(3);\n"
                 "A f2(true);\n"
                 "A g();\n"
-                "A e(int c);\n", dinit(TokenizeOptions, $.cpp = false));
+                "A e(int c);\n"
+                "A h(T (*p)[16]);\n"
+                "int x(g(1)[0]);\n"
+                "A u(T (*)[16]);\n"
+                "A h3(T (*const p)[16]);\n"
+                "A h4(T (**p)[16]);\n", dinit(TokenizeOptions, $.cpp = false));
 
             const char expected[] = "1: A f@1 ( 3 ) ;\n"
                                     "2: A f2@2 ( true ) ;\n"
                                     "3: A g ( ) ;\n"
-                                    "4: A e ( int c@3 ) ;\n";
+                                    "4: A e ( int c@3 ) ;\n"
+                                    "5: A h ( T ( * p@4 ) [ 16 ] ) ;\n"
+                                    "6: int x@5 ( g ( 1 ) [ 0 ] ) ;\n"
+                                    "7: A u ( T ( * ) [ 16 ] ) ;\n"
+                                    "8: A h3 ( T ( * const p@6 ) [ 16 ] ) ;\n"
+                                    "9: A h4 ( T ( * * p@7 ) [ 16 ] ) ;\n";
 
             ASSERT_EQUALS(expected, actual);
         }

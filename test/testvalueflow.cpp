@@ -837,6 +837,15 @@ private:
         }
 
         {
+            // array of pointers is not decayed when it is subscripted
+            const char code[] = "const char* x[10];\n"
+                                "void f() {\n"
+                                "    x[0] = \"a\";\n"
+                                "}\n";
+            ASSERT_EQUALS(false, testLifetimeOfX(code, 3, "x ["));
+        }
+
+        {
             const char code[] = "void f() {\n"
                                 "    std::vector<int> v;\n"
                                 "    auto x = v.begin();\n"
@@ -1141,6 +1150,14 @@ private:
         ASSERT_EQUALS(1, valueOfTok("(UNKNOWN_TYPE)1;\n","(").intvalue);
         ASSERT(tokenValues("(UNKNOWN_TYPE)1000;\n","(").empty()); // don't know if there is truncation, sign extension
         ASSERT_EQUALS(255, valueOfTok("(unsigned char)~0;\n", "(").intvalue);
+        {
+            // #15351 - plain char is signed or unsigned depending on the platform
+            Settings s = settingsBuilder(settings).platform(Platform::Type::Unix64).build();
+            ASSERT_EQUALS(-65, valueOfTok("x = (char)0xbf;\n", "( char", &s).intvalue);
+            ASSERT_EQUALS(65, valueOfTok("x = (char)0x41;\n", "( char", &s).intvalue);
+            s.platform.defaultSign = 'u';
+            ASSERT_EQUALS(191, valueOfTok("x = (char)0xbf;\n", "( char", &s).intvalue);
+        }
         ASSERT_EQUALS(0, valueOfTok("(int)0;\n", "(").intvalue);
         ASSERT_EQUALS(3, valueOfTok("(int)(1+2);\n", "(").intvalue);
         ASSERT_EQUALS(0, valueOfTok("(UNKNOWN_TYPE*)0;\n","(").intvalue);
@@ -1546,6 +1563,98 @@ private:
         values = tokenValues(code, "/");
         ASSERT_EQUALS(1U, values.size());
         ASSERT_EQUALS(2, values.back().intvalue);
+
+        code  = "struct S { char c[4]; };\n"
+                "void f() {\n"
+                "    char a[10 + sizeof(struct S)];\n"
+                "    x = sizeof(a);\n"
+                "}\n";
+        values = tokenValues(code, "( a )");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(14, values.back().intvalue);
+
+        code  = "void f() {\n"
+                "    short s;\n"
+                "    char a[10 + sizeof(s)];\n"
+                "    x = sizeof(a);\n"
+                "}\n";
+        values = tokenValues(code, "( a )");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(12, values.back().intvalue);
+
+        code  = "struct S { char c[4]; };\n"
+                "struct S *p;\n"
+                "void f() {\n"
+                "    char a[10 + sizeof(*p)];\n"
+                "    x = sizeof(a);\n"
+                "}\n";
+        values = tokenValues(code, "( a )");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(14, values.back().intvalue);
+
+        code  = "struct S { char c[4]; };\n"
+                "void f() {\n"
+                "    int a[2 + sizeof(struct S)];\n"
+                "    x = sizeof(a) / sizeof(a[0]);\n"
+                "}\n";
+        values = tokenValues(code, "/");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(6, values.back().intvalue);
+
+        code  = "struct S { char c[4]; };\n"
+                "struct T { char m[10 + sizeof(struct S)]; };\n"
+                "void f() {\n"
+                "    x = sizeof(struct T);\n"
+                "}\n";
+        values = tokenValues(code, "( struct T )");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(14, values.back().intvalue);
+
+        code  = "struct S { char c[4]; };\n"
+                "void f() {\n"
+                "    char a[10 + sizeof(struct S)];\n"
+                "    char b[sizeof(a)][2];\n"
+                "    x = sizeof(b);\n"
+                "}\n";
+        values = tokenValues(code, "( b )");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(28, values.back().intvalue);
+
+        code  = "void f(char a[10]) {\n" // array parameter is a pointer
+                "    x = sizeof(a);\n"
+                "}\n";
+        values = tokenValues(code, "( a )");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(settings.platform.sizeof_pointer, values.back().intvalue);
+
+        code  = "struct S { char c[4]; };\n"
+                "void f(char a[10 + sizeof(struct S)]) {\n"
+                "    x = sizeof(a);\n"
+                "}\n";
+        values = tokenValues(code, "( a )");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(settings.platform.sizeof_pointer, values.back().intvalue);
+
+        code  = "void f(char (&a)[10]) {\n"
+                "    x = sizeof(a);\n"
+                "}\n";
+        values = tokenValues(code, "( a )");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(10, values.back().intvalue);
+
+        code  = "void f(std::array<char, 10> a) {\n"
+                "    x = sizeof(a);\n"
+                "}\n";
+        values = tokenValues(code, "( a )");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(10, values.back().intvalue);
+
+        code  = "void f(std::array<int, 4> a[2]) {\n" // array of std::array parameter is a pointer
+                "    x = sizeof(a);\n"
+                "}\n";
+        values = tokenValues(code, "( a )");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(settings.platform.sizeof_pointer, values.back().intvalue);
 
 #define CHECK(A, B, C, D)                         \
     do {                                      \
@@ -4664,6 +4773,41 @@ private:
                "    if (g(n)) { int a = x; }\n"
                "}\n";
         ASSERT_EQUALS(false, testValueOfX(code, 5U, 0));
+
+        // a condition that reads the value itself guards it: no split
+        code = "void f(int n) {\n"
+               "    for (int x = 0; x < n; x++) {\n"
+               "        int a = x;\n"
+               "        if (x == 4) {}\n"
+               "    }\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfX(code, 3U, 4));
+        ASSERT_EQUALS(false, testValueOfX(code, 3U, 5));
+
+        code = "int g();\n"
+               "void f(unsigned n) {\n"
+               "    const int m = n;\n"
+               "    int x = g();\n"
+               "    if (x == 5) {}\n"
+               "    if (x < m) {\n"
+               "        int a = x;\n"
+               "    }\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfX(code, 6U, 5));
+        ASSERT_EQUALS(false, testValueOfX(code, 7U, 5));
+
+        // the enclosing condition held for the value before it was changed
+        code = "void f(int n, int x) {\n"
+               "    if (x < n) {\n"
+               "        if (x == 4) {}\n"
+               "        x++;\n"
+               "        if (x < n) {\n"
+               "            int a = x;\n"
+               "        }\n"
+               "    }\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfX(code, 5U, 5));
+        ASSERT_EQUALS(false, testValueOfX(code, 6U, 5));
 
         // no fork: the main path still knows the condition is false
         /*const*/ Settings s(settings);
@@ -8348,6 +8492,20 @@ private:
     void valueFlowCrash() {
         const char* code;
 
+        code = "struct N {\n" // isAliasOf() was called with expr=nullptr
+               "    N* r;\n"
+               "    N root() const;\n"
+               "    N f(const char* path, char d) const;\n"
+               "};\n"
+               "N N::f(const char* path, char d) const {\n"
+               "    N c = path[0] == d ? root() : *this;\n"
+               "    if (!c.r) return N();\n"
+               "    const char* p = path;\n"
+               "    while (*p == d) ++p;\n"
+               "    return c;\n"
+               "}\n";
+        (void)valueOfTok(code, "p");
+
         code = "void f(int x) {\n"
                "    if (0 * (x > 2)) {}\n"
                "}\n";
@@ -9257,6 +9415,15 @@ private:
                "}\n";
         ASSERT_EQUALS(false, testValueOfXImpossible(code, 3U, 2));
         ASSERT_EQUALS(true, testValueOfXImpossible(code, 3U, -1));
+
+        // operands of unknown size: no truncation
+        code = "int f() {\n"
+               "    int_fast8_t a = 0;\n"
+               "    uint_fast8_t b = 10;\n"
+               "    int x = a == b;\n"
+               "    return x;\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfXKnown(code, 5U, 0));
     }
 
     void valueFlowMod() {
@@ -9308,6 +9475,25 @@ private:
         values = tokenValues(code, "--");
         ASSERT_EQUALS(1U, values.size());
         ASSERT_EQUALS(127LLU, values.back().intvalue);
+
+        // operand wider than 64 bits: no truncation
+        code = "struct S { int a, b, c; S& operator++(); };\n"
+               "void f(S s) {\n"
+               "    s = 5000000000LL;\n"
+               "    ++s;\n"
+               "}\n";
+        values = tokenValues(code, "++");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(5000000001LL, values.back().intvalue);
+
+        code = "struct S { long a, b; S& operator--(); };\n"
+               "void f(S s) {\n"
+               "    s = 5000000000LL;\n"
+               "    --s;\n"
+               "}\n";
+        values = tokenValues(code, "--");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(4999999999LL, values.back().intvalue);
     }
 
     void valueFlowNotNull()

@@ -96,7 +96,18 @@ HelpDialog::HelpDialog(QWidget *parent) :
     mHelpEngine = new QHelpEngine(helpFile);
     // Disable the timestamp check of online-help.qhc by setting _q_readonly
     mHelpEngine->setProperty("_q_readonly", QVariant::fromValue<bool>(true));
-    mHelpEngine->setupData();
+    if (!mHelpEngine->setupData()) {
+        const QString msg = tr("Failed to load the help from '%1': %2").arg(helpFile, mHelpEngine->error());
+        QMessageBox msgBox(QMessageBox::Warning,
+                           "Cppcheck",
+                           msg,
+                           QMessageBox::Ok,
+                           this);
+        msgBox.exec();
+        delete mHelpEngine;
+        mHelpEngine = nullptr;
+        return;
+    }
 
     mUi->contents->addWidget(mHelpEngine->contentWidget());
     mUi->index->addWidget(mHelpEngine->indexWidget());

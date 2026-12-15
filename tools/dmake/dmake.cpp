@@ -776,11 +776,11 @@ int main(int argc, char **argv)
          << "endif\n\n";
 
     fout << "# older make versions do not support # in $(shell) and newer ones handle the escape sequence literally\n"
-         << "REQUIRE_ESCAPE=$(shell echo \"\\#define DEF\" | $(CXX) -c -xc - 2> /dev/null && echo \"1\" || echo \"0\")\n"
+         << "REQUIRE_ESCAPE=$(shell echo \"\\#define DEF\" | $(CXX) -fsyntax-only -xc - 2> /dev/null && echo \"1\" || echo \"0\")\n"
          << "ifeq ($(REQUIRE_ESCAPE),1)\n"
-         << "    HAVE_EXECINFO_H=$(shell echo \"\\#include <execinfo.h>\" | $(CXX) -c -xc - 2> /dev/null && echo \"1\" || echo \"0\")\n"
+         << "    HAVE_EXECINFO_H=$(shell echo \"\\#include <execinfo.h>\" | $(CXX) -fsyntax-only -xc - 2> /dev/null && echo \"1\" || echo \"0\")\n"
          << "else\n"
-         << "    HAVE_EXECINFO_H=$(shell echo \"#include <execinfo.h>\" | $(CXX) -c -xc - 2> /dev/null && echo \"1\" || echo \"0\")\n"
+         << "    HAVE_EXECINFO_H=$(shell echo \"#include <execinfo.h>\" | $(CXX) -fsyntax-only -xc - 2> /dev/null && echo \"1\" || echo \"0\")\n"
          << "endif\n"
          << "override CPPFLAGS += -DHAVE_EXECINFO_H=$(HAVE_EXECINFO_H)\n\n";
 
@@ -844,7 +844,7 @@ int main(int argc, char **argv)
     fout << "install: cppcheck\n";
     fout << "\tinstall -d ${BIN}\n";
     fout << "\tinstall cppcheck ${BIN}\n";
-    fout << "\tinstall htmlreport/cppcheck-htmlreport ${BIN}\n";
+    fout << "\tinstall reports/htmlreport/cppcheck-htmlreport ${BIN}\n";
     fout << "ifdef FILESDIR\n";
     fout << "\tinstall -d ${DESTDIR}${FILESDIR}\n";
     fout << "\tinstall -d ${DESTDIR}${FILESDIR}/addons\n";

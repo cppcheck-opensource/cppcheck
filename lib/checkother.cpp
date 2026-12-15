@@ -2408,6 +2408,8 @@ static bool isConstStatement(const Token *tok, const Library& library, bool plat
 
 static bool isVoidStmt(const Token *tok)
 {
+    if (Token::simpleMatch(tok, ",")) // (void)a, (void)b;
+        return isVoidStmt(tok->astOperand1()) && isVoidStmt(tok->astOperand2());
     if (Token::simpleMatch(tok, "( void") && !(tok->astOperand1() && (tok->astOperand1()->isLiteral() || isNullOperand(tok->astOperand1()))))
         return true;
     if (isCPPCast(tok) && tok->astOperand1() && Token::Match(tok->astOperand1()->next(), "< void *| >") &&
@@ -2609,7 +2611,11 @@ void CheckOtherImpl::checkNanInArithmeticExpression()
     for (const Token *tok = mTokenizer->tokens(); tok; tok = tok->next()) {
         if (tok->str() != "/")
             continue;
-        if (!Token::Match(tok->astParent(), "[+-]"))
+        // skip unary +/-, they do not use the NaN/Inf value in a computation
+        const Token* parent = tok->astParent();
+        while (Token::Match(parent, "[+-]") && !parent->isBinaryOp())
+            parent = parent->astParent();
+        if (!Token::Match(parent, "[+-]"))
             continue;
         if (Token::simpleMatch(tok->astOperand2(), "0.0"))
             nanInArithmeticExpressionError(tok);
@@ -3643,7 +3649,8 @@ void CheckOtherImpl::checkIncompleteArrayFill()
                 if ((size != 1 && size != 100 && size != 0) || var->isPointer()) {
                     if (printWarning)
                         incompleteArrayFillError(tok, tok3->expressionString(), tok->str(), false);
-                } else if (var->valueType()->type == ValueType::Type::BOOL && printPortability) // sizeof(bool) is not 1 on all platforms
+                } else if (var->valueType()->type == ValueType::Type::BOOL && printPortability && // sizeof(bool) is not 1 on all platforms
+                           !Token::simpleMatch(args[2]->previous(), "sizeof (")) // sizeof gives the size in bytes
                     incompleteArrayFillError(tok, tok3->expressionString(), tok->str(), true);
             }
         }

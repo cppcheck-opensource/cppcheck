@@ -1007,6 +1007,15 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
+        // #15354 - unary operator
+        check("double f() { return -(1.0 / 0.0); }\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("double f() { return +(1.0 / 0.0); }\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("double f(double x) { return -(1.0 / 0.0) + x; }\n");
+        ASSERT_EQUALS("[test.cpp:1:35]: (style) Using NaN/Inf in a computation. [nanInArithmeticExpression]\n", errout_str());
     }
 
     void varScope1() {
@@ -9073,6 +9082,20 @@ private:
               "    return true;\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("void f(unsigned int x, unsigned int y, unsigned int z) {\n" // #15342
+              "    x |= -x;\n"
+              "    y &= -y;\n"
+              "    z ^= -z;\n"
+              "    g(x, y, z);\n"
+              "}");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(bool x) {\n"
+              "    x |= !x;\n"
+              "    g(x);\n"
+              "}");
+        ASSERT_EQUALS("[test.cpp:2:7]: (style) Opposite expression on both sides of '|='. [oppositeExpression]\n", errout_str());
     }
 
     void duplicateVarExpression() {
@@ -10690,6 +10713,12 @@ private:
               "    memset(a, false, 5);\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:3:5]: (portability, inconclusive) Array 'a' might be filled incompletely. Did you forget to multiply the size given to 'memset()' with 'sizeof(*a)'? [incompleteArrayFill]\n", errout_str());
+
+        check("void f() {\n" // #15345
+              "    bool a[5];\n"
+              "    memset(a, false, sizeof(a));\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
 
         check("void f() {\n"
               "    const int n = 5;"

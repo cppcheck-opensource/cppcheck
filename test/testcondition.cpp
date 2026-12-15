@@ -70,6 +70,7 @@ private:
         TEST_CASE(incorrectLogicOperator16); // #10070
         TEST_CASE(incorrectLogicOperator17);
         TEST_CASE(incorrectLogicOperator18); // #12282
+        TEST_CASE(incorrectLogicOperatorBadCharLiteral);
         TEST_CASE(secondAlwaysTrueFalseWhenFirstTrueError);
         TEST_CASE(incorrectLogicOp_condSwapping);
         TEST_CASE(testBug5895);
@@ -1781,6 +1782,13 @@ private:
               "}\n"
               "int g() {\n"
               "    return 1e400L < 1e500L;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void incorrectLogicOperatorBadCharLiteral() {
+        check("void f(char c) {\n"
+              "    if (c == '\\s' && c == '\\q') {}\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
     }
@@ -6588,6 +6596,37 @@ private:
               "  if (x == 0xff) {}\n"
               "}\n", settingsUnix64);
         ASSERT_EQUALS("[test.cpp:2:12]: (style) Comparing expression of type 'signed char' against value 255. Condition is always false. [compareValueOutOfTypeRangeError]\n", errout_str());
+
+        // #15351 - cast to plain char, char is signed
+        check("void f(char c) {\n"
+              "  if (c == (char)0xbf) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(char c) {\n"
+              "  if (c == static_cast<char>(0xbf)) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(char c) {\n"
+              "  if (c == char(0xbf)) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(char c) {\n"
+              "  if (c == (signed char)0xbf) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(char c) {\n"
+              "  if (c == 0xbf) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:12]: (style) Comparing expression of type 'char' against value 191. Condition is always false. [compareValueOutOfTypeRangeError]\n", errout_str());
+
+        check("void f(char c) {\n"
+              "  if (c == (unsigned char)0xbf) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:12]: (style) Comparing expression of type 'char' against value 191. Condition is always false. [compareValueOutOfTypeRangeError]\n", errout_str());
 
         check("void f(short x) {\n"
               "  if (x == 0xffff) {}\n"

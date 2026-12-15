@@ -460,18 +460,25 @@ const Token *Tokenizer::processFunc(const Token *tok2, bool inOperator) const
                 tok2 = tok2->next();
 
                 while (Token::Match(tok2, "*|&") &&
-                       !Token::Match(tok2->next(), "[)>,]"))
+                       !Token::Match(tok2->next(), "[)>,=]"))
                     tok2 = tok2->next();
 
                 // skip over namespace
                 while (Token::Match(tok2, "%name% ::"))
                     tok2 = tok2->tokAt(2);
 
-                if (Token::simpleMatch(tok2, "const"))
+                if (Token::simpleMatch(tok2, "const") && !Token::Match(tok2->next(), "[,)>=]"))
                     tok2 = tok2->next();
 
                 if (!tok2)
                     return nullptr;
+
+                // unnamed array parameter: void f(FN * const [])
+                if (Token::simpleMatch(tok2, "[")) {
+                    tok2 = tok2->link();
+                    while (Token::simpleMatch(tok2->next(), "["))
+                        tok2 = tok2->linkAt(1);
+                }
 
                 if (tok2->str() == "(" &&
                     tok2->link()->next() &&
@@ -579,6 +586,15 @@ namespace {
                         continue;
                     if (Token::Match(tok->previous(), "struct|class|enum|union"))
                         continue;
+                    // shadowing typedef is not recursive
+                    for (const Token *lookback = mTypedefToken->previous(); lookback; lookback = lookback->previous()) {
+                        if (lookback->str() == "}")
+                            lookback = lookback->link();
+                        else if (lookback->str() == "{") {
+                            mFail = true;
+                            return;
+                        }
+                    }
                     throw InternalError(tok, "recursive typedef encountered");
                 }
             };
@@ -2820,6 +2836,28 @@ namespace {
             tok2 = tok2->tokAt(-2);
         }
 
+        // qualified destructor name, i.e. "~C" in "C::~C()" or "N::C::~C()"
+        // (the unqualified "~C()" inside the class is handled below)
+        if (Token::Match(tok1->tokAt(-3), "%name% :: ~ %name% (") && tok1->strAt(-3) == tok1->str())
+            return false;
+
+        // Inside a class the unqualified class name is the injected-class-name,
+        // it hides any type alias with the same name declared outside the class.
+        if (qualification.empty() && tok1->strAt(-1) != "::") {
+            for (const ScopeInfo3 *s = memberClassScope ? memberClassScope : currentScope; s; s = s->parent) {
+                if (s->type != ScopeInfo3::Record)
+                    continue;
+                // the record name is qualified if the class is defined as "class N::C {"
+                const std::string::size_type pos = s->name.rfind(" :: ");
+                const std::string className = (pos == std::string::npos) ? s->name : s->name.substr(pos + 4);
+                if (className != tok1->str())
+                    continue;
+                if (scope != s->fullName && scope.compare(0, s->fullName.size() + 4, s->fullName + " :: ") != 0)
+                    return false;
+                break;
+            }
+        }
+
         std::string fullScope1 = scope1;
         if (!scope1.empty() && !qualification.empty())
             fullScope1 += " :: ";
@@ -3774,7 +3812,7 @@ void Tokenizer::concatenateNegativeNumberAndAnyPositive()
         if (tok->findOpeningBracket())
             continue;
 
-        if (!tok->tokAt(2) || (tok->tokAt(2)->isOp() && !Token::Match(tok->tokAt(2), "[+-*]")))
+        if (!tok->tokAt(2) || (tok->tokAt(2)->isOp() && !Token::Match(tok->tokAt(2), "+|-|*|!|~|&|--|++")))
             syntaxError(tok);
 
         while ((tok->isArithmeticalOp() || tok->isComparisonOp()) && tok->str() != ">" && tok->next() && tok->strAt(1) == "+" &&
@@ -4192,8 +4230,13 @@ void Tokenizer::simplifyCaseRange()
 {
     for (Token* tok = list.front(); tok; tok = tok->next()) {
         if (Token::Match(tok, "case %num%|%char% ... %num%|%char% :")) {
-            const MathLib::bigint start = MathLib::toBigNumber(tok->tokAt(1));
-            MathLib::bigint end = MathLib::toBigNumber(tok->tokAt(3));
+            MathLib::bigint start, end;
+            try {
+                start = MathLib::toBigNumber(tok->tokAt(1));
+                end = MathLib::toBigNumber(tok->tokAt(3));
+            } catch (const InternalError & /*e*/) {
+                continue; // Bad character literal
+            }
             end = std::min(start + 50, end); // Simplify it 50 times at maximum
             if (start < end) {
                 tok = tok->tokAt(2);
@@ -4779,11 +4822,29 @@ static const Token* findInitListLambdaEnd(const Token* tok)
     return findLambdaEndScope(tok);
 }
 
+static bool isPointerToArrayDeclarator(const Token* tok, const VariableMap& variableMap)
+{
+    if (!Token::Match(tok, "( *|&|&&"))
+        return false;
+    tok = tok->next();
+    while (Token::Match(tok, "*|&|&&|const|volatile"))
+        tok = tok->next();
+    if (tok && tok->isName()) {
+        if (variableMap.hasVariable(tok->str()))
+            return false;
+        tok = tok->next();
+    }
+    return Token::simpleMatch(tok, ") [");
+}
+
 void Tokenizer::setVarIdPass1()
 {
     const bool cpp = isCPP();
     // Variable declarations can't start with "return" etc.
     const std::unordered_set<std::string>& notstart = (isC()) ? notstart_c : notstart_cpp;
+    const auto isNotstart = [&notstart](const Token* t) {
+        return notstart.find(t->str()) != notstart.end() || (t->str() == "requires" && t->isKeyword());
+    };
 
     VariableMap variableMap;
     std::map<nonneg int, std::map<std::string, nonneg int>> structMembers;
@@ -4946,8 +5007,9 @@ void Tokenizer::setVarIdPass1()
               (tok->isName() && endsWith(tok->str(), ':')))) ||
             (tok->str() == "(" && TokenList::isFunctionHead(tok, "{"))) {
 
-            // No variable declarations in sizeof
-            if (Token::simpleMatch(tok->previous(), "sizeof (")) {
+            // No variable declarations in sizeof, static_assert and noexcept
+            if (Token::Match(tok->previous(), "sizeof|_Static_assert (") ||
+                (Token::Match(tok->previous(), "static_assert|noexcept (") && tok->previous()->isKeyword())) {
                 continue;
             }
 
@@ -4965,7 +5027,7 @@ void Tokenizer::setVarIdPass1()
                 break;
 
             // Variable declaration can't start with "return", etc
-            if (notstart.find(tok2->str()) != notstart.end())
+            if (isNotstart(tok2))
                 continue;
 
             if (!isC() && Token::simpleMatch(tok2, "const new"))
@@ -5058,10 +5120,11 @@ void Tokenizer::setVarIdPass1()
 
                                 if (tok3->isLiteral() ||
                                     (tok3->isName() && (variableMap.hasVariable(tok3->str()) ||
-                                                        (tok3->strAt(-1) == "(" && Token::simpleMatch(tok3->next(), "(") && !Token::simpleMatch(tok3->linkAt(1)->next(), "(")))) ||
+                                                        (tok3->strAt(-1) == "(" && Token::simpleMatch(tok3->next(), "(") && !Token::simpleMatch(tok3->linkAt(1)->next(), "(") &&
+                                                         !isPointerToArrayDeclarator(tok3->next(), variableMap)))) ||
                                     tok3->isOp() ||
                                     tok3->str() == "(" ||
-                                    notstart.find(tok3->str()) != notstart.end()) {
+                                    isNotstart(tok3)) {
                                     decl = true;
                                     break;
                                 }
@@ -5083,7 +5146,7 @@ void Tokenizer::setVarIdPass1()
 
                     if (Token::simpleMatch(tok->previous(), "for (") && Token::Match(prev2, "%name% [=[({,]")) {
                         for (const Token *tok3 = prev2->next(); tok3 && tok3->str() != ";"; tok3 = tok3->next()) {
-                            if (Token::Match(tok3, "[([]"))
+                            if (Token::Match(tok3, "[([{]"))
                                 tok3 = tok3->link();
                             if (Token::Match(tok3, ", %name% [=[({,;]"))
                                 variableMap.addVariable(tok3->strAt(1), false);
@@ -5162,7 +5225,7 @@ void Tokenizer::setVarIdPass1()
                 for (end = tok->next(); Token::Match(end, "%name%|*|&|,|[|]|%num%"); end = end->next()) {}
 
                 // there are tokens which can't appear at the begin of a function declaration such as "return"
-                const bool isNotstartKeyword = start->next() && notstart.find(start->strAt(1)) != notstart.end();
+                const bool isNotstartKeyword = start->next() && isNotstart(start->next());
 
                 // now check if it is a function (pointer) declaration
                 if ((Token::simpleMatch(start, ") (") || Token::Match(start, "[;{}] %type% %name%|*")) && par && Token::Match(end, ") [;=]") && !isNotstartKeyword) {
@@ -7369,7 +7432,7 @@ void Tokenizer::simplifyPointerToStandardType()
         return;
 
     for (Token *tok = list.front(); tok; tok = tok->next()) {
-        if (!Token::Match(tok, "& %name% [ 0 ] !!["))
+        if (!Token::Match(tok, "& %name% [ 0 ]") || Token::Match(tok->tokAt(5), ".|["))
             continue;
 
         if (!Token::Match(tok->previous(), "[,(=]"))
@@ -7511,6 +7574,7 @@ void Tokenizer::simplifyVarDecl(const bool only_k_r_fpar)
     simplifyVarDecl(list.front(), nullptr, only_k_r_fpar);
 }
 
+// Returns the closing parenthesis of the parameter list if tok ends a trailing return type
 static Token* isTrailingReturnType(Token* tok)
 {
     while (Token::Match(tok, "%name%|::|>")) {
@@ -7519,8 +7583,20 @@ static Token* isTrailingReturnType(Token* tok)
         else
             tok = tok->tokAt(-1);
     }
-    if (tok && Token::simpleMatch(tok->tokAt(-1), ") ."))
-        return tok->tokAt(-1);
+    if (!Token::simpleMatch(tok, "."))
+        return nullptr;
+    // Skip the specifiers between the parameter list and the trailing return type
+    tok = tok->previous();
+    while (tok) {
+        if (Token::Match(tok, "const|volatile|&|&&|noexcept|mutable|constexpr|consteval|static"))
+            tok = tok->previous();
+        else if (tok->str() == ")" && Token::Match(tok->link()->previous(), "noexcept|throw"))
+            tok = tok->link()->tokAt(-2);
+        else
+            break;
+    }
+    if (Token::simpleMatch(tok, ")"))
+        return tok;
     return nullptr;
 }
 
@@ -7581,7 +7657,8 @@ void Tokenizer::simplifyVarDecl(Token * tokBegin, const Token * const tokEnd, co
         if (only_k_r_fpar && finishedwithkr) {
             if (Token::Match(tok, "(|[|{")) {
                 tok = tok->link();
-                if (tok->next() && Token::Match(tok, ") !!{"))
+                // Don't step onto tokEnd: the loop increment would then step past it
+                if (tok->next() && tok->next() != tokEnd && Token::Match(tok, ") !!{"))
                     tok = tok->next();
                 else
                     continue;
@@ -7761,7 +7838,7 @@ void Tokenizer::simplifyVarDecl(Token * tokBegin, const Token * const tokEnd, co
                 varName = varName->link()->previous();
                 endDecl->insertToken(";");
                 endDecl = endDecl->next();
-                endDecl->next()->isSplittedVarDeclEq(true);
+                endDecl->isSplittedVarDeclEq(true);
                 endDecl->insertToken(varName->str());
                 if (!varName->getMacroName().empty())
                     endDecl->next()->setMacroName(varName->getMacroName());
@@ -8914,6 +8991,25 @@ void Tokenizer::findGarbageCode() const
                                                                          "typedef",
                                                                          "while" };
 
+    const auto hasTopLevelSemicolon = [](const Token *brace) {
+        for (const Token *tok = brace->next(); tok && tok != brace->link(); tok = tok->next()) {
+            if (Token::Match(tok, "(|[|{") && tok->link())
+                tok = tok->link();
+            else if (tok->str() == ";")
+                return true;
+        }
+        return false;
+    };
+
+    const auto isTooLargeInt = [](const Token *tok) {
+        try {
+            (void)MathLib::toBigUNumber(tok);
+            return false;
+        } catch (const InternalError & /*e*/) {
+            return true;
+        }
+    };
+
     for (const Token *tok = tokens(); tok; tok = tok->next()) {
         // initialization: = {
         if (Token::simpleMatch(tok, "= {") && Token::simpleMatch(tok->linkAt(1), "} ("))
@@ -8942,6 +9038,9 @@ void Tokenizer::findGarbageCode() const
         else if (Token::Match(tok, "[`\\@]"))
             syntaxError(tok);
 
+        else if (Token::Match(tok, ".|->") && !Token::Match(tok->next(), "%name%|~|*|::") && !Token::simpleMatch(tok->previous(), "operator"))
+            syntaxError(tok, tok->str() + tok->strAt(1));
+
         // UNKNOWN_MACRO(return)
         if (tok->isKeyword() && Token::Match(tok, "throw|return )") && Token::Match(tok->linkAt(1)->previous(), "%name% ("))
             unknownMacroError(tok->linkAt(1)->previous());
@@ -8963,6 +9062,17 @@ void Tokenizer::findGarbageCode() const
                 unknownMacroError(tok->link()->previous());
             else
                 syntaxError(tok);
+        }
+
+        if (Token::Match(tok, "(|, {") && !Token::Match(tok->linkAt(1)->previous(), ";|}") && hasTopLevelSemicolon(tok->next())) {
+            const Token *par = tok;
+            while (par && !Token::Match(par, "(|;|{")) {
+                if (Token::Match(par, ")|]|}"))
+                    par = par->link();
+                par = par->previous();
+            }
+            if (par && par->str() == "(" && Token::Match(par->previous(), "%name% (") && !par->previous()->isKeyword())
+                unknownMacroError(par->previous());
         }
 
         if (tok->isControlFlowKeyword()) {
@@ -9413,6 +9523,34 @@ void Tokenizer::findGarbageCode() const
     for (const Token *tok = tokens(); tok; tok = tok->next()) {
         if (Token::Match(tok, "[;{}] [ %name% %name% ] ;"))
             syntaxError(tok->next());
+    }
+
+    // NAME { ... } at end of file, without ';'
+    const Token *last = list.back();
+    if (Token::simpleMatch(last, "}") && last->link()) {
+        const Token *name = last->link()->previous();
+        if (Token::Match(name, "%name% {") && !name->isKeyword() &&
+            (!name->previous() || Token::Match(name->previous(), "[;{}]")) &&
+            !Token::findsimplematch(name, ";", last)) {
+            if (name->isUpperCaseName())
+                unknownMacroError(name);
+            syntaxError(name);
+        }
+    }
+
+    // Integer literal too large: argument of a possible macro, or invalid code.
+    for (const Token *tok = tokens(); tok; tok = tok->next()) {
+        if (!tok->isNumber() || !MathLib::isInt(tok->str()) || !isTooLargeInt(tok))
+            continue;
+        const Token *prev = tok->previous();
+        while (prev && prev->str() != "(") {
+            if (Token::Match(prev, ")|]|}"))
+                prev = prev->link();
+            prev = prev->previous();
+        }
+        if (prev && Token::Match(prev->previous(), "%name% (") && prev->previous()->isUpperCaseName())
+            unknownMacroError(prev->previous());
+        syntaxError(tok, "integer literal too large");
     }
 }
 

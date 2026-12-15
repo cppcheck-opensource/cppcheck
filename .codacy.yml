@@ -1,7 +1,7 @@
 exclude_paths:
   - addons/test/**
   - addons/y2038/test/*.c
-  - htmlreport/example.cc
+  - reports/htmlreport/example.cc
   - samples/**/bad.c
   - samples/**/bad.cpp
   - test/cfg/*.c

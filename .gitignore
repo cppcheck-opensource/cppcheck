@@ -83,6 +83,7 @@ stage
 
 # Manual folder
 /man/manual.log
+/man/appendix-*.md
 /man/manual.tex
 /man/*.pdf
 /man/*.html
@@ -112,7 +113,7 @@ stage
 **/*.egg-info/
 
 # cppcheck-htmlreport auto files
-/htmlreport/cppcheck_htmlreport/run.py
+/reports/htmlreport/cppcheck_htmlreport/run.py
 
 # GDB configuration
 .gdbinit
@@ -120,8 +121,8 @@ stage
 # pyinstaller output
 /addons/dist
 /addons/misra.spec
-/htmlreport/cppcheck-htmlreport.spec
-/htmlreport/dist
+/reports/htmlreport/cppcheck-htmlreport.spec
+/reports/htmlreport/dist
 
 # ccache folder in CI
 /.ccache

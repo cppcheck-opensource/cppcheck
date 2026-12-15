@@ -34,6 +34,7 @@
 
 #include <cstring>
 #include <initializer_list>
+#include <limits>
 #include <list>
 #include <map>
 #include <memory>
@@ -1075,6 +1076,18 @@ private:
         ASSERT_EQUALS("[test.cpp:4:18]: (error) Division by zero. [zerodiv]\n"
                       "[test.cpp:2:1]: (information) Unmatched suppression: zerodiv [unmatchedSuppression]\n", errout_str());
 
+        // function-like macro name that is not expanded, on a line where another macro is
+        ASSERT_EQUALS(1,
+                      (this->*check)("#define DIV(A,B) A/B\n"
+                                     "// cppcheck-suppress-macro zerodiv\n"
+                                     "#define ALIAS(A,B) A/B\n"
+                                     "void f() {\n"
+                                     "    int ALIAS = DIV(1,0);\n"
+                                     "}\n",
+                                     ""));
+        ASSERT_EQUALS("[test.cpp:5:17]: (error) Division by zero. [zerodiv]\n"
+                      "[test.cpp:3:1]: (information) Unmatched suppression: zerodiv [unmatchedSuppression]\n", errout_str());
+
         // empty macro on the line
         ASSERT_EQUALS(1,
                       (this->*check)("// cppcheck-suppress-macro zerodiv\n"
@@ -1098,19 +1111,17 @@ private:
                                      ""));
         ASSERT_EQUALS("", errout_str());
 
-        // TODO: simplecpp only reports the usages of macros that are defined when preprocessing ends
-        TODO_ASSERT_EQUALS(0, 1,
-                           (this->*check)("#define DIV(A,B) A/B\n"
-                                          "// cppcheck-suppress-macro zerodiv\n"
-                                          "#define ALIAS(A,B) DIV(A,B)\n"
-                                          "void f() {\n"
-                                          "    int a = ALIAS(1,0);\n"
-                                          "}\n"
-                                          "#undef ALIAS\n",
-                                          ""));
-        TODO_ASSERT_EQUALS("",
-                           "[test.cpp:5:13]: (error) Division by zero. [zerodiv]\n"
-                           "[test.cpp:3:1]: (information) Unmatched suppression: zerodiv [unmatchedSuppression]\n", errout_str());
+        // macro is undefined after it has been used
+        ASSERT_EQUALS(0,
+                      (this->*check)("#define DIV(A,B) A/B\n"
+                                     "// cppcheck-suppress-macro zerodiv\n"
+                                     "#define ALIAS(A,B) DIV(A,B)\n"
+                                     "void f() {\n"
+                                     "    int a = ALIAS(1,0);\n"
+                                     "}\n"
+                                     "#undef ALIAS\n",
+                                     ""));
+        ASSERT_EQUALS("", errout_str());
     }
 
     void suppressionsSettingsFiles() {
@@ -2265,6 +2276,10 @@ private:
         pos = 0;
         ASSERT_EQUALS(0, polyspace::Parser::parseRange(" +A ",pos));
         ASSERT_EQUALS(1U, pos);
+
+        pos = 0;
+        ASSERT_EQUALS(0, polyspace::Parser::parseRange(" +99999999999 ",pos));
+        ASSERT_EQUALS(1U, pos);
     }
 
     void polyspaceParseIds() const {
@@ -2454,6 +2469,18 @@ private:
             "", "--misra-c-2012",
             { "/* polyspace +3 MISRA2012 : 2.7 */", 1 },
             { { "premium-misra-c-2012-2.7", 1, "", SuppressionList::Type::block, 1, 4 } }
+            );
+
+        testPolyspaceSuppression(
+            "", "--misra-c-2012",
+            { "/* polyspace +2147483647 MISRA2012 : 2.7 */", 2 },
+            { { "premium-misra-c-2012-2.7", 2, "", SuppressionList::Type::block, 2, std::numeric_limits<int>::max() } }
+            );
+
+        testPolyspaceSuppression(
+            "", "--misra-c-2012",
+            { "/* polyspace +5 MISRA2012 : 2.7 */", -1 },
+            { { "premium-misra-c-2012-2.7", -1, "", SuppressionList::Type::block, -1, 4 } }
             );
     }
 

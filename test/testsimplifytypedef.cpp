@@ -236,6 +236,7 @@ private:
         TEST_CASE(simplifyTypedef162);
         TEST_CASE(simplifyTypedef163);
         TEST_CASE(simplifyTypedef164);
+        TEST_CASE(simplifyTypedef165);
 
         TEST_CASE(simplifyTypedefFunction1);
         TEST_CASE(simplifyTypedefFunction2); // ticket #1685
@@ -248,6 +249,7 @@ private:
         TEST_CASE(simplifyTypedefFunction9);
         TEST_CASE(simplifyTypedefFunction10); // #5191
         TEST_CASE(simplifyTypedefFunction11);
+        TEST_CASE(simplifyTypedefFunction12);
 
         TEST_CASE(simplifyTypedefStruct); // #12081 - volatile struct
 
@@ -3903,6 +3905,11 @@ private:
         ASSERT_EQUALS("struct S { S & operator= ( const S & ) = delete ; } ;", tok(code4));
     }
 
+    void simplifyTypedef165() {
+        const char code[] = "struct T {}; void f() { typedef T* T; T x; }";
+        ASSERT_EQUALS("struct T { } ; void f ( ) { T * x ; }", tok(code));
+    }
+
     void simplifyTypedefFunction1() {
         {
             const char code[] = "typedef void (*my_func)();\n"
@@ -4510,6 +4517,32 @@ private:
                            "}",
                            tok(code,dinit(TokOptions, $.simplify = false)));
         ignore_errout(); // we are not interested in the output
+    }
+
+    void simplifyTypedefFunction12() { // #15311
+        const char code1[] = "typedef int (FN)(void*);\n"
+                             "void f(FN * const []);\n";
+        ASSERT_EQUALS("void f ( int ( * const [ ] ) ( void * ) ) ;", simplifyTypedefC(code1));
+
+        const char code2[] = "typedef int (FN)(void*);\n"
+                             "void f(FN * [2][3]);\n";
+        ASSERT_EQUALS("void f ( int ( * [ 2 ] [ 3 ] ) ( void * ) ) ;", simplifyTypedefC(code2));
+
+        const char code3[] = "typedef int (FN)(void*);\n"
+                             "void f(FN * const, int);\n";
+        ASSERT_EQUALS("void f ( int ( * const ) ( void * ) , int ) ;", simplifyTypedefC(code3));
+
+        const char code4[] = "typedef int (FN)(void*);\n"
+                             "std::vector<FN * const> v;\n";
+        ASSERT_EQUALS("std :: vector < int ( * const ) ( void * ) > v ;", simplifyTypedef(code4));
+
+        const char code5[] = "typedef int (FN)(void*);\n"
+                             "void f(FN * const = nullptr);\n";
+        ASSERT_EQUALS("void f ( int ( * const ) ( void * ) = nullptr ) ;", simplifyTypedef(code5));
+
+        const char code6[] = "typedef int (FN)(void*);\n"
+                             "void f(FN * = nullptr);\n";
+        ASSERT_EQUALS("void f ( int ( * ) ( void * ) = nullptr ) ;", simplifyTypedef(code6));
     }
 
     void simplifyTypedefStruct() {
