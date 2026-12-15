@@ -2408,6 +2408,8 @@ static bool isConstStatement(const Token *tok, const Library& library, bool plat
 
 static bool isVoidStmt(const Token *tok)
 {
+    if (Token::simpleMatch(tok, ",")) // (void)a, (void)b;
+        return isVoidStmt(tok->astOperand1()) && isVoidStmt(tok->astOperand2());
     if (Token::simpleMatch(tok, "( void") && !(tok->astOperand1() && (tok->astOperand1()->isLiteral() || isNullOperand(tok->astOperand1()))))
         return true;
     if (isCPPCast(tok) && tok->astOperand1() && Token::Match(tok->astOperand1()->next(), "< void *| >") &&
