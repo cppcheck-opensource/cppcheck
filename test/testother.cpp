@@ -1014,8 +1014,8 @@ private:
         check("double f() { return +(1.0 / 0.0); }\n");
         ASSERT_EQUALS("", errout_str());
 
-        check("double f() { return 1.0 - -(1.0 / 0.0); }\n");
-        ASSERT_EQUALS("[test.cpp:1:33]: (style) Using NaN/Inf in a computation. [nanInArithmeticExpression]\n", errout_str());
+        check("double f(double x) { return -(1.0 / 0.0) + x; }\n");
+        ASSERT_EQUALS("[test.cpp:1:35]: (style) Using NaN/Inf in a computation. [nanInArithmeticExpression]\n", errout_str());
     }
 
     void varScope1() {
