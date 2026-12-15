@@ -91,7 +91,7 @@ static bool isTrailingReturnTypeEnd(const Token *tok)
         return false;
     // a trailing return type follows a specifier or the parameter list, a member access follows an object
     const Token *prev = tok->previous();
-    if (Token::Match(prev, "const|volatile|noexcept|mutable|&|&&"))
+    if (Token::Match(prev, "const|volatile|noexcept|mutable|constexpr|consteval|static|&|&&"))
         return true;
     if (!Token::simpleMatch(prev, ")"))
         return false;

@@ -6789,6 +6789,19 @@ private:
         const char code3[] = "template <class T> void g() { auto l = [](int x) -> int requires A<T> || B<T> { return x; }; }";
         const char expected3[] = "template < class T > void g ( ) { auto l ; l = [ ] ( int x ) . int { return x ; } ; }";
         ASSERT_EQUALS(expected3, tok(code3));
+
+        // lambda specifiers
+        const char code4[] = "template <class T> void g() {\n"
+                             "    auto l1 = [](int x) constexpr -> int requires A<T> || B<T> { return x; };\n"
+                             "    auto l2 = [](int x) consteval -> int requires A<T> || B<T> { return x; };\n"
+                             "    auto l3 = [](int x) static -> int requires A<T> || B<T> { return x; };\n"
+                             "}";
+        const char expected4[] = "template < class T > void g ( ) { "
+                                 "auto l1 ; l1 = [ ] ( int x ) constexpr . int { return x ; } ; "
+                                 "auto l2 ; l2 = [ ] ( int x ) constexpr . int { return x ; } ; " // consteval is simplified to constexpr
+                                 "auto l3 ; l3 = [ ] ( int x ) static . int { return x ; } ; "
+                                 "}";
+        ASSERT_EQUALS(expected4, tok(code4));
     }
 
     void explicitBool1() {
