@@ -9746,7 +9746,7 @@ static Token* getLifetimeBoundTok(Token* attr, Token* after)
     while (declEnd) {
         if (Token::Match(declEnd, "const|volatile|&|&&|noexcept"))
             declEnd = declEnd->previous();
-        else if (Token::simpleMatch(declEnd, ")") && Token::simpleMatch(declEnd->link()->previous(), "noexcept"))
+        else if (Token::simpleMatch(declEnd, ")") && Token::Match(declEnd->link()->previous(), "noexcept|throw"))
             declEnd = declEnd->link()->tokAt(-2);
         else
             break;
