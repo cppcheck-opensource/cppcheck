@@ -117,7 +117,7 @@ namespace {
         };
 
         // The main path escapes, but if a fork falls through then the traversal as a whole does not
-        Analyzer::Result result() const {
+        Analyzer::Result getResult() const {
             if (terminate != Analyzer::Terminate::Escape || (!forkFallsThrough && !forkMayFallThrough))
                 return Analyzer::Result{actions, terminate};
             // Every path escapes if the range itself ends with an escape
@@ -1039,7 +1039,7 @@ Analyzer::Result valueFlowGenericForward(Token* start, const Token* end, const V
         ft.analyzer->updateState(start);
     ft.traversalEnd = end;
     ft.updateRange(start, end);
-    return ft.result();
+    return ft.getResult();
 }
 
 Analyzer::Result valueFlowGenericForward(Token* start, const ValuePtr<Analyzer>& a, const TokenList& tokenList, ErrorLogger& errorLogger, const Settings& settings)
@@ -1050,5 +1050,5 @@ Analyzer::Result valueFlowGenericForward(Token* start, const ValuePtr<Analyzer>&
         return Analyzer::Result{Analyzer::Action::None, Analyzer::Terminate::Bail};
     ForwardTraversal ft{a, tokenList, errorLogger, settings};
     (void)ft.updateRecursive(start);
-    return ft.result();
+    return ft.getResult();
 }
