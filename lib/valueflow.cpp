@@ -1524,19 +1524,6 @@ static bool isSameTemplateArg(const Token* tok1, const Token* tok2)
     return Token::Match(skipSameType(tok1, tok2), ",|>");
 }
 
-static bool isSameKnownType(const ValueType& vt1, const ValueType& vt2)
-{
-    if (!vt1.isTypeEqual(&vt2))
-        return false;
-    if (vt1.isPrimitive())
-        return vt1.type != ValueType::Type::UNKNOWN_INT && vt1.sign == vt2.sign;
-    if (vt1.type == ValueType::Type::RECORD)
-        return vt1.typeScope != nullptr;
-    if (vt1.type == ValueType::Type::CONTAINER || vt1.type == ValueType::Type::ITERATOR)
-        return vt1.container && isSameTemplateArg(vt1.containerTypeToken, vt2.containerTypeToken);
-    return false;
-}
-
 static bool returnsElementOf(const Function* f, const ValueType& container, const ValueType& result, bool reference)
 {
     if (!container.containerTypeToken)
@@ -1563,7 +1550,7 @@ static bool isViewOf(const ValueType& view, const ValueType& container)
 enum class LifetimeBoundRelation : std::uint8_t {
     // Not known from the types. This is not treated as a reference to the contents of a container.
     Unknown,
-    // The object itself
+    // The object itself. Only known from the function body: a result of the same type can be another object.
     Same,
     // An element of the container or a view of its elements
     Element,
@@ -1599,8 +1586,6 @@ static LifetimeBoundRelation getLifetimeBoundRelation(const ValueType* objType,
         return LifetimeBoundRelation::Unknown;
     ValueType result = *resultType;
     result.pointer -= resultIndirect;
-    if (isSameKnownType(result, obj))
-        return LifetimeBoundRelation::Same;
     if (isContainer && returnsElementOf(f, obj, result, reference))
         return LifetimeBoundRelation::Element;
     return LifetimeBoundRelation::Unknown;
@@ -2578,8 +2563,7 @@ struct LifetimeStore {
                 value.tokvalue = lt.token;
                 value.capturetok = argtok;
                 value.errorPath = er;
-                // The kind of the argument's lifetime is not known here so it is assumed to be the address of the
-                // object. An Address kind is replaced by the kind of the caller's argument where the function is called.
+                // The kind for an argument that is the address of an object. The call site applies the caller's kind.
                 value.lifetimeKind =
                     getKind(tok, lt, byValKind ? byValKind(ValueFlow::Value::LifetimeKind::Address) : type);
                 value.setInconclusive(inconclusive || lt.inconclusive);
@@ -3013,9 +2997,11 @@ static void valueFlowLifetimeFunction(Token *tok, const TokenList &tokenlist, Er
                     update |= ls.byRef(tok->next(), tokenlist, errorLogger, settings);
                 } else if (v.isArgumentLifetimeValue()) {
                     ls.type = getReturnedLifetimeKind(v, false);
-                    // The result is the argument so it has the kind of lifetime that the argument has
-                    if (v.lifetimeKind == ValueFlow::Value::LifetimeKind::Address)
+                    // These kinds depend on the kind of the caller's argument
+                    if (ls.type == ValueFlow::Value::LifetimeKind::Address)
                         ls.byValKind = LifetimeBoundByValKind{LifetimeBoundRelation::Same, astIsIterator(tok->next())};
+                    else if (ls.type == ValueFlow::Value::LifetimeKind::SubObject)
+                        ls.byValKind = LifetimeBoundByValKind{LifetimeBoundRelation::Unknown, astIsIterator(tok->next())};
                     update |= ls.byVal(tok->next(), tokenlist, errorLogger, settings);
                 }
             }
