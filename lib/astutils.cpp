@@ -502,15 +502,16 @@ bool isTemporary(const Token* tok, const Library* library, bool unknown)
     return true;
 }
 
-static bool isFunctionCall(const Token* tok)
+/** the '(' of a call f(..), f<T>(..) or A::f(..), given the name token */
+static const Token* getCallParenthesis(const Token* tok)
 {
+    while (Token::Match(tok, "%name% ::"))
+        tok = tok->tokAt(2);
     if (Token::Match(tok, "%name% ("))
-        return true;
+        return tok->next();
     if (Token::Match(tok, "%name% <") && Token::simpleMatch(tok->linkAt(1), "> ("))
-        return true;
-    if (Token::Match(tok, "%name% ::"))
-        return isFunctionCall(tok->tokAt(2));
-    return false;
+        return tok->linkAt(1)->next();
+    return nullptr;
 }
 
 static bool hasToken(const Token * startTok, const Token * stopTok, const Token * tok)
@@ -2723,7 +2724,7 @@ bool isVariableChanged(const Token *tok, int indirect, const Settings &settings,
         return true;
 
     // Member function call
-    if (Token::Match(tok2->astParent(), ". %name%") && isFunctionCall(tok2->astParent()->next()) &&
+    if (Token::Match(tok2->astParent(), ". %name%") && isFunctionCall(getCallParenthesis(tok2->astParent()->next()), settings.library) &&
         tok2->astParent()->astOperand1() == tok2) {
         // Member function cannot change what `this` points to
         if (indirect == 0 && astIsPointer(tok))
@@ -3382,6 +3383,27 @@ bool isLikelyStreamRead(const Token *op)
 bool isCPPCast(const Token* tok)
 {
     return tok && Token::simpleMatch(tok->previous(), "> (") && tok->astOperand2() && tok->astOperand1() && isCPPCastKeyword(tok->astOperand1());
+}
+
+bool isFunctionCall(const Token* tok, const Library& library)
+{
+    if (!Token::simpleMatch(tok, "(") || tok->isCast() || isCPPCast(tok))
+        return false;
+    const Token* ftok = tok->previous();
+    if (Token::simpleMatch(ftok, ">") && ftok->link()) // f<T>(x)
+        ftok = ftok->link()->previous();
+    if (!ftok)
+        return false;
+    if (Token::Match(ftok, ")|]|}")) // (*fp)(x), a[i](x), [](){}(x)
+        return !Token::simpleMatch(ftok->link()->previous(), "decltype");
+    if (!ftok->isName() || ftok->isKeyword() || ftok->isStandardType())
+        return false;
+    if (Token::simpleMatch(tok->astOperand1(), ".") || ftok->function() || ftok->varId() || !library.isNotLibraryFunction(ftok))
+        return true;
+    if (ftok->type())
+        return ftok->type()->isClassType(); // constructor call
+    // a name that is not a function and gives a primitive type is a type (typedef, platform type, ..)
+    return !(tok->valueType() && (tok->valueType()->pointer > 0 || tok->valueType()->isPrimitive()));
 }
 
 bool isConstVarExpression(const Token *tok, const std::function<bool(const Token*)>& skipPredicate)

@@ -39,6 +39,7 @@ private:
         TEST_CASE(findLambdaEndTokenTest);
         TEST_CASE(findLambdaStartTokenTest);
         TEST_CASE(isNullOperandTest);
+        TEST_CASE(isFunctionCallTest);
         TEST_CASE(isReturnScopeTest);
         TEST_CASE(isSameExpressionCpp);
         TEST_CASE(isSameExpressionC);
@@ -138,6 +139,34 @@ private:
         ASSERT_EQUALS(false, isNullOperand("0;\n"));
         ASSERT_EQUALS(false, isNullOperand("(void*)0.0;\n"));
         ASSERT_EQUALS(false, isNullOperand("(void*)1;\n"));
+    }
+
+#define isFunctionCall(...) isFunctionCall_(__FILE__, __LINE__, __VA_ARGS__)
+    template<size_t size, size_t psize>
+    bool isFunctionCall_(const char* file, int line, const char (&code)[size], const char (&pattern)[psize]) {
+        const Settings settings = settingsBuilder().library("std.cfg").build();
+        SimpleTokenizer tokenizer(settings, *this);
+        ASSERT_LOC(tokenizer.tokenize(code), file, line);
+        const Token* tok = Token::findsimplematch(tokenizer.tokens(), pattern);
+        ASSERT_LOC(tok, file, line);
+        return (::isFunctionCall)(Token::findsimplematch(tok, "("), settings.library);
+    }
+
+    void isFunctionCallTest() { // #15359
+        ASSERT_EQUALS(true, isFunctionCall("int f(int); void g() { f(1); }\n", "f ( 1"));
+        ASSERT_EQUALS(true, isFunctionCall("void g() { unknown(1); }\n", "unknown"));
+        ASSERT_EQUALS(true, isFunctionCall("void g(float x) { std::lround(x); }\n", "lround"));
+        ASSERT_EQUALS(true, isFunctionCall("template<class T> int f(T); void g() { f<int>(1); }\n", "f <"));
+        ASSERT_EQUALS(true, isFunctionCall("void g(int (*fp)(int)) { (*fp)(1); }\n", ") ( 1"));
+        ASSERT_EQUALS(true, isFunctionCall("void g(const std::string& s) { s.size(); }\n", "size"));
+        ASSERT_EQUALS(true, isFunctionCall("struct S { S(int, int); }; void g() { S(1, 2); }\n", "S ( 1"));
+        ASSERT_EQUALS(false, isFunctionCall("void g(float x) { int y = (int)x; }\n", "( int"));
+        ASSERT_EQUALS(false, isFunctionCall("void g(float x) { int y = static_cast<int>(x); }\n", "static_cast"));
+        ASSERT_EQUALS(false, isFunctionCall("void g(float x) { int y = int(x); }\n", "= int ("));
+        ASSERT_EQUALS(false, isFunctionCall("void g(float x) { int y = int32_t(x); }\n", "int32_t"));
+        ASSERT_EQUALS(false, isFunctionCall("void g(float x) { int y = std::int32_t(x); }\n", "int32_t"));
+        ASSERT_EQUALS(false, isFunctionCall("void g(int x) { if (x) {} }\n", "if"));
+        ASSERT_EQUALS(false, isFunctionCall("void g(int x) { sizeof(x); }\n", "sizeof"));
     }
 
 #define isReturnScope(...) isReturnScope_(__FILE__, __LINE__, __VA_ARGS__)

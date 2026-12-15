@@ -435,6 +435,14 @@ bool isLikelyStreamRead(const Token *op);
 
 bool isCPPCast(const Token* tok);
 
+/**
+ * Is tok the '(' of a function call? This includes calls through function
+ * pointers and functors and constructor calls of classes. Casts are not
+ * function calls: C-style casts, C++ casts and functional casts such as
+ * int(x) or int32_t(x).
+ */
+CPPCHECKLIB bool isFunctionCall(const Token* tok, const Library& library);
+
 bool isConstVarExpression(const Token* tok, const std::function<bool(const Token*)>& skipPredicate = nullptr);
 
 bool isLeafDot(const Token* tok);

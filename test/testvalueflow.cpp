@@ -1148,6 +1148,7 @@ private:
         ASSERT_EQUALS(0, valueOfTok("3 <= (a ? b : 2);\n", "<=").intvalue);
 
         ASSERT_EQUALS(1, valueOfTok("(UNKNOWN_TYPE)1;\n","(").intvalue);
+        ASSERT_EQUALS(2, valueOfTok("x = static_cast<int>((void)0, 2);\n", ", 2").intvalue); // #15359 comma is not a function call
         ASSERT(tokenValues("(UNKNOWN_TYPE)1000;\n","(").empty()); // don't know if there is truncation, sign extension
         ASSERT_EQUALS(255, valueOfTok("(unsigned char)~0;\n", "(").intvalue);
         {
