@@ -1809,9 +1809,6 @@ private:
               "class C;\n"
               "C& j(C c) {\n"
               "    return c;\n"
-              "}\n"
-              "T& k(U u) {\n"
-              "    return const_cast<T&>(u);\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:2:12]: (error) Reference to local variable returned. [returnReference]\n"
                       "[test.cpp:5:12]: (error) Reference to temporary returned. [returnTempReference]\n"
@@ -1819,6 +1816,14 @@ private:
                       "[test.cpp:12:12]: (error) Reference to local variable returned. [returnReference]\n"
                       "[test.cpp:16:12]: (error) Reference to local variable returned. [returnReference]\n",
                       errout_str());
+        check("T& f(U u) {\n"
+              "    return const_cast<T&>(u);\n"
+              "}\n"
+              "void g(const T& t, void** p) {\n"
+              "    auto &r = const_cast<::T&>(t);\n"
+              "    *p = static_cast<void *>(&r);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 
     void returnReferenceFunction() {

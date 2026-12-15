@@ -450,7 +450,7 @@ bool isTemporary(const Token* tok, const Library* library, bool unknown)
         const Token* op = tok->isBinaryOp() ? tok->astOperand2() : tok->astOperand1();
         if (!tok->isBinaryOp() && Token::simpleMatch(op, "{")) // compound literal
             return false;
-        if (tok->valueType() && tok->valueType()->reference != Reference::None)
+        if (!tok->valueType() || tok->valueType()->reference != Reference::None)
             return isTemporary(op, library);
         return true;
     }
