@@ -2156,7 +2156,8 @@ namespace {
             // Return the tracked values and write them back when they differ, so later reads see the
             // same values (as fillProgramMemoryFromAssignments used to do).
             const Values* values = getTrackedValues(expr);
-            if (values) {
+            const bool isTracked = values != nullptr;
+            if (isTracked) {
                 const Values* stored = pm->getValues(expr->exprId());
                 if (!stored || *stored != *values)
                     pm->setValues(expr, *values);
@@ -2165,8 +2166,9 @@ namespace {
             }
             if (values) {
                 if (isUsedAsBool(expr, settings)) {
-                    // Int constraints that exclude zero, or the address of an object, make the expression true as a bool
-                    if ((isConstraints(*values) && values->front().isIntValue() && isTrue(*values)) ||
+                    // The address of an object makes the expression true as a bool, and so do the int constraints
+                    // of a stored value that exclude zero
+                    if ((!isTracked && isConstraints(*values) && values->front().isIntValue() && isTrue(*values)) ||
                         isObjectAddress(expr, *values)) {
                         ValueFlow::Value result{1};
                         result.setKnown();
