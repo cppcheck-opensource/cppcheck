@@ -2114,6 +2114,16 @@ private:
         ASSERT_EQUALS("[test.cpp:2:12]: (error) Pointers of different containers 'a' and 'b' are used together. [mismatchingContainers]\n"
                       "[test.cpp:5:12]: (error) Pointers of different objects 'a' and 'b' are used together. [mismatchingContainers]\n",
                       errout_str());
+
+        check("struct Image { int x; };\n"
+              "struct Group {\n"
+              "    Image* image() const { return m.get(); }\n"
+              "    std::unique_ptr<Image> m;\n"
+              "};\n"
+              "bool f(const Group& left, const Group& right) {\n"
+              "    return left.image() != right.image();\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 
     void iteratorExpression() {

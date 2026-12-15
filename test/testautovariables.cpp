@@ -3749,6 +3749,15 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
+        check("const int& g(const int (&a [[clang::lifetimebound]])[3]);\n"
+              "const int& f() {\n"
+              "    int a[3] = {};\n"
+              "    return g(a);\n"
+              "}\n");
+        ASSERT_EQUALS(
+            "[test.cpp:4:12] -> [test.cpp:4:13]: (error) Reference to local variable returned. [returnReference]\n",
+            errout_str());
+
         check("struct A { int x; };\n"
               "const int* g(const struct A* a __attribute__((lifetimebound)));\n"
               "const int* f(void) {\n"

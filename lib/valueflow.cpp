@@ -2401,7 +2401,9 @@ static void valueFlowForwardLifetime(Token * tok, const TokenList &tokenlist, Er
             valueFlowForward(nextExpression, endOfVarScope->next(), expr, values, tokenlist, errorLogger, settings);
 
             for (ValueFlow::Value& val : values) {
-                if (val.lifetimeKind == ValueFlow::Value::LifetimeKind::Address)
+                // A pointer into a container stays Object so that invalidating the container is still found
+                if (val.lifetimeKind == ValueFlow::Value::LifetimeKind::Address ||
+                    (val.lifetimeKind == ValueFlow::Value::LifetimeKind::Object && !astIsContainer(val.tokvalue)))
                     val.lifetimeKind = ValueFlow::Value::LifetimeKind::SubObject;
             }
             for (const Token *p : getLhsLifetimeParents(parent->astOperand1(), settings.library))

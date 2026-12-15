@@ -6351,6 +6351,58 @@ private:
               "    return w[1];\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        // The indexed object stores the pointer
+        check("struct H { int x; };\n"
+              "struct Canon { H hdr; H flow; };\n"
+              "struct Rec { H* dsrs[4]; };\n"
+              "extern Canon buf;\n"
+              "H* f(Rec* ns) {\n"
+              "    Canon* canon = &buf;\n"
+              "    ns->dsrs[2] = &canon->flow;\n"
+              "    return ns->dsrs[2];\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct H { int x; };\n"
+              "struct Canon { H hdr; H flow; };\n"
+              "struct Rec { H* dsrs[4]; };\n"
+              "extern Canon buf;\n"
+              "H* f(Rec* ns) {\n"
+              "    ns->dsrs[2] = &buf.flow;\n"
+              "    return ns->dsrs[2];\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct H { int x; };\n"
+              "struct Canon { H hdr; H flow; };\n"
+              "H* f() {\n"
+              "    static Canon c;\n"
+              "    H* a[4];\n"
+              "    a[2] = &c.flow;\n"
+              "    return a[2];\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct H { int x; };\n"
+              "struct Canon { H hdr; H flow; };\n"
+              "struct Rec { H* p; int n; };\n"
+              "int f(Canon& c) {\n"
+              "    Rec recs[4] = {};\n"
+              "    recs[1].p = &c.flow;\n"
+              "    return recs[2].n;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct H { int x; };\n"
+              "struct Canon { H hdr; H flow; };\n"
+              "int f(Canon c) {\n"
+              "    H* p = &c.flow;\n"
+              "    return p[1].x;\n"
+              "}\n");
+        ASSERT_EQUALS(
+            "[test.cpp:4:12] -> [test.cpp:5:13]: (error) The address of variable 'c.flow' is accessed at non-zero index. [objectIndex]\n",
+            errout_str());
     }
 
     void objectIndexLifetimeBound() {

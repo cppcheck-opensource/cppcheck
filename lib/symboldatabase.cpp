@@ -910,10 +910,16 @@ static std::vector<LifetimeBoundParam> findLifetimeBoundParams(const Token* argS
     if (!Token::simpleMatch(argStart, "("))
         return result;
     nonneg int index = 0;
+    // Parentheses that hold the parameter name, as in "int (&a)[3]", are not skipped
+    int declaratorDepth = 0;
     for (const Token* tok = argStart->next(); tok && tok != argStart->link(); tok = tok->next()) {
-        if (tok->link() && Token::Match(tok, "(|[|{|<"))
+        if (Token::Match(tok, "( *|&|&&|("))
+            declaratorDepth++;
+        else if (tok->str() == ")")
+            declaratorDepth--;
+        else if (tok->link() && Token::Match(tok, "(|[|{|<"))
             tok = tok->link();
-        if (tok->str() == ",")
+        if (tok->str() == "," && declaratorDepth == 0)
             index++;
         else if (tok->isAttributeLifetimeBound() && (result.empty() || result.back().index != index))
             result.push_back({index, tok->getAttributeLifetimeBound()});

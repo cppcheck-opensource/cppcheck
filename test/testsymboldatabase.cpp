@@ -9715,6 +9715,11 @@ private:
                       "const A& func7(const A& a, const A& b [[clang::lifetimebound]]) { return a.x ? a : b; }\n"
                       "template<class T> const T& func8(const T& a [[clang::lifetimebound]] = T{}, const T& b = T{}) { return a; }\n"
                       "void func9() { int i = 0; func8<int>(i); }\n"
+                      "const int& func10(const int (&a [[clang::lifetimebound]])[3], const int& b);\n"
+                      "const int& func11(const int (&a)[3], const int (&b [[clang::lifetimebound]])[3]);\n"
+                      "const int* func12(const int (*a [[clang::lifetimebound]])[3], const int* b);\n"
+                      "const int& func13(const int (&a)[3] [[clang::lifetimebound]], const int& b);\n"
+                      "const int& func14(const int& (*f)(const int& x [[clang::lifetimebound]]), const int& b);\n"
                       "struct S {\n"
                       "    S(const A& a [[clang::lifetimebound]], const A& b);\n"
                       "    const int& mem1() const [[clang::lifetimebound]];\n"
@@ -9741,6 +9746,11 @@ private:
             {"func6", true, false},
             {"func7", false, true},
             {"func8 < int >", true, false},
+            {"func10", true, false},
+            {"func11", false, true},
+            {"func12", true, false},
+            {"func13", true, false},
+            {"func14", false, false},
         };
         for (const auto& expected : funcs) {
             const Function* func = findFunctionByName(expected.name, globalScope);
