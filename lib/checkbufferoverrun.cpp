@@ -898,6 +898,9 @@ void CheckBufferOverrunImpl::stringNotZeroTerminated()
                     continue;
             }
             // Is the buffer zero terminated after the call?
+            const Token* buf = args[0];
+            if (buf->isUnaryOp("&") && Token::simpleMatch(buf->astOperand1(), "["))
+                buf = buf->astOperand1()->astOperand1(); // &x[i] => x
             bool isZeroTerminated = false;
             for (const Token *tok2 = tok->linkAt(1); tok2 != scope->bodyEnd; tok2 = tok2->next()) {
                 if (!Token::simpleMatch(tok2, "] ="))
@@ -905,7 +908,7 @@ void CheckBufferOverrunImpl::stringNotZeroTerminated()
                 const Token *rhs = tok2->next()->astOperand2();
                 if (!rhs || !rhs->hasKnownIntValue() || rhs->getKnownIntValue() != 0)
                     continue;
-                if (isSameExpression(false, args[0], tok2->link()->astOperand1(), mSettings, false, false))
+                if (isSameExpression(false, buf, tok2->link()->astOperand1(), mSettings, false, false))
                     isZeroTerminated = true;
             }
             if (isZeroTerminated)

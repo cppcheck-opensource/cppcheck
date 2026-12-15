@@ -281,6 +281,7 @@ private:
         TEST_CASE(terminateStrncpy3);
         TEST_CASE(terminateStrncpy4);
         TEST_CASE(terminateStrncpy5); // #9944
+        TEST_CASE(terminateStrncpy6); // #15356
         TEST_CASE(terminateStrncpy_handle_addr_of_var); // #7570
         TEST_CASE(recursive_long_time);
 
@@ -5227,6 +5228,42 @@ private:
         ASSERT_EQUALS("[test.cpp:4:9]: (warning, inconclusive) The buffer 'v' may not be null-terminated after the call to strncpy(). [terminateStrncpy]\n", errout_str());
     }
     // extracttests.enable
+
+    void terminateStrncpy6() { // #15356
+        check("struct O { char desc[256]; };\n"
+              "void f(const char* s) {\n"
+              "    struct O o;\n"
+              "    strncpy(&o.desc[0], s, 256);\n"
+              "    o.desc[255] = '\\0';\n"
+              "    puts(o.desc);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct O { char desc[256]; };\n"
+              "void f(const char* s) {\n"
+              "    struct O o;\n"
+              "    strncpy(&o.desc[0], s, 256);\n"
+              "    puts(o.desc);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:5]: (warning, inconclusive) The buffer '&o.desc[0]' may not be null-terminated after the call to strncpy(). [terminateStrncpy]\n", errout_str());
+
+        check("void f(const char* s) {\n"
+              "    char buf[20];\n"
+              "    strncpy(&buf[10], s, 10);\n"
+              "    buf[19] = '\\0';\n"
+              "    puts(buf);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct O { char desc[256]; };\n"
+              "void f(const char* s) {\n"
+              "    struct O o;\n"
+              "    strncpy(&o.desc[10], s, 246);\n"
+              "    o.desc[255] = '\\0';\n"
+              "    puts(o.desc);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+    }
 
     void terminateStrncpy_handle_addr_of_var() { // #7570
         check("void foo() {\n"
