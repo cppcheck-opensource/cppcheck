@@ -1627,10 +1627,13 @@ static Token * createAstAtToken(Token *tok)
     if ((Token::Match(tok, "%type% %type%") || (tok->isKeyword() && Token::Match(tok, "%type% :: %type%"))) && !Token::Match(tok, "return|throw|new|delete")) {
         Token* tok2 = tok->tokAt(tok->strAt(1) == "::" ? 3 : 2);
         // skip type tokens and qualifiers etc
-        while (Token::Match(tok2, "%type%|*|&"))
+        while (Token::Match(tok2, "%type%|*|&|::")) {
             tok2 = tok2->next();
-        if (Token::Match(tok2, "%var% [;,)]"))
-            return tok2;
+            if (!tok2)
+                break;
+            if (Token* end = tok2->findClosingBracket())
+                tok = end->next();
+        }
     }
     if (Token::Match(tok, "enum class| %name%| :")) {
         if (Token::simpleMatch(tok->next(), "class"))
