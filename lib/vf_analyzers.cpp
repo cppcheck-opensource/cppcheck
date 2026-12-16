@@ -59,6 +59,17 @@ static bool isDereferenceOp(const Token* tok)
     return tok->str() == "." && tok->originalName() == "->";
 }
 
+// An impossible value outside the range of the type, such as "not <= -1" or "not >= 2" for a bool,
+// does not say anything about the value
+static bool isOutOfRangeImpossibleValue(const Token* tok, const ValueFlow::Value& v)
+{
+    if (!v.isImpossible() || !v.isIntValue())
+        return false;
+    if (astIsBool(tok))
+        return v.intvalue < 0 || v.intvalue > 1;
+    return false;
+}
+
 // Every leaf is a constant or has an int value or constraint in the memory, so an undecided
 // condition can go either way.
 static bool stateCoversCondition(const Token* tok, const ProgramMemory& pm, int depth = 20)
@@ -69,20 +80,21 @@ static bool stateCoversCondition(const Token* tok, const ProgramMemory& pm, int 
         return true;
     if (tok->varId() > 0 || Token::simpleMatch(tok, ".")) {
         const ProgramMemory::Values* values = pm.getValues(tok->exprId());
-        if (!values || values->empty())
+        if (!values)
             return false;
-        // The range of a bool (not <= -1, not >= 2) does not say anything about its value, use the
-        // expression that the bool is known to be equal to instead
-        if (astIsBool(tok) && std::all_of(values->cbegin(), values->cend(), [](const ValueFlow::Value& v) {
-            return v.isImpossible() && (v.intvalue < 0 || v.intvalue > 1);
-        })) {
-            return std::any_of(tok->values().cbegin(), tok->values().cend(), [&](const ValueFlow::Value& v) {
-                return v.isSymbolicValue() && v.isKnown() && v.intvalue == 0 &&
-                       stateCoversCondition(v.tokvalue, pm, depth - 1);
-            });
-        }
-        return std::all_of(values->cbegin(), values->cend(), [](const ValueFlow::Value& v) {
-            return v.isIntValue();
+        auto isUseful = [&](const ValueFlow::Value& v) {
+            return !isOutOfRangeImpossibleValue(tok, v);
+        };
+        const bool isInt = std::any_of(values->cbegin(), values->cend(), isUseful) &&
+                           std::all_of(values->cbegin(), values->cend(), [&](const ValueFlow::Value& v) {
+            return !isUseful(v) || v.isIntValue();
+        });
+        if (isInt)
+            return true;
+        // use the expression that the variable is known to be equal to instead
+        return std::any_of(tok->values().cbegin(), tok->values().cend(), [&](const ValueFlow::Value& v) {
+            return v.isSymbolicValue() && v.isKnown() && v.intvalue == 0 &&
+                   stateCoversCondition(v.tokvalue, pm, depth - 1);
         });
     }
     if (!tok->astOperand2())
