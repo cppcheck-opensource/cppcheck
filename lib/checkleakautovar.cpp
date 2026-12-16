@@ -139,6 +139,7 @@ void CheckLeakAutoVarImpl::configurationInfo(const Token* tok, const std::pair<c
 {
     if (mSettings.checkLibrary && functionUsage.second == VarInfo::USED &&
         (!functionUsage.first || !functionUsage.first->function() || !functionUsage.first->function()->hasBody()) &&
+        !(functionUsage.first && functionUsage.first->str() == "new") && // placement new can't be configured
         !(functionUsage.first && mSettings.library.isUse(mSettings.library.getFunctionName(functionUsage.first)))) {
         std::string funcStr = functionUsage.first ? mSettings.library.getFunctionName(functionUsage.first) : "f";
         if (funcStr.empty())
@@ -254,6 +255,8 @@ static const Token * getCallParenthesis(const Token * nameToken, const Library& 
 {
     if (!nameToken->isName())
         return nullptr;
+    if (Token::simpleMatch(nameToken, "new (")) // placement new, the buffer is passed on
+        return nameToken->next();
     const Token* par = nameToken->next();
     // check if function is a template
     if (par && par->link() && par->str() == "<")
