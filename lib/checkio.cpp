@@ -621,6 +621,9 @@ void CheckIOImpl::checkWrongfeofUsage()
                 if (lastLoopFileReadCallTok->astParent() && lastLoopFileReadCallTok->astParent()->astParent())
                     wrongfeofUsage(getCondTok(tok));
             } else {
+                // Bail out if the return value of the read is used, it is then checked
+                if (lastLoopFileReadCallTok->astParent() && lastLoopFileReadCallTok->astParent()->astParent())
+                    continue;
                 const std::vector<const Token*> args = getArguments(lastLoopFileReadCallTok);
                 // Collect destination varIds
                 std::vector<nonneg int> destVarIds;
