@@ -1624,8 +1624,8 @@ static Token * createAstAtToken(Token *tok)
 {
     const bool cpp = tok->isCpp();
     // skip function pointer declaration
-    if (Token::Match(tok, "%type% %type%") && !Token::Match(tok, "return|throw|new|delete")) {
-        Token* tok2 = tok->tokAt(2);
+    if ((Token::Match(tok, "%type% %type%") || (tok->isKeyword() && Token::Match(tok, "%type% :: %type%"))) && !Token::Match(tok, "return|throw|new|delete")) {
+        Token* tok2 = tok->tokAt(tok->strAt(1) == "::" ? 3 : 2);
         // skip type tokens and qualifiers etc
         while (Token::Match(tok2, "%type%|*|&"))
             tok2 = tok2->next();
