@@ -160,11 +160,16 @@ private:
         ASSERT_EQUALS(true, isFunctionCall("void g(int (*fp)(int)) { (*fp)(1); }\n", ") ( 1"));
         ASSERT_EQUALS(true, isFunctionCall("void g(const std::string& s) { s.size(); }\n", "size"));
         ASSERT_EQUALS(true, isFunctionCall("struct S { S(int, int); }; void g() { S(1, 2); }\n", "S ( 1"));
+        ASSERT_EQUALS(true, isFunctionCall("struct S { int a, b; }; void g() { S(1, 2); }\n", "S ( 1"));
+        ASSERT_EQUALS(true, isFunctionCall("class C; void g() { C(1, 2); }\n", "C ( 1"));
+        ASSERT_EQUALS(true, isFunctionCall("struct S; void g() { S(1, 2); }\n", "S ( 1"));
+        ASSERT_EQUALS(true, isFunctionCall("void g() { new C(1, 2); }\n", "C ( 1"));
         ASSERT_EQUALS(false, isFunctionCall("void g(float x) { int y = (int)x; }\n", "( int"));
         ASSERT_EQUALS(false, isFunctionCall("void g(float x) { int y = static_cast<int>(x); }\n", "static_cast"));
         ASSERT_EQUALS(false, isFunctionCall("void g(float x) { int y = int(x); }\n", "= int ("));
         ASSERT_EQUALS(false, isFunctionCall("void g(float x) { int y = int32_t(x); }\n", "int32_t"));
         ASSERT_EQUALS(false, isFunctionCall("void g(float x) { int y = std::int32_t(x); }\n", "int32_t"));
+        ASSERT_EQUALS(false, isFunctionCall("enum E { A }; void g(int x) { E e = E(x); }\n", "= E ("));
         ASSERT_EQUALS(false, isFunctionCall("void g(int x) { if (x) {} }\n", "if"));
         ASSERT_EQUALS(false, isFunctionCall("void g(int x) { sizeof(x); }\n", "sizeof"));
     }

@@ -471,6 +471,7 @@ private:
         TEST_CASE(enum18);
         TEST_CASE(enum19);
         TEST_CASE(enum20); // #14419
+        TEST_CASE(forwardDeclaredRecordType);
 
         TEST_CASE(struct1);
 
@@ -7133,6 +7134,28 @@ private:
             ASSERT_EQUALS_ENUM(ValueType::CHAR, A->valueType()->type);
             ASSERT_EQUALS_ENUM(ValueType::UNSIGNED, A->valueType()->sign);
         }
+    }
+
+    void forwardDeclaredRecordType() {
+        GET_SYMBOL_DB("class C;\n"
+                      "struct S;\n"
+                      "union U;\n"
+                      "enum E : int;\n");
+        ASSERT(db && db->typeList.size() == 4);
+        auto it = db->typeList.cbegin();
+        const Type* C = &(*it++);
+        const Type* S = &(*it++);
+        const Type* U = &(*it++);
+        const Type* E = &(*it);
+        ASSERT(!C->classScope && !S->classScope && !U->classScope && !E->classScope);
+        ASSERT_EQUALS(true, C->isClassType());
+        ASSERT_EQUALS(false, C->isStructType());
+        ASSERT_EQUALS(true, S->isStructType());
+        ASSERT_EQUALS(false, S->isClassType());
+        ASSERT_EQUALS(true, U->isUnionType());
+        ASSERT_EQUALS(false, U->isClassType());
+        ASSERT_EQUALS(true, E->isEnumType());
+        ASSERT_EQUALS(false, E->isClassType());
     }
 
     void struct1() {

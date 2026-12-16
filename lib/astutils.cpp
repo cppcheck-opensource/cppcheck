@@ -3401,7 +3401,7 @@ bool isFunctionCall(const Token* tok, const Library& library)
     if (Token::simpleMatch(tok->astOperand1(), ".") || ftok->function() || ftok->varId() || !library.isNotLibraryFunction(ftok))
         return true;
     if (ftok->type())
-        return ftok->type()->isClassType(); // constructor call
+        return !ftok->type()->isEnumType(); // constructor call or aggregate initialization, E(x) is a cast
     // a name that is not a function and gives a primitive type is a type (typedef, platform type, ..)
     return !(tok->valueType() && (tok->valueType()->pointer > 0 || tok->valueType()->isPrimitive()));
 }

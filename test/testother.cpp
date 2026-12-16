@@ -13926,6 +13926,17 @@ private:
               "    return s.a[0](x, 10);\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        // constructor call of a forward declared type, the comma is not a comma operator
+        check("class C;\n"
+              "struct S;\n"
+              "void g(const C&);\n"
+              "void h(const S&);\n"
+              "void f(int x) {\n"
+              "    g(C(x, 0));\n"
+              "    h(S(x, 1));\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 
     void knownArgumentHiddenVariableExpression() {
