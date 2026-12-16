@@ -10182,6 +10182,7 @@ private:
         ASSERT_EQUALS("char", typeOf("a = static_cast<char>(32);\n", "("));
         ASSERT_EQUALS("", typeOf("a = (unsigned x)0;\n", "("));
         ASSERT_EQUALS("unsigned int", typeOf("a = unsigned(123);\n", "("));
+        ASSERT_EQUALS("&", typeOf("a = const_cast<::T&>(t);\n", "(")); // #15365
 
         // sizeof..
         ASSERT_EQUALS("char", typeOf("sizeof(char);\n", "char"));
