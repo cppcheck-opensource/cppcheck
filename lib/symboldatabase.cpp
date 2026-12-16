@@ -3767,7 +3767,10 @@ void SymbolDatabase::addNewFunction(Scope *&scope, const Token *&tok)
 
 bool Type::isClassType() const
 {
-    return classScope && classScope->type == ScopeType::eClass;
+    if (classScope)
+        return classScope->type == ScopeType::eClass;
+    // a forward declared class doesn't get its own scope
+    return classDef && classDef->str() == "class";
 }
 
 bool Type::isEnumType() const
@@ -3779,12 +3782,18 @@ bool Type::isEnumType() const
 
 bool Type::isStructType() const
 {
-    return classScope && classScope->type == ScopeType::eStruct;
+    if (classScope)
+        return classScope->type == ScopeType::eStruct;
+    // a forward declared struct doesn't get its own scope
+    return classDef && classDef->str() == "struct";
 }
 
 bool Type::isUnionType() const
 {
-    return classScope && classScope->type == ScopeType::eUnion;
+    if (classScope)
+        return classScope->type == ScopeType::eUnion;
+    // a forward declared union doesn't get its own scope
+    return classDef && classDef->str() == "union";
 }
 
 const Token *Type::initBaseInfo(const Token *tok, const Token *tok1)
