@@ -1634,6 +1634,8 @@ static Token * createAstAtToken(Token *tok)
             if (Token* end = tok2->findClosingBracket())
                 tok2 = end->next();
         }
+        if (Token::Match(tok2, "%var% [;,)]"))
+            return tok2;
     }
     if (Token::Match(tok, "enum class| %name%| :")) {
         if (Token::simpleMatch(tok->next(), "class"))
