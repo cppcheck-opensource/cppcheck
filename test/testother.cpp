@@ -4116,6 +4116,14 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
+        check("void f(osg::Matrix& m) {\n" // operator called by name on an unknown type
+              "    m.operator()(0, 1) = 1.0f;\n"
+              "}\n"
+              "void g(osg::Matrix& m) {\n"
+              "    m.operator+=(1);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
         check("int f(int& t) {\n" // #11713
               "    return 0;\n"
               "}\n");

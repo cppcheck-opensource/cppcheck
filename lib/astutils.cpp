@@ -3396,7 +3396,7 @@ bool isFunctionCall(const Token* tok, const Library& library)
         return false;
     if (Token::Match(ftok, ")|]|}")) // (*fp)(x), a[i](x), [](){}(x)
         return !Token::simpleMatch(ftok->link()->previous(), "decltype");
-    if (!ftok->isName() || ftok->isKeyword() || ftok->isStandardType())
+    if (!ftok->isName() || (ftok->isKeyword() && !ftok->isOperatorKeyword()) || ftok->isStandardType())
         return false;
     if (Token::simpleMatch(tok->astOperand1(), ".") || ftok->function() || ftok->varId() || !library.isNotLibraryFunction(ftok))
         return true;

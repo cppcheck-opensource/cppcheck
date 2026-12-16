@@ -159,6 +159,8 @@ private:
         ASSERT_EQUALS(true, isFunctionCall("template<class T> int f(T); void g() { f<int>(1); }\n", "f <"));
         ASSERT_EQUALS(true, isFunctionCall("void g(int (*fp)(int)) { (*fp)(1); }\n", ") ( 1"));
         ASSERT_EQUALS(true, isFunctionCall("void g(const std::string& s) { s.size(); }\n", "size"));
+        ASSERT_EQUALS(true, isFunctionCall("void g(M& m) { m.operator()(0, 1); }\n", "operator()"));
+        ASSERT_EQUALS(true, isFunctionCall("void g(M& m) { m.operator+=(1); }\n", "operator+="));
         ASSERT_EQUALS(true, isFunctionCall("struct S { S(int, int); }; void g() { S(1, 2); }\n", "S ( 1"));
         ASSERT_EQUALS(true, isFunctionCall("struct S { int a, b; }; void g() { S(1, 2); }\n", "S ( 1"));
         ASSERT_EQUALS(true, isFunctionCall("class C; void g() { C(1, 2); }\n", "C ( 1"));
