@@ -13064,6 +13064,17 @@ private:
               "    }\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:5:26]: (warning) Access of moved variable 'm'. [accessMoved]\n", errout_str());
+
+        // TODO: ProgramMemory should follow the symbolic value b==c when the condition is parsed
+        check("struct W { std::vector<int> v; W flip() const; };\n"
+              "W w[2];\n"
+              "void f(W m, bool c) {\n"
+              "    for (int i = 0; i < 2; i++) {\n"
+              "        const bool b = c;\n"
+              "        if (b) w[i] = std::move(m); else w[i] = m.flip();\n"
+              "    }\n"
+              "}\n");
+        TODO_ASSERT_EQUALS("[test.cpp:6:33]: (warning) Access of moved variable 'm'. [accessMoved]\n", "", errout_str());
     }
 
     void moveAndAssign1() {
