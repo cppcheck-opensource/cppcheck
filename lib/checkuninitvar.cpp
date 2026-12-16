@@ -1253,6 +1253,8 @@ const Token* CheckUninitVarImpl::isVariableUsage(const Token *vartok, const Libr
             return nullptr;
         if (Token::simpleMatch(valueExpr->astParent(), "return"))
             return nullptr;
+        if (Token::simpleMatch(valueExpr->astParent(), "delete") && !derefValue)
+            return nullptr;
     }
 
     // Passing variable to function..

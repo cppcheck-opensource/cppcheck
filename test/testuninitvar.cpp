@@ -2267,6 +2267,49 @@ private:
                        "    delete (p - 1);\n"
                        "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        // delete/delete[] does not read the allocated memory
+        checkUninitVar("void f(int n) {\n"
+                       "    double* p = new double[n];\n"
+                       "    delete[] p;\n"
+                       "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        checkUninitVar("void f() {\n"
+                       "    int* p = new int;\n"
+                       "    delete p;\n"
+                       "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        checkUninitVar("void f(double* data, int n, int type) {\n"
+                       "    double* w = new (std::nothrow) double[n];\n"
+                       "    if (type == 1) {\n"
+                       "        for (int j = 0; j < n; j++)\n"
+                       "            w[j] = 1.0;\n"
+                       "    } else {\n"
+                       "        delete[] w;\n"
+                       "        return;\n"
+                       "    }\n"
+                       "    for (int j = 0; j < n; j++)\n"
+                       "        data[j] *= w[j];\n"
+                       "    delete[] w;\n"
+                       "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // ... but reading the memory before the delete is still reported
+        checkUninitVar("int f() {\n"
+                       "    int* p = new int[4];\n"
+                       "    int x = p[0];\n"
+                       "    delete[] p;\n"
+                       "    return x;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:3:13]: (error) Memory is allocated but not initialized: p [uninitdata]\n", errout_str());
+
+        checkUninitVar("void f() {\n"
+                       "    int** p = new int*;\n"
+                       "    delete *p;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:3:13]: (error) Memory is allocated but not initialized: p [uninitdata]\n", errout_str());
     }
 
     // class / struct..
