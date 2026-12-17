@@ -37,6 +37,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <list>
+#include <set>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -98,6 +99,7 @@ private:
         TEST_CASE(unique_errors_2);
         TEST_CASE(isPremiumCodingStandardId);
         TEST_CASE(getDumpFileContentsRawTokens);
+        TEST_CASE(getDumpFileContentsRawTokensLoadedFiles);
         TEST_CASE(getDumpFileContentsLibrary);
         TEST_CASE(checkPlistOutput);
         TEST_CASE(premiumResultsCache);
@@ -507,9 +509,9 @@ private:
         std::vector<std::string> files{"/some/path/test.c"};
         simplecpp::TokenList tokens1(files);
         const std::string expected = "  <rawtokens>\n"
-                                     "    <file index=\"0\" name=\"test.c\"/>\n"
+                                     "    <file index=\"0\" name=\"test.c\" loaded=\"true\"/>\n"
                                      "  </rawtokens>\n";
-        ASSERT_EQUALS(expected, cppcheck.getDumpFileContentsRawTokens(files, tokens1));
+        ASSERT_EQUALS(expected, cppcheck.getDumpFileContentsRawTokens(files, {}, tokens1));
 
         const char code[] = "//x \\ \n"
                             "y\n"
@@ -518,13 +520,26 @@ private:
         simplecpp::OutputList outputList;
         const simplecpp::TokenList tokens2(code, files, "", {}, &outputList);
         const std::string expected2 = "  <rawtokens>\n"
-                                      "    <file index=\"0\" name=\"test.c\"/>\n"
+                                      "    <file index=\"0\" name=\"test.c\" loaded=\"true\"/>\n"
                                       "    <file index=\"1\" name=\"\"/>\n"
                                       "    <tok fileIndex=\"1\" linenr=\"1\" column=\"1\" str=\"//x &#10;y\"/>\n"
                                       "    <tok fileIndex=\"1\" linenr=\"3\" column=\"1\" str=\";\"/>\n"
                                       "  </rawtokens>\n";
-        ASSERT_EQUALS(expected2, cppcheck.getDumpFileContentsRawTokens(files, tokens2));
+        ASSERT_EQUALS(expected2, cppcheck.getDumpFileContentsRawTokens(files, {}, tokens2));
 
+    }
+
+    void getDumpFileContentsRawTokensLoadedFiles() const {
+        Settings s;
+        Suppressions supprs;
+        ErrorLogger2 errorLogger;
+        CppCheck cppcheck(s, supprs, errorLogger, nullptr, false, {});
+        const std::vector<std::string> files{"test.c", "gen.y", "test.h"};
+        const std::set<std::string> loadedFiles{"test.h"};
+        const std::string expected = "    <file index=\"0\" name=\"test.c\" loaded=\"true\"/>\n"
+                                     "    <file index=\"1\" name=\"gen.y\"/>\n"
+                                     "    <file index=\"2\" name=\"test.h\" loaded=\"true\"/>\n";
+        ASSERT_EQUALS(expected, cppcheck.getDumpFileContentsRawTokensHeader(files, loadedFiles));
     }
 
     void getDumpFileContentsLibrary() const {
