@@ -28,6 +28,7 @@
 #include <functional>
 #include <list>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -152,9 +153,9 @@ private:
     /**
      * @brief Get dumpfile <rawtokens> contents, this is only public for testing purposes
      */
-    std::string getDumpFileContentsRawTokens(const std::vector<std::string>& files, const simplecpp::TokenList& tokens1) const;
+    std::string getDumpFileContentsRawTokens(const std::vector<std::string>& files, const std::set<std::string>& loadedFiles, const simplecpp::TokenList& tokens1) const;
     static std::string getDumpFileContentsRawTokens(const std::string& header, const std::string& footer);
-    std::string getDumpFileContentsRawTokensHeader(const std::vector<std::string>& files) const;
+    std::string getDumpFileContentsRawTokensHeader(const std::vector<std::string>& files, const std::set<std::string>& loadedFiles) const;
     static std::string getDumpFileContentsRawTokensFooter(const simplecpp::TokenList& tokens1);
 
     std::string getLibraryDumpData() const;
