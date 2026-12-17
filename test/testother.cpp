@@ -4124,6 +4124,18 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
+        check("template<class T, class Op>\n" // operator called by name with explicit template arguments
+              "struct S {\n"
+              "    static void f(Op& op) {\n"
+              "        op.template operator()<T>(1);\n"
+              "    }\n"
+              "};\n"
+              "struct A;\n"
+              "void g(A& a) {\n"
+              "    a.template operator()<int>(1);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
         check("int f(int& t) {\n" // #11713
               "    return 0;\n"
               "}\n");
