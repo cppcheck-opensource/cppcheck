@@ -3752,6 +3752,10 @@ bool isGlobalData(const Token *expr)
                 return ChildrenToVisit::none;
             }
         }
+        if (tok != expr && astIsContainerView(tok)) {
+            globalData = true;
+            return ChildrenToVisit::none;
+        }
         // Unknown argument type => it might be some reference type..
         if (tok->isCpp() && tok->str() == "." && tok->astOperand1() && tok->astOperand1()->variable() && !tok->astOperand1()->valueType()) {
             globalData = true;
