@@ -47,6 +47,20 @@ namespace ValueFlow
         if (!vt || !vt->isIntegral() || vt->pointer)
             return false;
 
+        ValueType::Sign sign = vt->sign;
+        if (sign == ValueType::Sign::UNKNOWN_SIGN && vt->type != ValueType::Type::BOOL) {
+            // A plain 'char' has the signedness of the platform, any other integral type without a
+            // known signedness has no bounds we can reason about.
+            if (vt->type != ValueType::Type::CHAR)
+                return false;
+            if (platform.defaultSign == 's' || platform.defaultSign == 'S')
+                sign = ValueType::Sign::SIGNED;
+            else if (platform.defaultSign == 'u' || platform.defaultSign == 'U')
+                sign = ValueType::Sign::UNSIGNED;
+            else
+                return false;
+        }
+
         std::uint8_t bits;
         switch (vt->type) {
         case ValueType::Type::BOOL:
@@ -71,30 +85,96 @@ namespace ValueFlow
             return false;
         }
 
+        if (bits == 0)
+            return false;
+
         if (bits == 1) {
             minValue = 0;
             maxValue = 1;
         } else if (bits < 62) {
-            if (vt->sign == ValueType::Sign::UNSIGNED) {
+            if (sign == ValueType::Sign::UNSIGNED) {
                 minValue = 0;
                 maxValue = (1LL << bits) - 1;
-            } else {
+            } else if (sign == ValueType::Sign::SIGNED) {
                 minValue = -(1LL << (bits - 1));
                 maxValue = (1LL << (bits - 1)) - 1;
+            } else {
+                return false;
             }
         } else if (bits == 64) {
-            if (vt->sign == ValueType::Sign::UNSIGNED) {
+            if (sign == ValueType::Sign::UNSIGNED) {
                 minValue = 0;
                 maxValue = LLONG_MAX; // todo max unsigned value
-            } else {
+            } else if (sign == ValueType::Sign::SIGNED) {
                 minValue = LLONG_MIN;
                 maxValue = LLONG_MAX;
+            } else {
+                return false;
             }
         } else {
             return false;
         }
 
         return true;
+    }
+
+    static ValueType::Sign resolvedIntegralSign(const ValueType* vt, const Platform& platform)
+    {
+        if (!vt)
+            return ValueType::Sign::UNKNOWN_SIGN;
+        if (vt->type == ValueType::Type::BOOL)
+            return ValueType::Sign::UNSIGNED;
+        if (vt->type == ValueType::Type::CHAR && vt->sign == ValueType::Sign::UNKNOWN_SIGN) {
+            if (platform.defaultSign == 's' || platform.defaultSign == 'S')
+                return ValueType::Sign::SIGNED;
+            if (platform.defaultSign == 'u' || platform.defaultSign == 'U')
+                return ValueType::Sign::UNSIGNED;
+        }
+        return vt->sign;
+    }
+
+    bool isValueRangePreservingIntegralConversion(const ValueType* src, const ValueType* dst, const Platform& platform)
+    {
+        if (!src || !dst)
+            return false;
+        if (!src->isIntegral() || !dst->isIntegral() || src->pointer || dst->pointer)
+            return false;
+
+        const ValueType::Sign srcSign = resolvedIntegralSign(src, platform);
+        const ValueType::Sign dstSign = resolvedIntegralSign(dst, platform);
+        if (srcSign == ValueType::Sign::UNKNOWN_SIGN || dstSign == ValueType::Sign::UNKNOWN_SIGN)
+            return false;
+
+        MathLib::bigint srcMin{};
+        MathLib::bigint srcMax{};
+        MathLib::bigint dstMin{};
+        MathLib::bigint dstMax{};
+        if (!getMinMaxValues(src, platform, srcMin, srcMax))
+            return false;
+        if (!getMinMaxValues(dst, platform, dstMin, dstMax))
+            return false;
+
+        // 'getMinMaxValues' cannot represent the maximum of a 64-bit unsigned type.
+        const auto isUnsigned64 = [&](const ValueType* vt, ValueType::Sign sign) {
+            return sign == ValueType::Sign::UNSIGNED &&
+                   ((vt->type == ValueType::Type::LONGLONG && platform.long_long_bit == 64) ||
+                    (vt->type == ValueType::Type::LONG && platform.long_bit == 64));
+        };
+        if (isUnsigned64(src, srcSign) && !isUnsigned64(dst, dstSign))
+            return false;
+        if (isUnsigned64(dst, dstSign))
+            return srcMin >= 0;
+
+        return dstMin <= srcMin && srcMax <= dstMax;
+    }
+
+    bool isUnsignedArithmeticResult(const Token* tok)
+    {
+        if (!tok || !Token::Match(tok, "+|-|*"))
+            return false;
+        const ValueType* const vt = tok->valueType();
+        return vt && vt->isIntegral() && !vt->pointer && vt->type != ValueType::Type::BOOL &&
+               vt->sign == ValueType::Sign::UNSIGNED;
     }
 
     MathLib::bigint truncateIntValue(MathLib::bigint value, size_t value_size, const ValueType* dst, const Platform& platform)

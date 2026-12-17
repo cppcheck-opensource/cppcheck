@@ -403,6 +403,11 @@ namespace ValueFlow
                 Token::simpleMatch(parent->astOperand1(), "dynamic_cast"))
                 return;
             const ValueType &valueType = ValueType::parseDecl(castType, settings);
+            // A range bound of the source type only holds for the source type. Do not carry it across a
+            // conversion that can change the value, e.g. the upper bound of 'unsigned int' into 'int'.
+            if (value.isImpossible() && value.isIntValue() && value.bound != Value::Bound::Point &&
+                !valueType.pointer && !ValueFlow::isValueRangePreservingIntegralConversion(tok->valueType(), &valueType, settings.platform))
+                return;
             if (value.isImpossible() && value.isIntValue() && value.intvalue < 0
                 && astIsUnsigned(tok) && valueType.sign == ValueType::SIGNED && tok->valueType()
                 && tok->valueType()->getSizeOf(settings, ValueType::Accuracy::ExactOrZero, ValueType::SizeOf::Pointer)
@@ -504,6 +509,13 @@ namespace ValueFlow
                     if (value1.isIteratorValue() && value2.isIteratorValue())
                         continue;
                     if (!isCompatibleValues(value1, value2))
+                        continue;
+                    // An impossible range bound of an operand does not bound the result of an unsigned
+                    // arithmetic operation, which wraps: '(unsigned)x + 1u' is not below 'x's upper bound.
+                    const bool hasImpossibleRangeBound =
+                        (value1.isImpossible() && value1.isIntValue() && value1.bound != Value::Bound::Point) ||
+                        (value2.isImpossible() && value2.isIntValue() && value2.bound != Value::Bound::Point);
+                    if (hasImpossibleRangeBound && ValueFlow::isUnsignedArithmeticResult(parent))
                         continue;
                     Value result(0);
                     combineValueProperties(value1, value2, result);
@@ -622,7 +634,8 @@ namespace ValueFlow
         // ~
         else if (parent->str() == "~") {
             for (const Value &val : tok->values()) {
-                if (!val.isIntValue() || (val.isImpossible() && val.intvalue < 0))
+                if (!val.isIntValue() ||
+                    (val.isImpossible() && (val.intvalue < 0 || val.bound != Value::Bound::Point)))
                     continue;
                 Value v(val);
                 v.intvalue = ~v.intvalue;
