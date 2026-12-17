@@ -458,7 +458,7 @@ public:
         return astOperand1() != nullptr && astOperand2() != nullptr;
     }
     bool isUnaryOp(const std::string &s) const {
-        return s == mStr && astOperand1() != nullptr && astOperand2() == nullptr;
+        return astOperand1() != nullptr && astOperand2() == nullptr && s == mStr;
     }
     bool isUnaryPreOp() const;
 
