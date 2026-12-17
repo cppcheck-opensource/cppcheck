@@ -44,6 +44,7 @@
 #include <functional>
 #include <initializer_list>
 #include <iterator>
+#include <limits>
 #include <list>
 #include <set>
 #include <type_traits>
@@ -322,9 +323,44 @@ struct ValueFlowAnalyzer : Analyzer {
                 return Action::None;
             return Action::Read | Action::Write;
         }
+        const bool isImpossibleRangeBound =
+            value->isIntValue() && value->isImpossible() && value->bound != ValueFlow::Value::Bound::Point;
+        // An impossible range bound of the variable does not bound the result of an in-place update
+        // that may wrap: 'unsigned y = (unsigned char)x; y -= 1;' is not bounded by the range of 'x'.
+        // Only the end the update moves towards is affected, so 'v < 10; v++' keeps its upper bound.
+        const auto wrapsInPlace = [&](ValueFlow::ArithmeticDirection dir, MathLib::bigint step) {
+            return isImpossibleRangeBound &&
+                   ValueFlow::canWrapInPlaceArithmetic(tok->valueType(), tok->values(), dir, getSettings(), step);
+        };
         if (parent && parent->isAssignmentOp() && astIsLHS(tok)) {
             const Token* rhs = parent->astOperand2();
             std::vector<MathLib::bigint> result = evaluateInt(rhs);
+            // Keep the bound on this token and stop propagating it.
+            if (parent->str() != "=" && isImpossibleRangeBound) {
+                // The rhs decides which end the update moves towards and how far: 'c -= 12' of an
+                // 'unsigned char' can wrap, 'c -= 1' cannot, 'c -= -100' moves upwards.
+                ValueFlow::ArithmeticDirection dir = ValueFlow::ArithmeticDirection::Either;
+                MathLib::bigint step = 1;
+                const std::string& assign = getAssign(parent, d);
+                if (!result.empty() && (assign == "+=" || assign == "-=")) {
+                    const MathLib::bigint rhsVal = result.front();
+                    // '-LLONG_MIN' is not representable.
+                    if (rhsVal != std::numeric_limits<MathLib::bigint>::min()) {
+                        const bool add = assign == "+=";
+                        if (rhsVal < 0) {
+                            dir = add ? ValueFlow::ArithmeticDirection::Decrease
+                                      : ValueFlow::ArithmeticDirection::Increase;
+                            step = -rhsVal;
+                        } else {
+                            dir = add ? ValueFlow::ArithmeticDirection::Increase
+                                      : ValueFlow::ArithmeticDirection::Decrease;
+                            step = rhsVal;
+                        }
+                    }
+                }
+                if (wrapsInPlace(dir, step))
+                    return Action::Read | Action::Invalid | Action::Incremental;
+            }
             if (!result.empty()) {
                 ValueFlow::Value rhsValue{result.front()};
                 Action a;
@@ -349,6 +385,12 @@ struct ValueFlowAnalyzer : Analyzer {
 
         // increment/decrement
         if (Token::Match(tok->astParent(), "++|--")) {
+            // The analysis may run backwards, where '++' decreases the value.
+            const bool inc = (tok->astParent()->str() == "++") != (d == Direction::Reverse);
+            if (wrapsInPlace(inc ? ValueFlow::ArithmeticDirection::Increase
+                                 : ValueFlow::ArithmeticDirection::Decrease,
+                             1))
+                return Action::Read | Action::Invalid | Action::Incremental;
             return Action::Read | Action::Write | Action::Incremental;
         }
         return Action::None;
@@ -389,7 +431,13 @@ struct ValueFlowAnalyzer : Analyzer {
             const ValueType *dst = tok->valueType();
             if (dst) {
                 const size_t sz = dst->getSizeOf(settings, ValueType::Accuracy::ExactOrZero, ValueType::SizeOf::Pointer);
-                if (sz > 0 && sz < sizeof(MathLib::biguint)) {
+                // An impossible range bound lies outside the range of its type on purpose, e.g. the 'INT_MIN - 1'
+                // a subtracted impossible bound reaches. Wrapping it back into the type would make it a value the
+                // type can hold and turn 'x < 0' into reachable code. An impossible point value still wraps with
+                // the type, so a wrap guard like 'if (c == 255) return; c++;' keeps its 'c == 0' value.
+                const bool isImpossibleRangeBound =
+                    value->isImpossible() && value->bound != ValueFlow::Value::Bound::Point;
+                if (!isImpossibleRangeBound && sz > 0 && sz < sizeof(MathLib::biguint)) {
                     MathLib::bigint newvalue = ValueFlow::truncateIntValue(value->intvalue, sz, dst, settings().platform);
 
                     /* Handle overflow/underflow for value bounds */

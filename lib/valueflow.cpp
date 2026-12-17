@@ -1042,6 +1042,33 @@ static bool isSameToken(const Token* tok1, const Token* tok2)
     return false;
 }
 
+// A cast whose target type comes from a template argument of the enclosing instantiation, such as
+// 'static_cast<T>(v)' with 'T = uint8_t'. The substituted type differs between instantiations, so the
+// range of one instantiation's type says nothing about the template body the other instantiation shares.
+static bool isTemplateArgumentCast(const Token* castTok)
+{
+    if (!castTok || !castTok->isCast())
+        return false;
+    const Token* typeStart = nullptr;
+    const Token* typeEnd = nullptr;
+    if (isCPPCast(castTok)) {
+        const Token* const keyword = castTok->astOperand1();
+        const Token* const angleOpen = keyword ? keyword->tokAt(1) : nullptr;
+        if (!angleOpen || !angleOpen->link())
+            return false;
+        typeStart = angleOpen->next();
+        typeEnd = angleOpen->link();
+    } else {
+        typeStart = castTok->next();
+        typeEnd = castTok->link();
+    }
+    for (const Token* tok = typeStart; tok && tok != typeEnd; tok = tok->next()) {
+        if (tok->isTemplateArg())
+            return true;
+    }
+    return false;
+}
+
 static void valueFlowImpossibleValues(TokenList& tokenList, const Settings& settings, const std::set<const Scope*>& unchangedFunctions)
 {
     for (Token* tok = tokenList.front(); tok; tok = tok->next()) {
@@ -1065,6 +1092,24 @@ static void valueFlowImpossibleValues(TokenList& tokenList, const Settings& sett
             upper.bound = ValueFlow::Value::Bound::Lower;
             upper.setImpossible();
             setTokenValue(tok, std::move(upper), settings);
+        } else if (tok->isCast() && tok->valueType() && tok->valueType()->isIntegral() &&
+                   !tok->valueType()->isEnum() && !tok->valueType()->pointer && !isTemplateArgumentCast(tok)) {
+            MathLib::bigint minValue;
+            MathLib::bigint maxValue;
+            if (!ValueFlow::getMinMaxValues(tok->valueType(), settings.platform, minValue, maxValue))
+                continue;
+            if (minValue > std::numeric_limits<MathLib::bigint>::min()) {
+                ValueFlow::Value lower{minValue - 1};
+                lower.bound = ValueFlow::Value::Bound::Upper;
+                lower.setImpossible();
+                setTokenValue(tok, std::move(lower), settings);
+            }
+            if (maxValue < std::numeric_limits<MathLib::bigint>::max()) {
+                ValueFlow::Value upper{maxValue + 1};
+                upper.bound = ValueFlow::Value::Bound::Lower;
+                upper.setImpossible();
+                setTokenValue(tok, std::move(upper), settings);
+            }
         } else if (astIsUnsigned(tok) && !astIsPointer(tok)) {
             std::vector<MathLib::bigint> minvalue = minUnsignedValue(tok);
             if (minvalue.empty())
@@ -4113,6 +4158,14 @@ static std::list<ValueFlow::Value> truncateValues(std::list<ValueFlow::Value> va
     const size_t sz = dst->getSizeOf(settings, ValueType::Accuracy::ExactOrZero, ValueType::SizeOf::Pointer);
 
     if (src) {
+        // A range bound that only holds for the source type does not survive a conversion that can
+        // change the value, e.g. the impossible bound of 'unsigned int' seen through 'signed char'.
+        if (!ValueFlow::isValueRangePreservingIntegralConversion(src, dst, values, settings.platform)) {
+            values.remove_if([](const ValueFlow::Value& value) {
+                return value.isIntValue() && value.isImpossible() && value.bound != ValueFlow::Value::Bound::Point;
+            });
+        }
+
         const size_t osz = src->getSizeOf(settings, ValueType::Accuracy::ExactOrZero, ValueType::SizeOf::Pointer);
         if (osz >= sz && dst->sign == ValueType::Sign::SIGNED && src->sign == ValueType::Sign::UNSIGNED) {
             values.remove_if([&](const ValueFlow::Value& value) {
@@ -5171,7 +5224,25 @@ static void valueFlowInferCondition(TokenList& tokenlist, const Settings& settin
             } else if (isIntegralOrPointer(tok->astOperand1()) && isIntegralOrPointer(tok->astOperand2())) {
                 std::vector<ValueFlow::Value> result =
                     infer(makeIntegralInferModel(), tok->str(), tok->astOperand1()->values(), tok->astOperand2()->values());
+                // An impossible range bound of the result of an unsigned subtraction is only valid when
+                // the subtraction cannot wrap. 'infer' reports 'diff.minvalue - 1' as 'Bound::Upper', so
+                // an upper bound of at least -1 means the difference was proven to not be negative. When
+                // that proof is missing the bounds of the operands say nothing about the result:
+                // '(unsigned)x - 1u' is not bounded by the bounds of 'x'.
+                const auto isImpossibleRangeBound = [](const ValueFlow::Value& value) {
+                    return value.isIntValue() && value.isImpossible() &&
+                           value.bound != ValueFlow::Value::Bound::Point;
+                };
+                const auto provesNoWrap = [](const ValueFlow::Value& value) {
+                    return value.isIntValue() && value.isImpossible() &&
+                           value.bound == ValueFlow::Value::Bound::Upper && value.intvalue >= -1;
+                };
+                const bool dropImpossibleRangeBounds =
+                    tok->str() == "-" && ValueFlow::isUnsignedArithmeticResult(tok) &&
+                    std::none_of(result.cbegin(), result.cend(), provesNoWrap);
                 for (ValueFlow::Value& value : result) {
+                    if (dropImpossibleRangeBounds && isImpossibleRangeBound(value))
+                        continue;
                     setTokenValue(tok, std::move(value), settings);
                 }
             }
@@ -5457,6 +5528,16 @@ static void valueFlowForLoopSimplifyAfter(Token* fortok, nonneg int varid, const
     }
 }
 
+static bool hasPossibleIntValue(const Token* tok, MathLib::bigint value)
+{
+    if (!tok)
+        return false;
+    const std::list<ValueFlow::Value>& values = tok->values();
+    return std::any_of(values.cbegin(), values.cend(), [value](const ValueFlow::Value& v) {
+        return v.isIntValue() && !v.isImpossible() && v.intvalue == value;
+    });
+}
+
 static void valueFlowForLoop(const TokenList &tokenlist, const SymbolDatabase& symboldatabase, ErrorLogger &errorLogger, const Settings &settings)
 {
     for (const Scope &scope : symboldatabase.scopeList) {
@@ -5478,9 +5559,19 @@ static void valueFlowForLoop(const TokenList &tokenlist, const SymbolDatabase& s
             const bool executeBody = !knownInitValue || initValue <= lastValue;
             const Token* vartok = Token::findmatch(tok, "%varid%", bodyStart, varid);
             if (executeBody && vartok) {
+                // A negative initValue can be derived from a signed type-range impossible bound
+                // introduced by a cast (e.g. `(int)strlen(..)` -> INT_MIN). Emitting it as a
+                // possible value would fabricate an unreachable negative loop start. Non-negative
+                // starts (such as 0 from an unsigned type's minimum) remain reachable.
+                const Token* initExpr = tok->next()->astOperand2()->astOperand1();
+                const bool emitPossibleInitValue =
+                    initValue >= 0 || hasPossibleIntValue(initExpr ? initExpr->astOperand2() : nullptr, initValue);
+
                 std::list<ValueFlow::Value> initValues;
-                initValues.emplace_back(initValue, ValueFlow::Value::Bound::Lower);
-                initValues.push_back(ValueFlow::asImpossible(initValues.back()));
+                ValueFlow::Value lower{initValue, ValueFlow::Value::Bound::Lower};
+                if (emitPossibleInitValue)
+                    initValues.push_back(lower);
+                initValues.push_back(ValueFlow::asImpossible(std::move(lower)));
                 Analyzer::Result result = valueFlowForward(bodyStart, bodyStart->link(), vartok, std::move(initValues), tokenlist, errorLogger, settings);
 
                 if (!result.action.isModified()) {
