@@ -59,6 +59,12 @@ static bool isDereferenceOp(const Token* tok)
     return tok->str() == "." && tok->originalName() == "->";
 }
 
+// The value says that the expression is known to be equal to another expression (v.tokvalue)
+static bool isKnownEqualExpr(const ValueFlow::Value& v)
+{
+    return v.isSymbolicValue() && v.isKnown() && v.intvalue == 0 && v.tokvalue;
+}
+
 // Every leaf is a constant or has an int value or constraint in the memory, so an undecided
 // condition can go either way.
 static bool stateCoversCondition(const Token* tok, const ProgramMemory& pm, int depth = 20)
@@ -69,12 +75,9 @@ static bool stateCoversCondition(const Token* tok, const ProgramMemory& pm, int 
         return true;
     if (tok->varId() > 0 || Token::simpleMatch(tok, ".")) {
         // the variable is known to be equal to another expression, use that instead
-        auto isEqualExpr = [](const ValueFlow::Value& v) {
-            return v.isSymbolicValue() && v.isKnown() && v.intvalue == 0 && v.tokvalue;
-        };
-        if (std::any_of(tok->values().cbegin(), tok->values().cend(), isEqualExpr)) {
+        if (std::any_of(tok->values().cbegin(), tok->values().cend(), isKnownEqualExpr)) {
             return std::any_of(tok->values().cbegin(), tok->values().cend(), [&](const ValueFlow::Value& v) {
-                return isEqualExpr(v) && stateCoversCondition(v.tokvalue, pm, depth - 1);
+                return isKnownEqualExpr(v) && stateCoversCondition(v.tokvalue, pm, depth - 1);
             });
         }
         const ProgramMemory::Values* values = pm.getValues(tok->exprId());
