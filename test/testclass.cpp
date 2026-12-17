@@ -7135,8 +7135,11 @@ private:
     void const106() {
         checkConst("struct S {\n" // #15385
                    "    char a[4];\n"
-                   "    void f() {\n"
+                   "    void f1() {\n"
                    "        g(&a[0]);\n"
+                   "    }\n"
+                   "    void f2() {\n"
+                   "        g(*(a + 1));\n"
                    "    }\n"
                    "};\n");
         ASSERT_EQUALS("", errout_str());
