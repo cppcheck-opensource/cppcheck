@@ -132,7 +132,16 @@ struct Analyzer {
         unsigned int mFlag{};
     };
 
-    enum class Terminate : std::uint8_t { None, Bail, Escape, Modified, Inconclusive, Conditional };
+    enum class Terminate : std::uint8_t {
+        None,
+        Bail,
+        Escape,
+        Modified,
+        Inconclusive,
+        Conditional,
+        // Not all paths terminate
+        Partial
+    };
 
     struct Result {
         explicit Result(Action action = Action::None, Terminate terminate = Terminate::None)
@@ -142,7 +151,9 @@ struct Analyzer {
         Terminate terminate;
 
         void update(Result rhs) {
-            if (terminate == Terminate::None)
+            // A value that stopped on every path decides over one that reached the end on some
+            const bool reached = terminate == Terminate::None || terminate == Terminate::Partial;
+            if (reached && rhs.terminate != Terminate::None)
                 terminate = rhs.terminate;
             action |= rhs.action;
         }
