@@ -371,7 +371,7 @@ struct ValueFlowAnalyzer : Analyzer {
             const std::string opName(inc ? "incremented" : "decremented");
             if (d == Direction::Reverse)
                 inc = !inc;
-            value->intvalue += (inc ? 1 : -1);
+            value->intvalue = calculateArithmetic<MathLib::bigint>(inc ? '+' : '-', value->intvalue, 1);
 
             /* Truncate value */
             const ValueType *dst = tok->valueType();
@@ -592,7 +592,7 @@ private:
             if (!r.empty()) {
                 if (value) {
                     value->errorPath.insert(value->errorPath.end(), v.errorPath.cbegin(), v.errorPath.cend());
-                    value->intvalue = r.front() + v.intvalue;
+                    value->intvalue = calculateArithmetic<MathLib::bigint>('+', r.front(), v.intvalue);
                     if (toImpossible)
                         value->setImpossible();
                     value->bound = bound;
@@ -1653,9 +1653,9 @@ struct ContainerExpressionAnalyzer : ExpressionAnalyzer {
             }
         }
         if (d == Direction::Reverse)
-            val->intvalue -= n;
+            val->intvalue = calculateArithmetic<MathLib::bigint>('-', val->intvalue, n);
         else
-            val->intvalue += n;
+            val->intvalue = calculateArithmetic<MathLib::bigint>('+', val->intvalue, n);
     }
 
     int getIndirect(const Token* tok) const override

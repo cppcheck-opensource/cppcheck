@@ -21,6 +21,7 @@
 #define vfvalueH
 //---------------------------------------------------------------------------
 
+#include "calculate.h"
 #include "config.h"
 #include "errortypes.h"
 #include "mathlib.h"
@@ -466,13 +467,13 @@ namespace ValueFlow
         struct increment {
             template<class T>
             void operator()(T& x) const {
-                x++;
+                x = calculateArithmetic('+', x, T(1));
             }
         };
         struct decrement {
             template<class T>
             void operator()(T& x) const {
-                x--;
+                x = calculateArithmetic('-', x, T(1));
             }
         };
     };
