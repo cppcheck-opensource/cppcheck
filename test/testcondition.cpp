@@ -127,6 +127,7 @@ private:
         TEST_CASE(checkAssignmentInCondition);
         TEST_CASE(compareOutOfTypeRange);
         TEST_CASE(knownConditionCast); // #9976
+        TEST_CASE(knownConditionIntegralCastRange);
         TEST_CASE(knownConditionIncrementLoop); // #9808
         TEST_CASE(knownConditionAfterBailout); // #12526
         TEST_CASE(knownConditionIncDecOperator);
@@ -6779,6 +6780,395 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
     }
+
+    void knownConditionIntegralCastRange() {
+        const Settings settingsUnix64 = settingsBuilder().severity(Severity::style).platform(Platform::Type::Unix64).build();
+
+        // PR #8819 reproducer, Simulink generated code
+        check("typedef long long sint64;\n"
+              "typedef unsigned int uint32;\n"
+              "void f(uint32 tmp) {\n"
+              "    if ((((sint64)((uint32)tmp)) - 1LL) > 4294967295LL) {}\n"
+              "}\n", settingsUnix64, false);
+        ASSERT_EQUALS("[test.c:4:41]: (style) Condition '(((long long)((unsigned int)tmp))-1LL)>4294967295LL' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        check("typedef long long sint64;\n"
+              "typedef unsigned int uint32;\n"
+              "void f(uint32 tmp) {\n"
+              "    if ((((sint64)((uint32)tmp)) - 1LL) > 4294967295LL) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:4:41]: (style) Condition '(((long long)((unsigned int)tmp))-1LL)>4294967295LL' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        check("typedef long long sint64;\n"
+              "typedef unsigned int uint32;\n"
+              "void f(uint32 tmp) {\n"
+              "    if ((static_cast<sint64>(static_cast<uint32>(tmp)) - 1LL) > 4294967295LL) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:4:63]: (style) Condition '(static_cast<long long>(static_cast<unsigned int>(tmp))-1LL)>4294967295LL' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        // The bounds of the cast type are inherited by the arithmetic on it
+        check("void f(unsigned int x) {\n"
+              "    if (((long long)((unsigned int)x)) + 1LL > 4294967296LL) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:46]: (style) Condition '((long long)((unsigned int)x))+1LL>4294967296LL' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        check("void f(unsigned short x) {\n"
+              "    if (((int)((unsigned short)x)) - 10 < -10) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:41]: (style) Condition '((int)((unsigned short)x))-10<-10' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        check("void f(signed char x) {\n"
+              "    if (((long long)((signed char)x)) + 1 > 128) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:43]: (style) Condition '((long long)((char)x))+1>128' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        // A redundant cast comparison reports once
+        check("void f(unsigned int x) {\n"
+              "    if ((unsigned int)x > 4294967295ULL) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:27]: (style) Comparing expression of type 'unsigned int' against value 4294967295. Condition is always false. [compareValueOutOfTypeRangeError]\n", errout_str());
+
+        check("void f(unsigned char x) {\n"
+              "    if ((unsigned char)x > 255) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:28]: (style) Comparing expression of type 'unsigned char' against value 255. Condition is always false. [compareValueOutOfTypeRangeError]\n", errout_str());
+
+        // The range of a cast says nothing about an unsigned operation on it, which wraps
+        check("void f(unsigned int x) {\n"
+              "    if (x - 1u == 4294967295u) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(unsigned short x) {\n"
+              "    if (x - 1u == 65535u) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        // The range does not survive a narrowing or sign changing cast
+        check("void f(unsigned int x) {\n"
+              "    if ((int)((unsigned int)x) < 0) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(unsigned int x) {\n"
+              "    if ((signed char)((unsigned int)x) < 0) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(unsigned int x) {\n"
+              "    signed char c = (unsigned int)x;\n"
+              "    if (c < 0) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        // '~' inverts the value but not the bound direction
+        check("void f(unsigned char x) {\n"
+              "    if (~(unsigned char)x == 0) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(unsigned int x) {\n"
+              "    if (~(unsigned int)x == 0u) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        // A cast to a template argument differs between instantiations
+        check("template<typename T>\n"
+              "bool g(int v) {\n"
+              "    return ((long long)(T)v) > 255;\n"
+              "}\n"
+              "bool a(unsigned char v) { return g<unsigned char>(v); }\n"
+              "bool b(unsigned int v) { return g<unsigned int>(v); }\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // A plain 'char' has no known signedness when the platform does not specify one
+        const Settings settingsUnspecified = settingsBuilder().severity(Severity::style).platform(Platform::Type::Unspecified).build();
+        check("void f(char x) {\n"
+              "    if (((int)((char)x)) < 0) {}\n"
+              "}\n", settingsUnspecified);
+        ASSERT_EQUALS("", errout_str());
+
+        // A possible value of an unsigned operand does not turn the operand into a constant, so the
+        // difference is not bounded and an unsigned subtraction can still wrap
+        check("unsigned g();\n"
+              "void f(unsigned int nio) {\n"
+              "    if (nio < 2) return;\n"
+              "    unsigned int base = g();\n"
+              "    if (base > 4) base = 0;\n"
+              "    if (nio - base < 2) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(unsigned long long match_len) {\n"
+              "    if (match_len > 325) {\n"
+              "        for (unsigned long long j = 1; j < match_len; ++j) {\n"
+              "            if (match_len - j < 64) {}\n"
+              "        }\n"
+              "    }\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(unsigned int n) {\n"
+              "    while (n > 0) {\n"
+              "        unsigned int quo = n / 10;\n"
+              "        unsigned int rem = n - 10 * quo;\n"
+              "        if (rem > 0) {}\n"
+              "        n = quo;\n"
+              "    }\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        // A subtraction that cannot wrap keeps the bound of its operands
+        check("void f(unsigned int l) {\n"
+              "    if (l >= 64) return;\n"
+              "    unsigned int padding = 64u - l;\n"
+              "    if (padding == 0) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:11] -> [test.cpp:4:17]: (style) Condition 'padding==0' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        // A decremented impossible bound stays outside the range of its type, so 'x1 < 0' is reachable
+        check("void f(double source_x, int cond) {\n"
+              "    int x1 = (int)source_x;\n"
+              "    x1 -= 2;\n"
+              "    if (cond) {\n"
+              "        x1++;\n"
+              "        if (x1 < 0) {}\n"
+              "    }\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        // An impossible point value still wraps with its type, so a wrap guard keeps its diagnostics
+        check("void f(unsigned char c) {\n"
+              "    if (c == 255) return;\n"
+              "    c++;\n"
+              "    if (c == 0) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:11] -> [test.cpp:4:11]: (style) Condition 'c==0' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        check("void f(unsigned int u) {\n"
+              "    if (u == 4294967295u) return;\n"
+              "    u++;\n"
+              "    if (u == 0) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:11] -> [test.cpp:4:11]: (style) Condition 'u==0' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        check("void f(signed char c) {\n"
+              "    if (c == 127) return;\n"
+              "    c++;\n"
+              "    if (c == -128) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:4:11]: (style) Condition 'c==-128' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        check("void f(signed char c) {\n"
+              "    if (c == -128) return;\n"
+              "    c--;\n"
+              "    if (c == 127) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:4:11]: (style) Condition 'c==127' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        // The bounds of the source type do not fit 'unsigned int', but the interval they prove does
+        check("void f(int i) {\n"
+              "    if (i < 0 || i >= 100) return;\n"
+              "    unsigned int u = i;\n"
+              "    if (u >= 100) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:20] -> [test.cpp:4:11]: (style) Condition 'u>=100' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        check("void f(int i) {\n"
+              "    if (i < 0 || i >= 100) return;\n"
+              "    unsigned long n = i;\n"
+              "    if (n >= 100) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:20] -> [test.cpp:4:11]: (style) Condition 'n>=100' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        check("void f(int i) {\n"
+              "    if (i < 0 || i >= 100) return;\n"
+              "    unsigned char c = i;\n"
+              "    if (c >= 100) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:20] -> [test.cpp:4:11]: (style) Condition 'c>=100' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        check("void f(int i) {\n"
+              "    if (i < 0 || i >= 100) return;\n"
+              "    unsigned int u = (unsigned int)i;\n"
+              "    if (u >= 100) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:20] -> [test.cpp:4:11]: (style) Condition 'u>=100' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        // The upper bound is seen before the lower bound completes the interval
+        check("void f(int i) {\n"
+              "    if (i >= 100 || i < 0) return;\n"
+              "    unsigned char c = (unsigned char)i;\n"
+              "    if (c >= 100) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:11] -> [test.cpp:4:11]: (style) Condition 'c>=100' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        // The proven interval does not fit 'unsigned char', so the bounds do not survive
+        check("void f(int i) {\n"
+              "    if (i < 0 || i >= 300) return;\n"
+              "    unsigned char c = i;\n"
+              "    if (c >= 100) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        // An in-place update that may wrap does not keep the impossible range bound: the wrapped
+        // value is outside the range the cast proved. PR #8819 review #16.
+        check("void f(int x) {\n"
+              "    unsigned int y = (unsigned char)x;\n"
+              "    y -= 1;\n"
+              "    if (y > 255) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(int x) {\n"
+              "    unsigned int y = (unsigned char)x;\n"
+              "    y--;\n"
+              "    if (y > 255) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(int x) {\n"
+              "    unsigned int y = (unsigned char)x;\n"
+              "    if (--y > 255) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(int x) {\n"
+              "    unsigned int u = (unsigned short)x;\n"
+              "    u -= 1;\n"
+              "    if (u > 65535u) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(int x) {\n"
+              "    unsigned int u = (unsigned short)x;\n"
+              "    u--;\n"
+              "    if (u > 65535u) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        // Likewise a narrow signed type is promoted to 'int' and truncated back on assignment, so the
+        // cast bound does not bound the stored value. PR #8819 review #17.
+        check("void f(int x) {\n"
+              "    signed char i = (signed char)x;\n"
+              "    i++;\n"
+              "    if (i == -128) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(int x) {\n"
+              "    signed char i = (signed char)x;\n"
+              "    if (++i == -128) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(int x) {\n"
+              "    short i = (short)x;\n"
+              "    i++;\n"
+              "    if (i == -32768) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(int x) {\n"
+              "    short i = (short)x;\n"
+              "    i += 1;\n"
+              "    if (i == -32768) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(int x) {\n"
+              "    short i = (short)x;\n"
+              "    i--;\n"
+              "    if (i == 32767) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        // An in-place update only loses the bound at the end it moves towards: an interval proven
+        // clear of the limit stays useful, so 'v > 10' is still reported after 'v++'.
+        check("void f(unsigned int v) {\n"
+              "    if (v < 10) {\n"
+              "        v++;\n"
+              "        if (v > 10) {}\n"
+              "    }\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:11] -> [test.cpp:4:15]: (style) Condition 'v>10' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        check("void f(unsigned char c) {\n"
+              "    if (c < 10) {\n"
+              "        c++;\n"
+              "        if (c > 10) {}\n"
+              "    }\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:11] -> [test.cpp:4:15]: (style) Condition 'c>10' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        // The bound survives an update that cannot reach the limit of the type with its step size
+        check("void f(int x) {\n"
+              "    unsigned char c = (unsigned char)x;\n"
+              "    if (c > 10) {\n"
+              "        c -= 11;\n"
+              "        if (c > 244) {}\n"
+              "    }\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:5:15]: (style) Condition 'c>244' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        // A step that reaches past the limit of the type wraps, so the bound is lost. PR #8819 review #28.
+        check("void f(int x) {\n"
+              "    unsigned char c = (unsigned char)x;\n"
+              "    if (c > 10) {\n"
+              "        c -= 12;\n"
+              "        if (c == 255) {}\n"
+              "    }\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(int x) {\n"
+              "    unsigned int u = (unsigned short)x;\n"
+              "    if (u > 50) {\n"
+              "        u -= 100;\n"
+              "        if (u > 70000) {}\n"
+              "    }\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(int x) {\n"
+              "    unsigned char c = (unsigned char)x;\n"
+              "    if (c > 50) {\n"
+              "        c -= 100;\n"
+              "        if (c == 255) {}\n"
+              "    }\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(int x) {\n"
+              "    unsigned char c = (unsigned char)x;\n"
+              "    if (c > 50) {\n"
+              "        c -= 100;\n"
+              "        if (c > 200) {}\n"
+              "    }\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        // A negative rhs moves the value the other way
+        check("void f(int x) {\n"
+              "    unsigned char c = (unsigned char)x;\n"
+              "    if (c > 10 && c < 200) {\n"
+              "        c -= -100;\n"
+              "        if (c == 43) {}\n"
+              "    }\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        // A positive step that passes the upper limit wraps
+        check("void f(int x) {\n"
+              "    unsigned char c = (unsigned char)x;\n"
+              "    if (c < 200) {\n"
+              "        c += 60;\n"
+              "        if (c == 0) {}\n"
+              "    }\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+    }
+
 
     void knownConditionIncrementLoop() { // #9808
         check("void f() {\n"

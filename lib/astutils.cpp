@@ -3976,6 +3976,35 @@ static const Token *skipUnreachableElseBranch(const Token *tok)
 
 const Token *skipUnreachableBranch(const Token *tok)
 {
+    // A failed 'static_assert' makes the rest of its block ill-formed. The token list still holds it,
+    // e.g. for a template instantiation whose 'static_assert' does not hold, and checking it reports
+    // diagnostics for code that is not part of the program.
+    if (Token::simpleMatch(tok, "static_assert (") && tok->scope() && tok->scope()->bodyEnd &&
+        tok->scope()->bodyEnd != tok) {
+        const Token* condTok = tok->next()->astOperand2();
+        if (Token::simpleMatch(condTok, ","))
+            condTok = condTok->astOperand1();
+        // Only a condition that depends on a template argument makes the block ill-formed. A condition
+        // that is false for another reason, e.g. 'sizeof(P) == 5' on a struct that is not packed as the
+        // author assumed, is a real bug in code that is part of the program, so keep checking it.
+        // So is a condition on an unevaluated operator: cppcheck can miscompute the layout of a packed
+        // struct, so 'sizeof(T)'/'alignof(T)'/'offsetof(T, m)' is not proof that the block is dead.
+        const bool dependsOnTemplateArg = condTok && findAstNode(condTok, [](const Token* t) {
+            return t->isTemplateArg();
+        });
+        // In the AST the operand of an unevaluated operator is the '(' token whose previous() is the keyword.
+        const bool hasUnevaluatedOp = condTok && findAstNode(condTok, [](const Token* t) {
+            return isUnevaluated(t) || isUnevaluated(t->previous());
+        });
+        if (dependsOnTemplateArg && !hasUnevaluatedOp &&
+            ((condTok->hasKnownIntValue() && condTok->getKnownIntValue() == 0) ||
+             (unknownLeafValuesAreTemplateArgs(condTok) && condTok->getValue(0)))) {
+            // Return the last token of the block, not its closing brace: the callers skip to their
+            // next token, and the brace of a function body is the sentinel that ends their loop.
+            return tok->scope()->bodyEnd->previous();
+        }
+    }
+
     if (!Token::simpleMatch(tok, "{"))
         return tok;
 

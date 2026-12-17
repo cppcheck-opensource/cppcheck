@@ -655,6 +655,56 @@ private:
               "};\n"
               "static B<64> b;\n");
         ASSERT_EQUALS("", errout_str());
+
+        // A template instantiation whose 'static_assert' does not hold is not part of the program, so
+        // the body after it is not analyzed
+        check("constexpr unsigned char bitStringToFindSize = 48;\n"
+              "template<unsigned char bitCount>\n"
+              "unsigned long long nextBitStringCandidate(unsigned long long bits) {\n"
+              "    static_assert(bitCount <= bitStringToFindSize, \"too big\");\n"
+              "    return bits >> static_cast<unsigned char>(bitStringToFindSize - bitCount);\n"
+              "}\n"
+              "unsigned long long good() { return nextBitStringCandidate<8>(1u); }\n"
+              "unsigned long long dead() { return nextBitStringCandidate<162>(1u); }\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // A 'static_assert' that does not depend on a template argument does not make the rest of the
+        // block unreachable, so the code after it is still checked
+        checkP("#pragma pack(push, 1)\n"
+               "struct P {\n"
+               "    char c;\n"
+               "    int i;\n"
+               "};\n"
+               "#pragma pack(pop)\n"
+               "unsigned f(unsigned x) {\n"
+               "    static_assert(sizeof(P) == 5, \"packed\");\n"
+               "    return x << 40;\n"
+               "}\n");
+        ASSERT_EQUALS("[test.cpp:9:14]: (error) Shifting 32-bit value by 40 bits is undefined behaviour [shiftTooManyBits]\n", errout_str());
+
+        checkP("struct __attribute__((packed)) Q {\n"
+               "    char c;\n"
+               "    int i;\n"
+               "};\n"
+               "unsigned g(unsigned x) {\n"
+               "    static_assert(sizeof(Q) == 5, \"packed\");\n"
+               "    return x << 40;\n"
+               "}\n");
+        ASSERT_EQUALS("[test.cpp:7:14]: (error) Shifting 32-bit value by 40 bits is undefined behaviour [shiftTooManyBits]\n", errout_str());
+
+        // A 'static_assert' on 'sizeof' of a template argument is likewise no proof that the rest of the
+        // block is dead: cppcheck may miscompute the layout of a packed struct. PR #8819 review #27.
+        checkP("template<class T>\n"
+               "unsigned f(unsigned x) {\n"
+               "    static_assert(sizeof(T) == 5, \"packed\");\n"
+               "    return x << 40;\n"
+               "}\n"
+               "struct __attribute__((packed)) Q {\n"
+               "    char c;\n"
+               "    int i;\n"
+               "};\n"
+               "unsigned g(unsigned x) { return f<Q>(x); }\n");
+        ASSERT_EQUALS("[test.cpp:4:14]: (error) Shifting 32-bit value by 40 bits is undefined behaviour [shiftTooManyBits]\n", errout_str());
     }
 };
 
