@@ -2352,6 +2352,39 @@ def test_dumpfile_platform(tmpdir):
     assert ' size_t_bit="' in platform
 
 
+def __get_dump_files(dump_file):
+    files = {}
+    for e in ElementTree.parse(dump_file).getroot().iter('file'):
+        files[e.get('name')] = e.get('loaded')
+    return files
+
+
+def test_dumpfile_loaded_files(tmp_path):
+    with open(tmp_path / 'test.h', 'wt') as f:
+        f.write('int h;\n')
+    with open(tmp_path / 'other.h', 'wt') as f:
+        f.write('int o;\n')
+    with open(tmp_path / 'test.c', 'wt') as f:
+        f.write('#include "test.h"\n'
+                '#ifdef A\n'
+                '#include "other.h"\n'
+                '#endif\n'
+                '#line 10 "gen.y"\n'
+                'int x;\n'
+                '# 20 "gen2.y"\n'
+                'int y;\n')
+    exitcode, stdout, stderr = cppcheck(['-q', '--dump', 'test.c'], cwd=tmp_path)
+    assert exitcode == 0, stdout
+    assert stderr == ''
+    assert __get_dump_files(tmp_path / 'test.c.dump') == {
+        'test.c': 'true',
+        'test.h': 'true',
+        'other.h': 'true',
+        'gen.y': None,
+        'gen2.y': None
+    }
+
+
 def test_builddir_hash_check_level(tmp_path):  # #13376
     test_file = tmp_path / 'test.c'
     with open(test_file, 'wt') as f:

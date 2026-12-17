@@ -1071,13 +1071,11 @@ unsigned int CppCheck::checkInternal(const FileWithDetails& file, const std::str
                        std::inserter(configDefines, configDefines.end()),
                        getDefineName);
 
-        // Keep track of all included files when using build dir
+        // Keep track of all included files
         std::set<std::string> includedFiles;
 
         preprocessor.setLoadCallback([&](simplecpp::FileData &data, bool loaded) {
-            if (analyzerInformation) {
-                includedFiles.insert(data.filename);
-            }
+            includedFiles.insert(data.filename);
             if (loaded) {
                 // Do preprocessing on included file
                 mLogger->addRemarkComments(preprocessor.getRemarkComments(data.tokens));
@@ -1341,7 +1339,7 @@ unsigned int CppCheck::checkInternal(const FileWithDetails& file, const std::str
         // TODO: will not be closed if we encountered an exception
         if (fdump.is_open()) {
             // dump all filenames, raw tokens, suppressions
-            std::string dumpHeader = getDumpFileContentsRawTokensHeader(files);
+            std::string dumpHeader = getDumpFileContentsRawTokensHeader(files, includedFiles);
             fdump << getDumpFileContentsRawTokens(dumpHeader, dumpFooter);
             mSuppressions.nomsg.dump(fdump);
             // dumped all configs, close root </dumps> element now
@@ -1985,9 +1983,9 @@ bool CppCheck::isPremiumCodingStandardId(const std::string& id) const {
     return false;
 }
 
-std::string CppCheck::getDumpFileContentsRawTokens(const std::vector<std::string>& files, const simplecpp::TokenList& tokens1) const
+std::string CppCheck::getDumpFileContentsRawTokens(const std::vector<std::string>& files, const std::set<std::string>& loadedFiles, const simplecpp::TokenList& tokens1) const
 {
-    std::string header = getDumpFileContentsRawTokensHeader(files);
+    std::string header = getDumpFileContentsRawTokensHeader(files, loadedFiles);
     std::string footer = getDumpFileContentsRawTokensFooter(tokens1);
     return getDumpFileContentsRawTokens(header, footer);
 }
@@ -2002,7 +2000,7 @@ std::string CppCheck::getDumpFileContentsRawTokens(const std::string& header, co
     return dumpProlog;
 }
 
-std::string CppCheck::getDumpFileContentsRawTokensHeader(const std::vector<std::string>& files) const
+std::string CppCheck::getDumpFileContentsRawTokensHeader(const std::vector<std::string>& files, const std::set<std::string>& loadedFiles) const
 {
     std::string dumpProlog;
     for (unsigned int i = 0; i < files.size(); ++i) {
@@ -2010,7 +2008,11 @@ std::string CppCheck::getDumpFileContentsRawTokensHeader(const std::vector<std::
         dumpProlog += std::to_string(i);
         dumpProlog += "\" name=\"";
         dumpProlog += ErrorLogger::toxml(Path::getRelativePath(files[i], mSettings.basePaths));
-        dumpProlog += "\"/>\n";
+        dumpProlog += "\"";
+        // The source file and the files that the preprocessor has read. Other names come from #line directives.
+        if (i == 0 || loadedFiles.count(files[i]) > 0)
+            dumpProlog += " loaded=\"true\"";
+        dumpProlog += "/>\n";
     }
     return dumpProlog;
 }
