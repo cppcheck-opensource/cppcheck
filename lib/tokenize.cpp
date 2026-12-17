@@ -2256,7 +2256,9 @@ void Tokenizer::simplifyTypedefCpp()
                         if (tok2->next() && tok2->strAt(1) != ")" && tok2->strAt(1) != "," &&
                             tok2->strAt(1) != ">") {
                             hasName = true;
-                            if (!Token::Match(tok2->next(), "(|["))
+                            while (Token::Match(tok2->next(), "*|&|&&|const"))
+                                tok2 = tok2->next();
+                            if (Token::Match(tok2->next(), "%name%"))
                                 tok2 = tok2->next();
 
                             // check for function and skip over args

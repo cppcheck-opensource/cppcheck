@@ -3913,7 +3913,10 @@ private:
 
     void simplifyTypedef166() {
         const char code[] = "typedef int (*P)[1]; void f(void) { P *p = new P[2]; }";
-        ASSERT_EQUALS("void f ( ) { int ( * * ) [ 1 ] p ; p = new int ( * [ 2 ] ) [ 1 ] ; }", tok(code));
+        ASSERT_EQUALS("void f ( ) { int ( * * p ) [ 1 ] ; p = new int ( * [ 2 ] ) [ 1 ] ; }", tok(code));
+
+        const char code2[] = "typedef int (*P)[1]; void f(void) { P *p = new P; delete p; }";
+        ASSERT_EQUALS("void f ( ) { int ( * * p ) [ 1 ] ; p = new int ( * ) [ 1 ] ; delete p ; }", tok(code2));
         ignore_errout();
     }
 
