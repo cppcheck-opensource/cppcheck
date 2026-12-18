@@ -31,6 +31,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -94,6 +95,7 @@ public:
             fIsForwardDeclaration    = (1 << 6), // forward declaration
             fIsVariadic              = (1 << 7), // variadic template
             fIsFriend                = (1 << 8), // friend template
+            fIsUnexpanded            = (1 << 9), // instantiation that was left unexpanded and must not be expanded later
             fFamilyMask              = (fIsClass | fIsFunction | fIsVariable)
         };
 
@@ -221,6 +223,12 @@ public:
         }
         bool isFriend() const {
             return getFlag(fIsFriend);
+        }
+        bool isUnexpanded() const {
+            return getFlag(fIsUnexpanded);
+        }
+        void isUnexpanded(bool state) {
+            setFlag(fIsUnexpanded, state);
         }
 
         /**
@@ -422,6 +430,9 @@ private:
      * pass - they refer to a token list that has changed since */
     void clearPassState();
 
+    /** @see mUnexpandedInstantiations */
+    void rememberUnexpandedInstantiation(const TokenAndName& instantiation);
+
     /** the token simplifications that run once before the template passes: "sizeof ...",
      * "typename", requires clauses and explicit(bool) are removed */
     void simplifyTemplateSyntax();
@@ -525,13 +536,16 @@ private:
      * @param specializations template specializations (list each template name token)
      * @param maxtime time when the simplification will stop
      * @param expandedtemplates all templates that has been expanded so far. The full names are stored.
+     * @param newExpansions false when the template was instantiated in an earlier pass: only
+     *                      calls with deduced template arguments are expanded then
      * @return true if the template was instantiated
      */
     bool simplifyTemplateInstantiations(
         const TokenAndName &templateDeclaration,
         const std::list<const Token *> &specializations,
         std::time_t maxtime,
-        std::set<std::string> &expandedtemplates);
+        std::set<std::string> &expandedtemplates,
+        bool newExpansions);
 
     /**
      * Simplify templates : add namespace to template name
@@ -666,6 +680,11 @@ private:
     std::map<const Token *, Token *> mTemplateSpecializationMap;
     std::map<const Token *, Token *> mTemplatePartialSpecializationMap;
     std::list<TokenAndName> mTemplateInstantiations;
+    /** name tokens of the calls that got deduced template arguments in this pass */
+    std::unordered_set<const Token *> mDeducedCallSites;
+    /** instantiations that were left unexpanded - a later pass or type deduction round
+     * must not expand them */
+    std::list<TokenAndName> mUnexpandedInstantiations;
     std::list<TokenAndName> mInstantiatedTemplates;
     std::list<TokenAndName> mMemberFunctionsToDelete;
     std::vector<TokenAndName> mExplicitInstantiationsToDelete;

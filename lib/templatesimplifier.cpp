@@ -1663,6 +1663,8 @@ void TemplateSimplifier::getTemplateInstantiations()
                     deduceFunctionTemplateArguments(tok, qualification, scopeName, functionNameMap, &deductionCache);
                 if (!insertedQualification.empty())
                     qualification = insertedQualification;
+                if (tok->strAt(1) == "<")
+                    mDeducedCallSites.insert(tok);
             }
 
             if (!Token::Match(tok, "%name% <") ||
@@ -3099,6 +3101,11 @@ void TemplateSimplifier::expandTemplate(
         if (templateDeclaration.name() != inst.token->str() ||
             (inst.token->tokAt(2)->isNumber() || inst.token->tokAt(2)->isStandardType()))
             mTemplateInstantiations.emplace_back(inst.token, inst.scope);
+        else if (copy)
+            // the declaration can stay for later passes (deferred removal), and those
+            // find this instantiation again. Not for a specialization: it can
+            // instantiate the generic template.
+            rememberUnexpandedInstantiation(TokenAndName(inst.token, inst.scope));
     }
 
     // remember the tokens that were appended at the end of the token list
@@ -3875,11 +3882,28 @@ std::string TemplateSimplifier::getNewName(
     return typeForNewName;
 }
 
+static bool isUnexpandedInstantiation(const Token* tok)
+{
+    const std::set<TemplateSimplifier::TokenAndName*>* pointers = tok->templateSimplifierPointers();
+    return pointers && std::any_of(pointers->cbegin(), pointers->cend(), [](const TemplateSimplifier::TokenAndName* instantiation) {
+        return instantiation->isUnexpanded();
+    });
+}
+
+void TemplateSimplifier::rememberUnexpandedInstantiation(const TokenAndName& instantiation)
+{
+    if (isUnexpandedInstantiation(instantiation.token()))
+        return;
+    mUnexpandedInstantiations.push_back(instantiation);
+    mUnexpandedInstantiations.back().isUnexpanded(true);
+}
+
 bool TemplateSimplifier::simplifyTemplateInstantiations(
     const TokenAndName &templateDeclaration,
     const std::list<const Token *> &specializations,
     const std::time_t maxtime,
-    std::set<std::string> &expandedtemplates)
+    std::set<std::string> &expandedtemplates,
+    bool newExpansions)
 {
     // this variable is not used at the moment. The intention was to
     // allow continuous instantiations until all templates has been expanded
@@ -4053,7 +4077,14 @@ bool TemplateSimplifier::simplifyTemplateInstantiations(
         // skip the expansion when it was already made during an earlier simplifyTemplates()
         // call - just replace the usages
         if (mExpandedTemplateNames.find(newFullName) == mExpandedTemplateNames.cend() &&
-            expandedtemplates.insert(std::move(newFullName)).second) {
+            expandedtemplates.find(newFullName) == expandedtemplates.cend()) {
+            // A template is expanded in one pass only, like when its declaration is
+            // removed after that pass. Otherwise every pass adds one more level of a
+            // recursion. A call with deduced template arguments is the reason the
+            // declaration was kept.
+            if (isUnexpandedInstantiation(tok2) || (!newExpansions && mDeducedCallSites.count(tok2) == 0))
+                continue;
+            expandedtemplates.insert(std::move(newFullName));
             expandTemplate(templateDeclaration, instantiation, typeParametersInDeclaration, newName, !specialized && !isVar);
             instantiated = true;
             mChanged = true;
@@ -4641,6 +4672,9 @@ void TemplateSimplifier::simplifyTemplates(const std::time_t maxtime)
     // reuse the expansions too
     std::set<std::string> expandedTemplateNamesThisCall;
 
+    // the kept declarations of the templates that were instantiated in an earlier pass
+    std::unordered_set<const Token*> instantiatedInEarlierPass;
+
     unsigned int passCount = 0;
     constexpr unsigned int passCountMax = 10;
     for (; passCount < passCountMax; ++passCount) {
@@ -4772,7 +4806,8 @@ void TemplateSimplifier::simplifyTemplates(const std::time_t maxtime)
                 *iter1,
                 specializations,
                 maxtime,
-                expandedTemplateNamesThisCall);
+                expandedTemplateNamesThisCall,
+                instantiatedInEarlierPass.count(iter1->token()) == 0);
             if (instantiated) {
                 mInstantiatedTemplates.push_back(*iter1);
                 mTemplateNamePos.clear(); // positions might be invalid after instantiations
@@ -4804,6 +4839,7 @@ void TemplateSimplifier::simplifyTemplates(const std::time_t maxtime)
                     if (it1 != mTemplateForwardDeclarationsMap.end())
                         deferRemoval(it1->second);
                     deferRemoval(it->token());
+                    instantiatedInEarlierPass.insert(it->token());
                 } else {
                     // remove forward declaration if found
                     auto it1 = mTemplateForwardDeclarationsMap.find(it->token());
@@ -4860,6 +4896,13 @@ void TemplateSimplifier::simplifyTemplates(const std::time_t maxtime)
     }
 
     mExpandedTemplateNames.insert(expandedTemplateNamesThisCall.cbegin(), expandedTemplateNamesThisCall.cend());
+
+    // the type deduction rounds must not continue with the instantiations that this
+    // call left unexpanded: every round would add one more level of a recursion
+    for (const TokenAndName& instantiation : mTemplateInstantiations) {
+        if (Token::Match(instantiation.token(), "%name% <"))
+            rememberUnexpandedInstantiation(instantiation);
+    }
 
     if (passCount == passCountMax) {
         if (mSettings.debugwarnings) {
@@ -4942,6 +4985,7 @@ void TemplateSimplifier::clearPassState()
     mTemplateSpecializationMap.clear();
     mTemplatePartialSpecializationMap.clear();
     mTemplateInstantiations.clear();
+    mDeducedCallSites.clear();
     mInstantiatedTemplates.clear();
     mExplicitInstantiationsToDelete.clear();
     mTemplateNamePos.clear();
