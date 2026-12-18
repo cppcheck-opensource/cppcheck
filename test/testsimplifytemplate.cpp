@@ -7799,6 +7799,46 @@ private:
             ASSERT_EQUALS("", errout_str());
             ASSERT_EQUALS(exp, tok(code, dinit(CheckOptions, $.templateFullRebuild = true)));
         }
+        { // no recursion: the template arguments of the usage in the copy of another
+          // template are known one pass after the template was instantiated
+            const char code[] = "template<class T> struct W { T t; };\n"
+                                "template<class T> int f(int n);\n"
+                                "template<class T> int g(int n) { using U = W<T>; return f<U>(n); }\n"
+                                "template<class T> int f(int n) { T t; return n; }\n"
+                                "template<class T> T id(T x) { return x; }\n"
+                                "void h(long v) { f<char>(1); g<int>(1); id(v); }";
+            const char exp[] = "struct W<int> ; "
+                               "int f<char> ( int n ) ; int f<W<int>> ( int n ) ; "
+                               "int g<int> ( int n ) ; "
+                               "long id<long> ( long x ) ; "
+                               "void h ( long v ) { f<char> ( 1 ) ; g<int> ( 1 ) ; id<long> ( v ) ; } "
+                               "int f<char> ( int n ) { char t ; return n ; } "
+                               "int g<int> ( int n ) { return f<W<int>> ( n ) ; } "
+                               "int f<W<int>> ( int n ) { W<int> t ; return n ; } "
+                               "struct W<int> { int t ; } ; "
+                               "long id<long> ( long x ) { return x ; }";
+            ASSERT_EQUALS(exp, tok(code, dinit(CheckOptions, $.debugwarnings = true)));
+            ASSERT_EQUALS("", errout_str());
+            ASSERT_EQUALS(exp, tok(code, dinit(CheckOptions, $.templateFullRebuild = true)));
+        }
+        { // no recursion: another template with the same name
+            const char code[] = "struct X {};\n"
+                                "template<class T> int f(T* x) { return f<T, int>(x, 0); }\n"
+                                "template<class T, class U> int f(T* x, U y) { return y; }\n"
+                                "template<class T> T id(T x) { return x; }\n"
+                                "void h(long v, X* p) { f<X>(p); id(v); }";
+            const char exp[] = "struct X { } ; "
+                               "int f<X> ( X * x ) ; "
+                               "int f<X,int> ( X * x , int y ) ; "
+                               "long id<long> ( long x ) ; "
+                               "void h ( long v , X * p ) { f<X> ( p ) ; id<long> ( v ) ; } "
+                               "int f<X> ( X * x ) { return f<X,int> ( x , 0 ) ; } "
+                               "int f<X,int> ( X * x , int y ) { return y ; } "
+                               "long id<long> ( long x ) { return x ; }";
+            ASSERT_EQUALS(exp, tok(code, dinit(CheckOptions, $.debugwarnings = true)));
+            ASSERT_EQUALS("", errout_str());
+            ASSERT_EQUALS(exp, tok(code, dinit(CheckOptions, $.templateFullRebuild = true)));
+        }
     }
 
     void templateTypeDeductionMutualRecursion()
@@ -7851,12 +7891,14 @@ private:
                                 "template<class T> int b(T x, int n) { return n ? a<W<T>>(W<T>{x}, n - 1) : 0; }\n"
                                 "int g(int v) { return a(v, 3); }";
             const char exp[] = "struct W<int> ; "
+                               "struct W<W<int>> ; "
                                "int b<W<int>> ( W<int> x , int n ) ; "
                                "int a<int> ( int x , int n ) ; "
                                "int g ( int v ) { return a<int> ( v , 3 ) ; } "
                                "int a<int> ( int x , int n ) { return n ? ( b<W<int>> ( W<int> { x } , n - 1 ) ) : 0 ; } "
                                "struct W<int> { int t ; } ; "
-                               "int b<W<int>> ( W<int> x , int n ) { return n ? ( a < W < W<int> > > ( W < W<int> > { x } , n - 1 ) ) : 0 ; }";
+                               "int b<W<int>> ( W<int> x , int n ) { return n ? ( a < W<W<int>> > ( W<W<int>> { x } , n - 1 ) ) : 0 ; } "
+                               "struct W<W<int>> { W<int> t ; } ;";
             ASSERT_EQUALS(exp, tok(code, dinit(CheckOptions, $.debugwarnings = true)));
             ASSERT_EQUALS("", errout_str());
             ASSERT_EQUALS(exp, tok(code, dinit(CheckOptions, $.templateFullRebuild = true)));

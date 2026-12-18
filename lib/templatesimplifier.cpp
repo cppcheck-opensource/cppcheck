@@ -1663,8 +1663,6 @@ void TemplateSimplifier::getTemplateInstantiations()
                     deduceFunctionTemplateArguments(tok, qualification, scopeName, functionNameMap, &deductionCache);
                 if (!insertedQualification.empty())
                     qualification = insertedQualification;
-                if (tok->strAt(1) == "<")
-                    mDeducedCallSites.insert(tok);
             }
 
             if (!Token::Match(tok, "%name% <") ||
@@ -2360,6 +2358,30 @@ struct newInstantiation {
     Token* token;
     std::string scope;
 };
+
+static bool hasConstantArgument(const Token* instantiationName)
+{
+    return instantiationName->tokAt(2)->isNumber() || instantiationName->tokAt(2)->isStandardType();
+}
+
+std::shared_ptr<const TemplateSimplifier::Lineage> TemplateSimplifier::lineage(const Token* instantiationName) const
+{
+    const auto it = mCopiedInstantiations.find(instantiationName);
+    if (it == mCopiedInstantiations.cend() || it->second.instantiation.token() != instantiationName)
+        return nullptr;
+    return it->second.lineage;
+}
+
+bool TemplateSimplifier::isRecursiveInstantiation(const TokenAndName& templateDeclaration, const Token* instantiationName) const
+{
+    const std::shared_ptr<const Lineage> templates = lineage(instantiationName);
+    if (!templates || std::none_of(templates->cbegin(), templates->cend(), [&](const TokenAndName& ancestor) {
+        return ancestor.token() == templateDeclaration.token();
+    }))
+        return false;
+    // like in expandTemplate(): a template can instantiate itself with constant arguments
+    return templates->back().token() != templateDeclaration.token() || !hasConstantArgument(instantiationName);
+}
 
 void TemplateSimplifier::expandTemplate(
     const TokenAndName &templateDeclaration,
@@ -3092,15 +3114,26 @@ void TemplateSimplifier::expandTemplate(
         assert(brackets.empty());
     }
 
+    std::shared_ptr<const Lineage> copyLineage;
+    if (copy) {
+        const std::shared_ptr<const Lineage> parent = lineage(templateInstantiation.token());
+        Lineage templates = parent ? *parent : Lineage();
+        templates.push_back(templateDeclaration);
+        copyLineage = std::make_shared<const Lineage>(std::move(templates));
+    }
+
     // add new instantiations
     for (const auto & inst : newInstantiations) {
         if (!inst.token)
             continue;
         simplifyTemplateArgs(inst.token->tokAt(2), inst.token->next()->findClosingBracket(), &newInstantiations);
         // only add recursive instantiation if its arguments are a constant expression
-        if (templateDeclaration.name() != inst.token->str() ||
-            (inst.token->tokAt(2)->isNumber() || inst.token->tokAt(2)->isStandardType()))
+        if (templateDeclaration.name() != inst.token->str() || hasConstantArgument(inst.token))
             mTemplateInstantiations.emplace_back(inst.token, inst.scope);
+        if (copyLineage) {
+            mCopiedInstantiations.erase(inst.token);
+            mCopiedInstantiations.emplace(inst.token, CopiedInstantiation{TokenAndName(inst.token, inst.scope), copyLineage});
+        }
     }
 
     // remember the tokens that were appended at the end of the token list
@@ -3881,8 +3914,7 @@ bool TemplateSimplifier::simplifyTemplateInstantiations(
     const TokenAndName &templateDeclaration,
     const std::list<const Token *> &specializations,
     const std::time_t maxtime,
-    std::set<std::string> &expandedtemplates,
-    bool newExpansions)
+    std::set<std::string> &expandedtemplates)
 {
     // this variable is not used at the moment. The intention was to
     // allow continuous instantiations until all templates has been expanded
@@ -4057,14 +4089,8 @@ bool TemplateSimplifier::simplifyTemplateInstantiations(
         // call - just replace the usages
         if (mExpandedTemplateNames.find(newFullName) == mExpandedTemplateNames.cend() &&
             expandedtemplates.find(newFullName) == expandedtemplates.cend()) {
-            // A kept declaration is expanded in one pass only, as if it was removed after
-            // that pass - except for calls with deduced template arguments. Otherwise
-            // every pass or type deduction round adds one more level of a recursion.
-            if (mDeducedCallSites.count(tok2) == 0 &&
-                (!newExpansions || mRefusedExpansions.count(newFullName) != 0)) {
-                mRefusedExpansions.insert(std::move(newFullName));
+            if (isRecursiveInstantiation(templateDeclaration, tok2))
                 continue;
-            }
             expandedtemplates.insert(std::move(newFullName));
             expandTemplate(templateDeclaration, instantiation, typeParametersInDeclaration, newName, !specialized && !isVar);
             instantiated = true;
@@ -4653,9 +4679,6 @@ void TemplateSimplifier::simplifyTemplates(const std::time_t maxtime)
     // reuse the expansions too
     std::set<std::string> expandedTemplateNamesThisCall;
 
-    // the kept declarations of the templates that were instantiated in an earlier pass
-    std::unordered_set<const Token*> instantiatedInEarlierPass;
-
     unsigned int passCount = 0;
     constexpr unsigned int passCountMax = 10;
     for (; passCount < passCountMax; ++passCount) {
@@ -4787,8 +4810,7 @@ void TemplateSimplifier::simplifyTemplates(const std::time_t maxtime)
                 *iter1,
                 specializations,
                 maxtime,
-                expandedTemplateNamesThisCall,
-                instantiatedInEarlierPass.count(iter1->token()) == 0);
+                expandedTemplateNamesThisCall);
             if (instantiated) {
                 mInstantiatedTemplates.push_back(*iter1);
                 mTemplateNamePos.clear(); // positions might be invalid after instantiations
@@ -4820,7 +4842,6 @@ void TemplateSimplifier::simplifyTemplates(const std::time_t maxtime)
                     if (it1 != mTemplateForwardDeclarationsMap.end())
                         deferRemoval(it1->second);
                     deferRemoval(it->token());
-                    instantiatedInEarlierPass.insert(it->token());
                 } else {
                     // remove forward declaration if found
                     auto it1 = mTemplateForwardDeclarationsMap.find(it->token());
@@ -4959,7 +4980,6 @@ void TemplateSimplifier::clearPassState()
     mTemplateSpecializationMap.clear();
     mTemplatePartialSpecializationMap.clear();
     mTemplateInstantiations.clear();
-    mDeducedCallSites.clear();
     mInstantiatedTemplates.clear();
     mExplicitInstantiationsToDelete.clear();
     mTemplateNamePos.clear();

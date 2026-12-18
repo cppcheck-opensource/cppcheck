@@ -28,10 +28,10 @@
 #include <ctime>
 #include <list>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -423,6 +423,26 @@ private:
      * pass - they refer to a token list that has changed since */
     void clearPassState();
 
+    /** the declarations of the templates that were expanded to get to a copy, the
+     * template of the copy last */
+    using Lineage = std::vector<TokenAndName>;
+
+    struct CopiedInstantiation {
+        /** its token is null when the token of the instantiation is gone, so that
+         * another token with the same address is not mistaken for it */
+        TokenAndName instantiation;
+        std::shared_ptr<const Lineage> lineage;
+    };
+
+    /** @return the lineage of the copy that the instantiation is in, null when it is not
+     * in a copy */
+    std::shared_ptr<const Lineage> lineage(const Token* instantiationName) const;
+
+    /** Is the template already in the lineage of the copy that the instantiation is in?
+     * Expanding it would add one more level of a recursion in every pass when the
+     * declaration is not removed. */
+    bool isRecursiveInstantiation(const TokenAndName& templateDeclaration, const Token* instantiationName) const;
+
     /** the token simplifications that run once before the template passes: "sizeof ...",
      * "typename", requires clauses and explicit(bool) are removed */
     void simplifyTemplateSyntax();
@@ -526,16 +546,13 @@ private:
      * @param specializations template specializations (list each template name token)
      * @param maxtime time when the simplification will stop
      * @param expandedtemplates all templates that has been expanded so far. The full names are stored.
-     * @param newExpansions false when the template was instantiated in an earlier pass: only
-     *                      calls with deduced template arguments are expanded then
      * @return true if the template was instantiated
      */
     bool simplifyTemplateInstantiations(
         const TokenAndName &templateDeclaration,
         const std::list<const Token *> &specializations,
         std::time_t maxtime,
-        std::set<std::string> &expandedtemplates,
-        bool newExpansions);
+        std::set<std::string> &expandedtemplates);
 
     /**
      * Simplify templates : add namespace to template name
@@ -670,11 +687,8 @@ private:
     std::map<const Token *, Token *> mTemplateSpecializationMap;
     std::map<const Token *, Token *> mTemplatePartialSpecializationMap;
     std::list<TokenAndName> mTemplateInstantiations;
-    /** name tokens of the calls that got deduced template arguments in this pass */
-    std::unordered_set<const Token *> mDeducedCallSites;
-    /** full names of the instantiations that were not expanded because their template
-     * was instantiated in an earlier pass - they are not expanded later either */
-    std::set<std::string> mRefusedExpansions;
+    /** the instantiations inside the expanded copies, by their name token */
+    std::unordered_map<const Token *, CopiedInstantiation> mCopiedInstantiations;
     std::list<TokenAndName> mInstantiatedTemplates;
     std::list<TokenAndName> mMemberFunctionsToDelete;
     std::vector<TokenAndName> mExplicitInstantiationsToDelete;
