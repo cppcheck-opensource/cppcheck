@@ -991,7 +991,7 @@ const Token * CheckLeakAutoVarImpl::checkTokenInsideExpression(const Token * con
     }
 
     // check for function call
-    const Token * const openingPar = inFuncCall ? nullptr : getCallParenthesis(tok);
+    const Token * const openingPar = inFuncCall ? nullptr : getCallParenthesis(tok, mSettings.library);
     const Token * const anonOpeningPar = isAnonymousFunctionCall(tok);
     if (openingPar) {
         const Library::AllocFunc* allocFunc = mSettings.library.getDeallocFuncInfo(tok);
