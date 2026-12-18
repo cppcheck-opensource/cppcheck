@@ -11320,7 +11320,11 @@ void Tokenizer::simplifyOperatorName()
     }
 
     for (Token *tok = list.front(); tok; tok = tok->next()) {
-        if (Token::Match(tok, "%op% %str% %name%")) {
+        // "abc"_a: user defined literals. In other contexts than after an operator, a suffix must start with '_'
+        // and must not be followed by '(' (else it may be a macro, i.e. "a" _STR(x)).
+        // Suffixes starting with "__" are reserved, i.e. "a" __FUNCTION__ is not a user defined literal.
+        if (Token::Match(tok, "%any% %str% %name%") && !startsWith(tok->strAt(2), "__") &&
+            (tok->isOp() || (tok->strAt(2)[0] == '_' && !Token::simpleMatch(tok->tokAt(3), "(")))) {
             const std::string name = tok->strAt(2);
             Token * const str = tok->next();
             str->deleteNext();
