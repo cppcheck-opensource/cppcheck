@@ -3444,6 +3444,19 @@ private:
               "    return f(dynamic_cast<const D *>(&b), nullptr);\n"
               "}\n");
         TODO_ASSERT_EQUALS("[test.cpp:4:25]: (warning) Possible null pointer dereference: d2 [nullPointer]\n", "", errout_str());
+
+        check("void f(int *d1, int *d2) {\n"
+              "    while (1) {\n"
+              "        int x = d1 ? *d1 : *d2;\n"
+              "        (void)x;\n"
+              "        d1 = nullptr;\n"
+              "    }\n"
+              "}\n"
+              "void g() {\n"
+              "    int a = 0;\n"
+              "    f(&a, nullptr);\n"
+              "}\n");
+        TODO_ASSERT_EQUALS("[test.cpp:3:29]: (warning) Possible null pointer dereference: d2 [nullPointer]\n", "", errout_str());
     }
 
     void nullpointer_addressOf() { // address of
