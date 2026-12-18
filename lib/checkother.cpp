@@ -4818,7 +4818,10 @@ void CheckOtherImpl::checkOverlappingWrite()
 
                 // Is other union member used in RHS?
                 const Token *errorToken = nullptr;
-                visitAstNodes(tok->astOperand2(), [lhsvar, lhsmember, &errorToken](const Token *rhs) {
+                visitAstNodes(tok->astOperand2(), [this, lhsvar, lhsmember, &errorToken](const Token *rhs) {
+                    // the arguments are read before the function is called
+                    if (isFunctionCall(rhs, mSettings.library))
+                        return ChildrenToVisit::none;
                     if (!Token::simpleMatch(rhs, "."))
                         return ChildrenToVisit::op1_and_op2;
                     if (!rhs->isBinaryOp() || rhs->astOperand1()->variable() != lhsvar)

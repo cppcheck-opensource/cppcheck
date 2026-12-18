@@ -14303,6 +14303,60 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
+        check("union U { int i; float f; };\n" // #15357
+              "int conv(float);\n"
+              "void foo(union U* u) {\n"
+              "    u->i = conv(u->f);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("union U { int i; float f; };\n"
+              "int conv(float);\n"
+              "void foo(union U* u) {\n"
+              "    u->i = u->f + conv(1.0f);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:10]: (error) Overlapping read/write of union is undefined behavior [overlappingWriteUnion]\n", errout_str());
+
+        check("union U { int i; float f; };\n"
+              "void foo(union U* u) {\n"
+              "    u->i = int(u->f);\n"
+              "    u->i = int32_t(u->f);\n"
+              "    u->i = std::int32_t(u->f);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:3:10]: (error) Overlapping read/write of union is undefined behavior [overlappingWriteUnion]\n"
+                      "[test.cpp:4:10]: (error) Overlapping read/write of union is undefined behavior [overlappingWriteUnion]\n"
+                      "[test.cpp:5:10]: (error) Overlapping read/write of union is undefined behavior [overlappingWriteUnion]\n", errout_str());
+
+        check("union U { int i; float f; };\n"
+              "namespace N { int conv(float); }\n"
+              "void foo(union U* u) {\n"
+              "    u->i = N::conv(u->f);\n"
+              "    u->i = std::lround(u->f);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("union U { int i; float f; };\n" // function pointer
+              "void foo(union U* u, int (*fp)(float)) {\n"
+              "    u->i = fp(u->f);\n"
+              "    u->i = (*fp)(u->f);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("union U { int i; float f; };\n" // explicit template arguments
+              "template<class T> T conv(float);\n"
+              "void foo(union U* u) {\n"
+              "    u->i = conv<int>(u->f);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("union U { int i; float f; };\n" // C++ casts are not function calls
+              "void foo(union U* u) {\n"
+              "    u->i = static_cast<int>(u->f);\n"
+              "    u->i = static_cast<Unknown>(u->f);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:3:10]: (error) Overlapping read/write of union is undefined behavior [overlappingWriteUnion]\n"
+                      "[test.cpp:4:10]: (error) Overlapping read/write of union is undefined behavior [overlappingWriteUnion]\n", errout_str());
+
         // memcpy
         check("void foo() {\n"
               "    char a[10];\n"
