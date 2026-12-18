@@ -106,6 +106,7 @@ private:
         TEST_CASE(simplifyUsing10720);
         TEST_CASE(simplifyUsing13873); // function declaration
         TEST_CASE(simplifyUsing14877);
+        TEST_CASE(simplifyUsingMemberDefinition);
 
         TEST_CASE(scopeInfo1);
         TEST_CASE(scopeInfo2);
@@ -1811,6 +1812,16 @@ private:
         const char code[] = "using C = struct C { C() {} };\n";
         const char expected[] = "struct C { C ( ) { } } ;";
         ASSERT_EQUALS(expected, tok(code));
+    }
+
+    void simplifyUsingMemberDefinition() {
+        const char code[] = "class C { bool f(); };\n"
+                            "using A = C;\n"
+                            "bool A::f() { return true; }\n";
+        const char expected[] = "class C { bool f ( ) ; } ; "
+                                "bool C :: f ( ) { return true ; }";
+        ASSERT_EQUALS(expected, tok(code));
+        ASSERT_EQUALS("", errout_str());
     }
 
     void scopeInfo1() {
