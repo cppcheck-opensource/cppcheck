@@ -3875,6 +3875,24 @@ static bool unknownLeafValuesAreTemplateArgs(const Token *tok)
            && unknownLeafValuesAreTemplateArgs(tok->astOperand2());
 }
 
+// A goto label, or a case label of a switch around the if, makes the branch of a plain if reachable.
+// Jumping into a branch of an if constexpr is ill-formed.
+static bool hasLabel(const Token *start)
+{
+    for (const Token *tok = start; tok != start->link(); tok = tok->next()) {
+        if (Token::Match(tok, "[;{}] %name% :") && !tok->next()->isKeyword())
+            return true;
+        if (Token::Match(tok, "case|default")) {
+            const Scope *scope = tok->scope();
+            while (scope && scope != start->scope() && scope->type != ScopeType::eSwitch)
+                scope = scope->nestedIn;
+            if (scope == start->scope())
+                return true;
+        }
+    }
+    return false;
+}
+
 static const Token *skipUnreachableIfBranch(const Token *tok)
 {
     const Token *condTok = tok->linkAt(-1);
@@ -3884,13 +3902,15 @@ static const Token *skipUnreachableIfBranch(const Token *tok)
     if (!Token::simpleMatch(condTok->tokAt(-1), "if") && !Token::simpleMatch(condTok->tokAt(-2), "if constexpr"))
         return tok;
 
+    const Token *ifTok = condTok->previous();
     condTok = condTok->astOperand2();
     if (!condTok)
         return tok;
 
     if ((condTok->hasKnownIntValue() && condTok->getKnownIntValue() == 0)
         || (unknownLeafValuesAreTemplateArgs(condTok) && condTok->getValue(0))) {
-        tok = tok->link();
+        if (ifTok->isConstexpr() || !hasLabel(tok))
+            tok = tok->link();
     }
 
     return tok;
@@ -3912,11 +3932,13 @@ static const Token *skipUnreachableElseBranch(const Token *tok)
     if (!Token::simpleMatch(condTok->tokAt(-1), "if (") && !Token::simpleMatch(condTok->tokAt(-2), "if constexpr ("))
         return tok;
 
+    const Token *ifTok = condTok->previous();
     condTok = condTok->astOperand2();
 
     if ((condTok->hasKnownIntValue() && condTok->getKnownIntValue() != 0)
         || (unknownLeafValuesAreTemplateArgs(condTok) && condTok->getValueNE(0))) {
-        tok = tok->link();
+        if (ifTok->isConstexpr() || !hasLabel(tok))
+            tok = tok->link();
     }
 
     return tok;

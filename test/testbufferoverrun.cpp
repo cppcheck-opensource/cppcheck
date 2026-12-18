@@ -2168,6 +2168,58 @@ private:
               "    return g<7>(x);\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("int f(int n) {\n"
+              "    char buf[4];\n"
+              "    if (n < 0)\n"
+              "        goto err;\n"
+              "    buf[0] = 0;\n"
+              "    return 0;\n"
+              "    if (0) {\n"
+              "err:\n"
+              "        buf[4] = 0;\n"
+              "        return -1;\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:9:12]: (error) Array 'buf[4]' accessed at index 4, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+
+        check("int f(int n) {\n"
+              "    char buf[4];\n"
+              "    if (n < 0)\n"
+              "        goto err;\n"
+              "    if (1) {\n"
+              "        return 0;\n"
+              "    } else {\n"
+              "err:\n"
+              "        buf[4] = 0;\n"
+              "        return -1;\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:9:12]: (error) Array 'buf[4]' accessed at index 4, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+
+        check("void f(int x) {\n"
+              "    int a[5];\n"
+              "    switch (x) {\n"
+              "    case 0:\n"
+              "        if (0) {\n"
+              "    case 1:\n"
+              "            a[10] = 0;\n"
+              "        }\n"
+              "        break;\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:7:14]: (error) Array 'a[5]' accessed at index 10, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+
+        check("void f(int x) {\n"
+              "    int a[5];\n"
+              "    if (0) {\n"
+              "        switch (x) {\n"
+              "        case 1:\n"
+              "            a[10] = 0;\n"
+              "        }\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 
     void array_index_multidim() {
