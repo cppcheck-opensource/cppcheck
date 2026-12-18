@@ -3101,11 +3101,6 @@ void TemplateSimplifier::expandTemplate(
         if (templateDeclaration.name() != inst.token->str() ||
             (inst.token->tokAt(2)->isNumber() || inst.token->tokAt(2)->isStandardType()))
             mTemplateInstantiations.emplace_back(inst.token, inst.scope);
-        else if (copy)
-            // the declaration can stay for later passes (deferred removal), and those
-            // find this instantiation again. Not for a specialization: it can
-            // instantiate the generic template.
-            rememberUnexpandedInstantiation(TokenAndName(inst.token, inst.scope));
     }
 
     // remember the tokens that were appended at the end of the token list
@@ -3882,22 +3877,6 @@ std::string TemplateSimplifier::getNewName(
     return typeForNewName;
 }
 
-static bool isUnexpandedInstantiation(const Token* tok)
-{
-    const std::set<TemplateSimplifier::TokenAndName*>* pointers = tok->templateSimplifierPointers();
-    return pointers && std::any_of(pointers->cbegin(), pointers->cend(), [](const TemplateSimplifier::TokenAndName* instantiation) {
-        return instantiation->isUnexpanded();
-    });
-}
-
-void TemplateSimplifier::rememberUnexpandedInstantiation(const TokenAndName& instantiation)
-{
-    if (isUnexpandedInstantiation(instantiation.token()))
-        return;
-    mUnexpandedInstantiations.push_back(instantiation);
-    mUnexpandedInstantiations.back().isUnexpanded(true);
-}
-
 bool TemplateSimplifier::simplifyTemplateInstantiations(
     const TokenAndName &templateDeclaration,
     const std::list<const Token *> &specializations,
@@ -4078,12 +4057,14 @@ bool TemplateSimplifier::simplifyTemplateInstantiations(
         // call - just replace the usages
         if (mExpandedTemplateNames.find(newFullName) == mExpandedTemplateNames.cend() &&
             expandedtemplates.find(newFullName) == expandedtemplates.cend()) {
-            // A template is expanded in one pass only, like when its declaration is
-            // removed after that pass. Otherwise every pass adds one more level of a
-            // recursion. A call with deduced template arguments is the reason the
-            // declaration was kept.
-            if (isUnexpandedInstantiation(tok2) || (!newExpansions && mDeducedCallSites.count(tok2) == 0))
+            // A kept declaration is expanded in one pass only, as if it was removed after
+            // that pass - except for calls with deduced template arguments. Otherwise
+            // every pass or type deduction round adds one more level of a recursion.
+            if (mDeducedCallSites.count(tok2) == 0 &&
+                (!newExpansions || mRefusedExpansions.count(newFullName) != 0)) {
+                mRefusedExpansions.insert(std::move(newFullName));
                 continue;
+            }
             expandedtemplates.insert(std::move(newFullName));
             expandTemplate(templateDeclaration, instantiation, typeParametersInDeclaration, newName, !specialized && !isVar);
             instantiated = true;
@@ -4896,13 +4877,6 @@ void TemplateSimplifier::simplifyTemplates(const std::time_t maxtime)
     }
 
     mExpandedTemplateNames.insert(expandedTemplateNamesThisCall.cbegin(), expandedTemplateNamesThisCall.cend());
-
-    // the type deduction rounds must not continue with the instantiations that this
-    // call left unexpanded: every round would add one more level of a recursion
-    for (const TokenAndName& instantiation : mTemplateInstantiations) {
-        if (Token::Match(instantiation.token(), "%name% <"))
-            rememberUnexpandedInstantiation(instantiation);
-    }
 
     if (passCount == passCountMax) {
         if (mSettings.debugwarnings) {

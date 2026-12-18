@@ -7780,6 +7780,25 @@ private:
                                "int id<int> ( int x ) { return x ; }";
             ASSERT_EQUALS(exp, tok(code));
         }
+        { // no recursion: a template that was instantiated before is used with explicit
+          // template arguments in a body that a later deduction round creates
+            const char code[] = "template<class T> T f(T x) { return x; }\n"
+                                "template<class T> T g(T x) { return f<T*>(&x) ? x : x; }\n"
+                                "template<class T> T k(T x) { return g(x); }\n"
+                                "void h(long v) { f<char>('a'); k(v); }";
+            const char exp[] = "char f<char> ( char x ) ; "
+                               "long * f<long*> ( long * x ) ; "
+                               "long g<long> ( long x ) ; "
+                               "long k<long> ( long x ) ; "
+                               "void h ( long v ) { f<char> ( 'a' ) ; k<long> ( v ) ; } "
+                               "char f<char> ( char x ) { return x ; } "
+                               "long k<long> ( long x ) { return g<long> ( x ) ; } "
+                               "long g<long> ( long x ) { return f<long*> ( & x ) ? x : x ; } "
+                               "long * f<long*> ( long * x ) { return x ; }";
+            ASSERT_EQUALS(exp, tok(code, dinit(CheckOptions, $.debugwarnings = true)));
+            ASSERT_EQUALS("", errout_str());
+            ASSERT_EQUALS(exp, tok(code, dinit(CheckOptions, $.templateFullRebuild = true)));
+        }
     }
 
     void templateTypeDeductionMutualRecursion()

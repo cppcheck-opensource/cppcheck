@@ -95,7 +95,6 @@ public:
             fIsForwardDeclaration    = (1 << 6), // forward declaration
             fIsVariadic              = (1 << 7), // variadic template
             fIsFriend                = (1 << 8), // friend template
-            fIsUnexpanded            = (1 << 9), // instantiation that was left unexpanded and must not be expanded later
             fFamilyMask              = (fIsClass | fIsFunction | fIsVariable)
         };
 
@@ -223,12 +222,6 @@ public:
         }
         bool isFriend() const {
             return getFlag(fIsFriend);
-        }
-        bool isUnexpanded() const {
-            return getFlag(fIsUnexpanded);
-        }
-        void isUnexpanded(bool state) {
-            setFlag(fIsUnexpanded, state);
         }
 
         /**
@@ -429,9 +422,6 @@ private:
     /** forget the template declarations, instantiations etc. collected by the previous
      * pass - they refer to a token list that has changed since */
     void clearPassState();
-
-    /** @see mUnexpandedInstantiations */
-    void rememberUnexpandedInstantiation(const TokenAndName& instantiation);
 
     /** the token simplifications that run once before the template passes: "sizeof ...",
      * "typename", requires clauses and explicit(bool) are removed */
@@ -682,9 +672,9 @@ private:
     std::list<TokenAndName> mTemplateInstantiations;
     /** name tokens of the calls that got deduced template arguments in this pass */
     std::unordered_set<const Token *> mDeducedCallSites;
-    /** instantiations that were left unexpanded - a later pass or type deduction round
-     * must not expand them */
-    std::list<TokenAndName> mUnexpandedInstantiations;
+    /** full names of the instantiations that were not expanded because their template
+     * was instantiated in an earlier pass - they are not expanded later either */
+    std::set<std::string> mRefusedExpansions;
     std::list<TokenAndName> mInstantiatedTemplates;
     std::list<TokenAndName> mMemberFunctionsToDelete;
     std::vector<TokenAndName> mExplicitInstantiationsToDelete;
