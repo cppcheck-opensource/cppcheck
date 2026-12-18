@@ -1816,6 +1816,7 @@ private:
                       "[test.cpp:12:12]: (error) Reference to local variable returned. [returnReference]\n"
                       "[test.cpp:16:12]: (error) Reference to local variable returned. [returnReference]\n",
                       errout_str());
+
         check("T& f(U u) {\n"
               "    return const_cast<T&>(u);\n"
               "}\n"
