@@ -2781,7 +2781,7 @@ namespace {
         }
 
         if ((tok1->tokAt(-1)->tokType() == Token::eType || tok1->tokAt(-1)->tokType() == Token::eName) &&
-            !Token::simpleMatch(tok1->next(), "::"))
+            (!Token::simpleMatch(tok1->next(), "::") || currentScope->findScope(tok1->str())))
             return false;
 
         if (Token::Match(tok1->tokAt(-1), "class|struct|union|enum|namespace")) {

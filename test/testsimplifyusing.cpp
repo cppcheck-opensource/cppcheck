@@ -1822,6 +1822,14 @@ private:
                                 "bool C :: f ( ) { return true ; }";
         ASSERT_EQUALS(expected, tok(code));
         ASSERT_EQUALS("", errout_str());
+
+        const char code2[] = "namespace X { struct A { void f(); }; }\n"
+                             "using A = C;\n"
+                             "namespace X { void A::f() {} }\n";
+        const char expected2[] = "namespace X { struct A { void f ( ) ; } ; } "
+                                 "namespace X { void A :: f ( ) { } }";
+        ASSERT_EQUALS(expected2, tok(code2));
+        ASSERT_EQUALS("", errout_str());
     }
 
     void scopeInfo1() {
