@@ -4126,6 +4126,26 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
+        check("void f(osg::Matrix& m) {\n" // operator called by name on an unknown type
+              "    m.operator()(0, 1) = 1.0f;\n"
+              "}\n"
+              "void g(osg::Matrix& m) {\n"
+              "    m.operator+=(1);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("template<class T, class Op>\n" // operator called by name with explicit template arguments
+              "struct S {\n"
+              "    static void f(Op& op) {\n"
+              "        op.template operator()<T>(1);\n"
+              "    }\n"
+              "};\n"
+              "struct A;\n"
+              "void g(A& a) {\n"
+              "    a.template operator()<int>(1);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
         check("int f(int& t) {\n" // #11713
               "    return 0;\n"
               "}\n");
@@ -14016,6 +14036,17 @@ private:
               "}\n"
               "int g2(struct S s, int x) {\n"
               "    return s.a[0](x, 10);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // constructor call of a forward declared type, the comma is not a comma operator
+        check("class C;\n"
+              "struct S;\n"
+              "void g(const C&);\n"
+              "void h(const S&);\n"
+              "void f(int x) {\n"
+              "    g(C(x, 0));\n"
+              "    h(S(x, 1));\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
     }

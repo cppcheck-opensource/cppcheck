@@ -394,6 +394,7 @@ private:
         TEST_CASE(simplifyOperatorName31); // #6342
         TEST_CASE(simplifyOperatorName32); // #10256
         TEST_CASE(simplifyOperatorName33); // #10138
+        TEST_CASE(simplifyOperatorName34);
 
         TEST_CASE(simplifyOverloadedOperators1);
         TEST_CASE(simplifyOverloadedOperators2); // (*this)(123)
@@ -6320,6 +6321,13 @@ private:
     void simplifyOperatorName33() { // #10138
         const char code[] = "int (operator\"\" _ii)(unsigned long long v) { return v; }\n";
         ASSERT_EQUALS("int operator\"\"_ii ( unsigned long long v ) { return v ; }", tokenizeAndStringify(code));
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void simplifyOperatorName34() { // call with explicit template arguments
+        const char code[] = "template<class Op> void f(Op& op) { op.template operator()<int>(1); }\n";
+        ASSERT_EQUALS("template < class Op > void f ( Op & op ) { op . operator() < int > ( 1 ) ; }",
+                      tokenizeAndStringify(code));
         ASSERT_EQUALS("", errout_str());
     }
 

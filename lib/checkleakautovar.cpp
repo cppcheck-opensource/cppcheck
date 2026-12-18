@@ -139,6 +139,7 @@ void CheckLeakAutoVarImpl::configurationInfo(const Token* tok, const std::pair<c
 {
     if (mSettings.checkLibrary && functionUsage.second == VarInfo::USED &&
         (!functionUsage.first || !functionUsage.first->function() || !functionUsage.first->function()->hasBody()) &&
+        !(functionUsage.first && functionUsage.first->str() == "new") && // placement new can't be configured
         !(functionUsage.first && mSettings.library.isUse(mSettings.library.getFunctionName(functionUsage.first)))) {
         std::string funcStr = functionUsage.first ? mSettings.library.getFunctionName(functionUsage.first) : "f";
         if (funcStr.empty())
@@ -250,22 +251,17 @@ static bool isLocalVarNoAutoDealloc(const Token *varTok)
  * @return opening parenthesis token or NULL if not a function call
  */
 
-static const Token * isFunctionCall(const Token * nameToken)
+static const Token * getCallParenthesis(const Token * nameToken, const Library& library)
 {
-    if (!nameToken->isStandardType() && nameToken->isName()) {
-        nameToken = nameToken->next();
-        // check if function is a template
-        if (nameToken && nameToken->link() && nameToken->str() == "<") {
-            // skip template arguments
-            nameToken = nameToken->link()->next();
-        }
-        // check for '('
-        if (nameToken && nameToken->link() && !nameToken->isCast() && nameToken->str() == "(") {
-            // returning opening parenthesis pointer
-            return nameToken;
-        }
-    }
-    return nullptr;
+    if (!nameToken->isName())
+        return nullptr;
+    if (Token::simpleMatch(nameToken, "new (")) // placement new, the buffer is passed on
+        return nameToken->next();
+    const Token* par = nameToken->next();
+    // check if function is a template
+    if (par && par->link() && par->str() == "<")
+        par = par->link()->next();
+    return isFunctionCall(par, library) ? par : nullptr;
 }
 
 static const Token* getOutparamAllocation(const Token* tok, const Library& library)
@@ -531,7 +527,7 @@ bool CheckLeakAutoVarImpl::checkScope(const Token * const startToken,
                     continue;
                 }
                 // TODO: replace with checkTokenInsideExpression()
-                const Token* const openingPar = isFunctionCall(innerTok);
+                const Token* const openingPar = getCallParenthesis(innerTok, mSettings.library);
                 if (!openingPar)
                     checkTokenInsideExpression(innerTok, varInfo);
 
@@ -757,7 +753,7 @@ bool CheckLeakAutoVarImpl::checkScope(const Token * const startToken,
         }
 
         // Function call..
-        else if (const Token* openingPar = isFunctionCall(ftok)) {
+        else if (const Token* openingPar = getCallParenthesis(ftok, mSettings.library)) {
             const Library::AllocFunc* af = mSettings.library.getDeallocFuncInfo(ftok);
             VarInfo::AllocInfo allocation(af ? af->groupId : 0, VarInfo::DEALLOC, ftok);
             if (allocation.type == 0)
@@ -941,7 +937,7 @@ const Token * CheckLeakAutoVarImpl::checkTokenInsideExpression(const Token * con
     }
 
     // check for function call
-    const Token * const openingPar = inFuncCall ? nullptr : isFunctionCall(tok);
+    const Token * const openingPar = inFuncCall ? nullptr : getCallParenthesis(tok, mSettings.library);
     if (openingPar) {
         const Library::AllocFunc* allocFunc = mSettings.library.getDeallocFuncInfo(tok);
         VarInfo::AllocInfo alloc(allocFunc ? allocFunc->groupId : 0, VarInfo::DEALLOC, tok);

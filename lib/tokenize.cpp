@@ -11259,7 +11259,10 @@ void Tokenizer::simplifyOperatorName()
                 done = false;
             } else if (Token::Match(par, "( *| )")) {
                 // break out and simplify..
-                if (operatorEnd(par->next()))
+                // operator()<T>(..) is a call or explicit specialization, not the end of the operator
+                const bool templateArgs = Token::simpleMatch(par->next(), ") <") &&
+                                          Token::simpleMatch(par->tokAt(2)->findClosingBracket(), "> (");
+                if (!templateArgs && operatorEnd(par->next()))
                     break;
 
                 while (par->str() != ")") {
