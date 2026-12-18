@@ -1600,7 +1600,12 @@ void TemplateSimplifier::getTemplateInstantiations()
 
     const Token *skip = nullptr;
 
+    // the copies are appended to the token list one after the other
+    std::shared_ptr<const Lineage> copyLineage;
+
     for (Token *tok = mTokenList.front(); tok; tok = tok->next()) {
+        if (const std::shared_ptr<const Lineage> lineage = mCopyLineages.get(tok))
+            copyLineage = lineage;
 
         // template definition.. skip it
         if (Token::simpleMatch(tok, "template <")) {
@@ -1656,6 +1661,10 @@ void TemplateSimplifier::getTemplateInstantiations()
                 skip = nullptr;
                 continue;
             }
+
+            // an instantiation that was created after its copy, for example by simplifyUsing()
+            if (copyLineage && tok->strAt(1) == "<" && !mInstantiationLineages.get(tok))
+                mInstantiationLineages.set(tok, copyLineage);
 
             // look for function instantiation with type deduction
             if (tok->strAt(1) == "(") {
@@ -2364,17 +2373,23 @@ static bool hasConstantArgument(const Token* instantiationName)
     return instantiationName->tokAt(2)->isNumber() || instantiationName->tokAt(2)->isStandardType();
 }
 
-std::shared_ptr<const TemplateSimplifier::Lineage> TemplateSimplifier::lineage(const Token* instantiationName) const
+std::shared_ptr<const TemplateSimplifier::Lineage> TemplateSimplifier::LineageMap::get(const Token* tok) const
 {
-    const auto it = mCopiedInstantiations.find(instantiationName);
-    if (it == mCopiedInstantiations.cend() || it->second.instantiation.token() != instantiationName)
+    const auto it = mEntries.find(tok);
+    if (it == mEntries.cend() || it->second.token.token() != tok)
         return nullptr;
     return it->second.lineage;
 }
 
+void TemplateSimplifier::LineageMap::set(Token* tok, std::shared_ptr<const Lineage> lineage)
+{
+    mEntries.erase(tok);
+    mEntries.emplace(tok, Entry{TokenAndName(tok, ""), std::move(lineage)});
+}
+
 bool TemplateSimplifier::isRecursiveInstantiation(const TokenAndName& templateDeclaration, const Token* instantiationName) const
 {
-    const std::shared_ptr<const Lineage> templates = lineage(instantiationName);
+    const std::shared_ptr<const Lineage> templates = mInstantiationLineages.get(instantiationName);
     if (!templates || std::none_of(templates->cbegin(), templates->cend(), [&](const TokenAndName& ancestor) {
         return ancestor.token() == templateDeclaration.token();
     }))
@@ -3116,7 +3131,7 @@ void TemplateSimplifier::expandTemplate(
 
     std::shared_ptr<const Lineage> copyLineage;
     if (copy) {
-        const std::shared_ptr<const Lineage> parent = lineage(templateInstantiation.token());
+        const std::shared_ptr<const Lineage> parent = mInstantiationLineages.get(templateInstantiation.token());
         Lineage templates = parent ? *parent : Lineage();
         templates.push_back(templateDeclaration);
         copyLineage = std::make_shared<const Lineage>(std::move(templates));
@@ -3130,15 +3145,16 @@ void TemplateSimplifier::expandTemplate(
         // only add recursive instantiation if its arguments are a constant expression
         if (templateDeclaration.name() != inst.token->str() || hasConstantArgument(inst.token))
             mTemplateInstantiations.emplace_back(inst.token, inst.scope);
-        if (copyLineage) {
-            mCopiedInstantiations.erase(inst.token);
-            mCopiedInstantiations.emplace(inst.token, CopiedInstantiation{TokenAndName(inst.token, inst.scope), copyLineage});
-        }
+        if (copyLineage)
+            mInstantiationLineages.set(inst.token, copyLineage);
     }
 
     // remember the tokens that were appended at the end of the token list
-    if (mTokenList.back() != lastTokenBeforeExpansion)
+    if (mTokenList.back() != lastTokenBeforeExpansion) {
         rememberNewTokens(lastTokenBeforeExpansion->next(), mTokenList.back());
+        if (copyLineage)
+            mCopyLineages.set(lastTokenBeforeExpansion->next(), copyLineage);
+    }
 }
 
 static bool isLowerThanLogicalAnd(const Token *lower)

@@ -7780,6 +7780,22 @@ private:
                                "int id<int> ( int x ) { return x ; }";
             ASSERT_EQUALS(exp, tok(code));
         }
+        { // the recursive instantiation is created after the copy, by simplifyUsing()
+            const char code[] = "template<class T> struct W { T t; };\n"
+                                "template<class T> int f(int n) { using R = decltype(f<W<T>>(n)); R r = 0; return r; }\n"
+                                "template<class T> T id(T x) { return x; }\n"
+                                "void h(long v) { f<char>(1); id(v); }";
+            const char exp[] = "struct W<char> ; "
+                               "int f<char> ( int n ) ; "
+                               "long id<long> ( long x ) ; "
+                               "void h ( long v ) { f<char> ( 1 ) ; id<long> ( v ) ; } "
+                               "int f<char> ( int n ) { decltype ( f < W<char> > ( n ) ) r ; r = 0 ; return r ; } "
+                               "struct W<char> { char t ; } ; "
+                               "long id<long> ( long x ) { return x ; }";
+            ASSERT_EQUALS(exp, tok(code, dinit(CheckOptions, $.debugwarnings = true)));
+            ASSERT_EQUALS("", errout_str());
+            ASSERT_EQUALS(exp, tok(code, dinit(CheckOptions, $.templateFullRebuild = true)));
+        }
         { // no recursion: a template that was instantiated before is used with explicit
           // template arguments in a body that a later deduction round creates
             const char code[] = "template<class T> T f(T x) { return x; }\n"
