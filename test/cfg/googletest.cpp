@@ -133,3 +133,24 @@ TEST(Test, warning_in_assert_macros)
     // cppcheck-suppress [unsignedLessThanZero]
     ASSERT_LT(u, 0);
 }
+
+class FixtureWithStaticHooks : public ::testing::Test
+{
+protected:
+    static int shared;
+    // Called by GoogleTest, should not warn with unusedFunction
+    static void SetUpTestSuite() {
+        shared = 42;
+    }
+    static void TearDownTestSuite() {
+        shared = 0;
+    }
+};
+
+int FixtureWithStaticHooks::shared = 0;
+
+TEST_F(FixtureWithStaticHooks, Works)
+{
+    // cppcheck-suppress valueFlowBailoutIncompleteVar
+    EXPECT_EQ(shared, 42);
+}
