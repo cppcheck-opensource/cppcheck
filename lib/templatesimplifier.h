@@ -28,6 +28,7 @@
 #include <ctime>
 #include <list>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -422,6 +423,30 @@ private:
      * pass - they refer to a token list that has changed since */
     void clearPassState();
 
+    /** the declarations of the templates that were expanded to get to a copy, the
+     * template of the copy last */
+    using Lineage = std::vector<TokenAndName>;
+
+    class LineageMap {
+    public:
+        /** @return null when the token has no lineage */
+        std::shared_ptr<const Lineage> get(const Token* tok) const;
+        void set(Token* tok, std::shared_ptr<const Lineage> lineage);
+    private:
+        struct Entry {
+            /** its token() is null when the token is gone, so that another token with
+             * the same address is not mistaken for it */
+            TokenAndName token;
+            std::shared_ptr<const Lineage> lineage;
+        };
+        std::unordered_map<const Token *, Entry> mEntries;
+    };
+
+    /** Is the template already in the lineage of the copy that the instantiation is in?
+     * Expanding it would add one more level of a recursion in every pass when the
+     * declaration is not removed. */
+    bool isRecursiveInstantiation(const TokenAndName& templateDeclaration, const Token* instantiationName) const;
+
     /** the token simplifications that run once before the template passes: "sizeof ...",
      * "typename", requires clauses and explicit(bool) are removed */
     void simplifyTemplateSyntax();
@@ -666,6 +691,10 @@ private:
     std::map<const Token *, Token *> mTemplateSpecializationMap;
     std::map<const Token *, Token *> mTemplatePartialSpecializationMap;
     std::list<TokenAndName> mTemplateInstantiations;
+    /** the lineage of each expanded copy, by its first token */
+    LineageMap mCopyLineages;
+    /** the lineage of the copy that an instantiation is in, by its name token */
+    LineageMap mInstantiationLineages;
     std::list<TokenAndName> mInstantiatedTemplates;
     std::list<TokenAndName> mMemberFunctionsToDelete;
     std::vector<TokenAndName> mExplicitInstantiationsToDelete;
