@@ -381,7 +381,8 @@ static void createDumpFile(const Settings& settings,
                            std::ofstream& fdump,
                            std::string& dumpFile)
 {
-    if (!settings.dump && settings.addons.empty())
+    // create dumpfile if --dump is used or there are addons and -E is not used
+    if (!(settings.dump || (!settings.addons.empty() && !settings.preprocessOnly)))
         return;
     dumpFile = getDumpFileName(settings, file, cfg);
 
@@ -1576,7 +1577,7 @@ void CppCheck::executeRules(const std::string &tokenlist, const TokenList &list)
 
 void CppCheck::executeAddons(const std::string& dumpFile, const FileWithDetails& file)
 {
-    if (!dumpFile.empty()) {
+    if (!dumpFile.empty() && !mSettings.preprocessOnly) {
         std::vector<std::string> f{dumpFile};
         Timer::run("CppCheck::executeAddons", mTimerResults, [&]() {
             executeAddons(f, file.spath());
@@ -1714,7 +1715,7 @@ void CppCheck::executeAddons(const std::vector<std::string>& files, const std::s
 
 void CppCheck::executeAddonsWholeProgram(const std::list<FileWithDetails> &files, const std::list<FileSettings>& fileSettings, const std::string& ctuInfo)
 {
-    if (mSettings.addons.empty())
+    if (mSettings.addons.empty() || mSettings.preprocessOnly)
         return;
 
     if (mSettings.buildDir.empty()) {
