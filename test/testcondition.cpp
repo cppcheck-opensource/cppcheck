@@ -127,6 +127,7 @@ private:
         TEST_CASE(checkAssignmentInCondition);
         TEST_CASE(compareOutOfTypeRange);
         TEST_CASE(knownConditionCast); // #9976
+        TEST_CASE(knownConditionIntegralCastRange);
         TEST_CASE(knownConditionIncrementLoop); // #9808
         TEST_CASE(knownConditionAfterBailout); // #12526
         TEST_CASE(knownConditionIncDecOperator);
@@ -6776,6 +6777,113 @@ private:
               "    if (one == nullptr)\n"
               "        two = dynamic_cast<const Two*>(&b);\n"
               "    if (two) {}\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void knownConditionIntegralCastRange() {
+        const Settings settingsUnix64 = settingsBuilder().severity(Severity::style).platform(Platform::Type::Unix64).build();
+
+        // PR #8819 reproducer, Simulink generated code
+        check("typedef long long sint64;\n"
+              "typedef unsigned int uint32;\n"
+              "void f(uint32 tmp) {\n"
+              "    if ((((sint64)((uint32)tmp)) - 1LL) > 4294967295LL) {}\n"
+              "}\n", settingsUnix64, false);
+        ASSERT_EQUALS("[test.c:4:41]: (style) Condition '(((long long)((unsigned int)tmp))-1LL)>4294967295LL' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        check("typedef long long sint64;\n"
+              "typedef unsigned int uint32;\n"
+              "void f(uint32 tmp) {\n"
+              "    if ((((sint64)((uint32)tmp)) - 1LL) > 4294967295LL) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:4:41]: (style) Condition '(((long long)((unsigned int)tmp))-1LL)>4294967295LL' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        check("typedef long long sint64;\n"
+              "typedef unsigned int uint32;\n"
+              "void f(uint32 tmp) {\n"
+              "    if ((static_cast<sint64>(static_cast<uint32>(tmp)) - 1LL) > 4294967295LL) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:4:63]: (style) Condition '(static_cast<long long>(static_cast<unsigned int>(tmp))-1LL)>4294967295LL' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        // The bounds of the cast type are inherited by the arithmetic on it
+        check("void f(unsigned int x) {\n"
+              "    if (((long long)((unsigned int)x)) + 1LL > 4294967296LL) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:46]: (style) Condition '((long long)((unsigned int)x))+1LL>4294967296LL' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        check("void f(unsigned short x) {\n"
+              "    if (((int)((unsigned short)x)) - 10 < -10) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:41]: (style) Condition '((int)((unsigned short)x))-10<-10' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        check("void f(signed char x) {\n"
+              "    if (((long long)((signed char)x)) + 1 > 128) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:43]: (style) Condition '((long long)((char)x))+1>128' is always false [knownConditionTrueFalse]\n", errout_str());
+
+        // A redundant cast comparison reports once
+        check("void f(unsigned int x) {\n"
+              "    if ((unsigned int)x > 4294967295ULL) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:27]: (style) Comparing expression of type 'unsigned int' against value 4294967295. Condition is always false. [compareValueOutOfTypeRangeError]\n", errout_str());
+
+        check("void f(unsigned char x) {\n"
+              "    if ((unsigned char)x > 255) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("[test.cpp:2:28]: (style) Comparing expression of type 'unsigned char' against value 255. Condition is always false. [compareValueOutOfTypeRangeError]\n", errout_str());
+
+        // The range of a cast says nothing about an unsigned operation on it, which wraps
+        check("void f(unsigned int x) {\n"
+              "    if (x - 1u == 4294967295u) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(unsigned short x) {\n"
+              "    if (x - 1u == 65535u) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        // The range does not survive a narrowing or sign changing cast
+        check("void f(unsigned int x) {\n"
+              "    if ((int)((unsigned int)x) < 0) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(unsigned int x) {\n"
+              "    if ((signed char)((unsigned int)x) < 0) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(unsigned int x) {\n"
+              "    signed char c = (unsigned int)x;\n"
+              "    if (c < 0) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        // '~' inverts the value but not the bound direction
+        check("void f(unsigned char x) {\n"
+              "    if (~(unsigned char)x == 0) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(unsigned int x) {\n"
+              "    if (~(unsigned int)x == 0u) {}\n"
+              "}\n", settingsUnix64);
+        ASSERT_EQUALS("", errout_str());
+
+        // A cast to a template argument differs between instantiations
+        check("template<typename T>\n"
+              "bool g(int v) {\n"
+              "    return ((long long)(T)v) > 255;\n"
+              "}\n"
+              "bool a(unsigned char v) { return g<unsigned char>(v); }\n"
+              "bool b(unsigned int v) { return g<unsigned int>(v); }\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // A plain 'char' has no known signedness when the platform does not specify one
+        check("void f(char x) {\n"
+              "    if (((int)((char)x)) < 0) {}\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
     }

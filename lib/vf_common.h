@@ -42,6 +42,13 @@ namespace ValueFlow
 {
     bool getMinMaxValues(const ValueType* vt, const Platform& platform, MathLib::bigint& minValue, MathLib::bigint& maxValue);
 
+    /** Does every value of 'src' convert to 'dst' without changing its value? Both types must be
+     *  integral, non-pointer, and of known signedness. */
+    bool isValueRangePreservingIntegralConversion(const ValueType* src, const ValueType* dst, const Platform& platform);
+
+    /** Is 'tok' an unsigned '+'/'-'/'*' whose result may wrap? */
+    bool isUnsignedArithmeticResult(const Token* tok);
+
     MathLib::bigint truncateIntValue(MathLib::bigint value, size_t value_size, const ValueType* dst, const Platform& platform);
 
     /** Is the value at a limit of its type, standing for any value beyond? */
