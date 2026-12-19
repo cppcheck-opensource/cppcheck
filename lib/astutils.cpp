@@ -3551,9 +3551,28 @@ ExprUsage getExprUsage(const Token* tok, int indirect, const Settings& settings)
 {
     const Token* parent = tok->astParent();
     if (indirect > 0 && parent) {
+        // member s.p: the usage of the whole expression s.p, unless an element is read: s.p[0]
+        const Token* expr = tok;
+        if (Token::simpleMatch(parent, ".") && astIsRHS(tok) && parent->astParent()) {
+            const Token* top = parent->astParent();
+            int subscripts = 0;
+            while (Token::simpleMatch(top, "[") && top->astParent()) {
+                top = top->astParent();
+                ++subscripts;
+            }
+            // the pointer is dereferenced: *s.p, *(s.p + 1)
+            const Token* arith = top;
+            while (Token::Match(arith, "+|-") && arith->isBinaryOp() && arith->astParent())
+                arith = arith->astParent();
+            const bool deref = subscripts == 0 && arith->isUnaryOp("*");
+            if (!deref && (subscripts == 0 || (subscripts == 1 && top->isUnaryOp("&")))) {
+                expr = parent;
+                parent = parent->astParent();
+            }
+        }
         while (Token::simpleMatch(parent, "[") && parent->astParent())
             parent = parent->astParent();
-        if (Token::Match(parent, "%assign%") && (astIsRHS(tok) || astIsLHS(parent->astOperand1())))
+        if (Token::Match(parent, "%assign%") && (astIsRHS(expr) || astIsLHS(parent->astOperand1())))
             return ExprUsage::NotUsed;
         if (Token::Match(parent, "++|--"))
             return ExprUsage::NotUsed;
@@ -3563,7 +3582,7 @@ ExprUsage getExprUsage(const Token* tok, int indirect, const Settings& settings)
             return ExprUsage::NotUsed;
         if (Token::simpleMatch(parent, ":") && Token::simpleMatch(parent->astParent(), "?"))
             return getExprUsage(parent->astParent(), indirect, settings);
-        if (isUsedAsBool(tok, settings))
+        if (isUsedAsBool(expr, settings))
             return ExprUsage::NotUsed;
     }
     if (tok->isUnaryOp("&") && !parent)
