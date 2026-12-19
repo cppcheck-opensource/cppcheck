@@ -831,9 +831,7 @@ bool CheckLeakAutoVarImpl::checkScope(const Token * const startToken,
                 functionCall(nullptr, openingPar, varInfo, VarInfo::AllocInfo(0, VarInfo::NOALLOC), nullptr);
                 tok = openingPar->link();
             }
-
             continue;
-
         }
         // top level call to an anonymous function
         else if (const Token *lpar = isAnonymousFunctionCall(tok)) {
