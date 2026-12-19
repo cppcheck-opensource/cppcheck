@@ -1396,6 +1396,24 @@ void uninitvar_getcwd(void)
     (void)getcwd(buf,size);
 }
 
+void uninitvar_getline(FILE *stream)
+{
+    char *line;
+    size_t n = 0;
+    // cppcheck-suppress uninitvar
+    (void)getline(&line, &n, stream);
+    free(line);
+}
+
+void uninitvar_getdelim(FILE *stream, int delim)
+{
+    char *line;
+    size_t n = 0;
+    // cppcheck-suppress uninitvar
+    (void)getdelim(&line, &n, delim, stream);
+    free(line);
+}
+
 
 void uninitvar_types(void)
 {
