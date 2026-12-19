@@ -395,6 +395,7 @@ private:
         TEST_CASE(simplifyOperatorName32); // #10256
         TEST_CASE(simplifyOperatorName33); // #10138
         TEST_CASE(simplifyOperatorName34);
+        TEST_CASE(simplifyOperatorName35); // #15362
 
         TEST_CASE(simplifyOverloadedOperators1);
         TEST_CASE(simplifyOverloadedOperators2); // (*this)(123)
@@ -6329,6 +6330,42 @@ private:
         ASSERT_EQUALS("template < class Op > void f ( Op & op ) { op . operator() < int > ( 1 ) ; }",
                       tokenizeAndStringify(code));
         ASSERT_EQUALS("", errout_str());
+    }
+
+    void simplifyOperatorName35() { // #15362
+        const char code[] = "void f() {\n"
+                            "    def(\"x\", \"verbose\"_a = false);\n"
+                            "    g(\"abc\"_a);\n"
+                            "    return \"abc\"_a;\n"
+                            "}\n";
+        ASSERT_EQUALS("void f ( ) {\n"
+                      "def ( \"x\" , operator\"\"_a ( \"verbose\" , 7 ) = false ) ;\n"
+                      "g ( operator\"\"_a ( \"abc\" , 3 ) ) ;\n"
+                      "return operator\"\"_a ( \"abc\" , 3 ) ;\n"
+                      "}", tokenizeAndStringify(code));
+
+        const char code3[] = "void f(bool c, S s) {\n"
+                             "    s = c ? \"a\"_s : \"b\"_s;\n"
+                             "    switch (c) { case \"a\"_h: break; }\n"
+                             "    throw \"x\"_e;\n"
+                             "}\n";
+        ASSERT_EQUALS("void f ( bool c , S s ) {\n"
+                      "s = c ? operator\"\"_s ( \"a\" , 1 ) : operator\"\"_s ( \"b\" , 1 ) ;\n"
+                      "switch ( c ) { case operator\"\"_h ( \"a\" , 1 ) : ; break ; }\n"
+                      "throw operator\"\"_e ( \"x\" , 1 ) ;\n"
+                      "}", tokenizeAndStringify(code3));
+
+        // not a user defined literal suffix
+        const char code2[] = "void f(unsigned long long x) { printf(\"%\" PRIu64 \"\\n\", x); }\n";
+        ASSERT_EQUALS("void f ( unsigned long long x ) { printf ( \"%\" PRIu64 \"\\n\" , x ) ; }", tokenizeAndStringify(code2));
+
+        // function-like macro after string literal
+        const char code4[] = "void f(int x) { g(\"a\" _STR(x)); }\n";
+        ASSERT_EQUALS("void f ( int x ) { g ( \"a\" _STR ( x ) ) ; }", tokenizeAndStringify(code4));
+
+        // reserved identifiers after string literal
+        const char code5[] = "void f(const char *s) { log(\"In \" __FUNCTION__); s = \"a\" __FILE_NAME__; }\n";
+        ASSERT_EQUALS("void f ( const char * s ) { log ( \"In \" __FUNCTION__ ) ; s = \"a\" __FILE_NAME__ ; }", tokenizeAndStringify(code5));
     }
 
     void simplifyOverloadedOperators1() {
