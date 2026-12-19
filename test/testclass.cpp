@@ -7173,7 +7173,8 @@ private:
                    "    }\n"
                    "    void f2() {\n"
                    "        g(*(a + 1));\n"
-                   "    }\n");
+                   "    }\n"
+                   "};");
         ASSERT_EQUALS("", errout_str());
     }
 
