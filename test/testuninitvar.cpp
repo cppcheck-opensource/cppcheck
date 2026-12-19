@@ -8024,6 +8024,34 @@ private:
                         "    return !s.p[1];\n"
                         "}\n");
         ASSERT_EQUALS("[test.cpp:5:11] -> [test.cpp:6:15]: (error) Uninitialized variable: s.p [uninitvar]\n", errout_str());
+
+        valueFlowUninit("struct S { int *p; };\n"
+                        "int f() {\n"
+                        "    S s;\n"
+                        "    int buf[10];\n"
+                        "    s.p = buf;\n"
+                        "    int x = *s.p; return x;\n"
+                        "}\n");
+        ASSERT_EQUALS("[test.cpp:5:11] -> [test.cpp:6:16]: (error) Uninitialized variable: s.p [uninitvar]\n", errout_str());
+
+        valueFlowUninit("struct S { int *p; };\n"
+                        "int f() {\n"
+                        "    S s;\n"
+                        "    int buf[10];\n"
+                        "    s.p = buf;\n"
+                        "    int x = *(s.p + 1); return x;\n"
+                        "}\n");
+        ASSERT_EQUALS("[test.cpp:5:11] -> [test.cpp:6:17]: (error) Uninitialized variable: s.p [uninitvar]\n", errout_str());
+
+        valueFlowUninit("struct T { int **pp; };\n"
+                        "void f() {\n"
+                        "    T t;\n"
+                        "    int *b[10];\n"
+                        "    t.pp = b;\n"
+                        "    int *q = &t.pp[0][1];\n"
+                        "    g(q);\n"
+                        "}\n");
+        ASSERT_EQUALS("[test.cpp:5:12] -> [test.cpp:6:17]: (error) Uninitialized variable: t.pp [uninitvar]\n", errout_str());
     }
 
     void valueFlowUninitForLoop()
