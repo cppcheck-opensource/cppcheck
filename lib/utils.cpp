@@ -187,6 +187,70 @@ std::string replaceEscapeSequences(const std::string &source) {
 }
 
 
+std::string shellQuote(const std::string &arg)
+{
+#ifdef _WIN32
+    // cmd.exe does not treat the command separators and the redirections as
+    // such within a double quoted string
+    std::string result("\"");
+    for (const char c : arg) {
+        if (c == '\"')
+            result += '\\';
+        result += c;
+    }
+    result += '\"';
+    return result;
+#else
+    // /bin/sh passes on a single quoted string literally, only the single
+    // quote itself has to be escaped outside of the quotes
+    std::string result("'");
+    for (const char c : arg) {
+        if (c == '\'')
+            result += "'\\'";
+        result += c;
+    }
+    result += '\'';
+    return result;
+#endif
+}
+
+std::vector<std::string> splitShellArgs(const std::string &args)
+{
+#ifdef _WIN32
+    const std::string quotes = "\"";
+#else
+    // popen() runs /bin/sh, which also removes single quotes
+    const std::string quotes = "\"\'";
+#endif
+    std::vector<std::string> ret;
+    std::string arg;
+    bool hasArg = false;
+    char quote = '\0';
+    for (const char c : args) {
+        if (quote != '\0') {
+            if (c == quote)
+                quote = '\0';
+            else
+                arg += c;
+        } else if (quotes.find(c) != std::string::npos) {
+            quote = c;
+            hasArg = true;
+        } else if (c == ' ') {
+            if (hasArg) {
+                ret.push_back(arg);
+                arg.clear();
+                hasArg = false;
+            }
+        } else {
+            arg += c;
+            hasArg = true;
+        }
+    }
+    if (hasArg)
+        ret.push_back(arg);
+    return ret;
+}
+
 std::vector<std::string> splitString(const std::string& str, char sep)
 {
     std::vector<std::string> l;
