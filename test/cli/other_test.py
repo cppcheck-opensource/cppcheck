@@ -976,6 +976,36 @@ typedef int MISRA_5_6_VIOLATION;
     assert stderr == 'test.cpp:1:1: style: msg [addon1-id]\n\n^\n'
 
 
+def test_addon_runaddon_cwd(tmpdir):
+    """runaddon.py is part of Cppcheck so it needs to be used from the installation and not from the folder being analyzed"""
+    addon_file = os.path.join(tmpdir, 'addon1.py')
+    with open(addon_file, 'wt') as f:
+        f.write("""
+print('{"file": "test.c", "linenr": 1, "column": 1, "severity": "style", "message": "msg", "addon": "addon1", "errorId": "id", "extra": ""}')
+                """)
+
+    # this belongs to the analyzed sources and must not be executed
+    with open(os.path.join(tmpdir, 'runaddon.py'), 'wt') as f:
+        f.write("""
+raise Exception('runaddon.py of the analyzed project was executed')
+                """)
+
+    test_file = os.path.join(tmpdir, 'test.c')
+    with open(test_file, 'wt') as f:
+        f.write('void foo() {}\n')
+
+    args = ['--addon={}'.format(addon_file), '--enable=style', test_file]
+
+    exitcode, stdout, stderr = cppcheck(args, cwd=str(tmpdir))
+    assert exitcode == 0, stdout
+    lines = stdout.splitlines()
+    assert lines == [
+        'Checking {} ...'.format(test_file)
+    ]
+    assert 'runaddon.py of the analyzed project was executed' not in stderr, stderr
+    assert 'test.c:1:1: style: msg [addon1-id]' in stderr, stderr
+
+
 # TODO: test with -j2
 # #11483
 def __test_unused_function_include(tmpdir, extra_args):
