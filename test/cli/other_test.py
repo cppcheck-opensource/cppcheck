@@ -5490,3 +5490,41 @@ def test_relative_paths_dotdot_project(tmp_path):
     exitcode, stdout, stderr = cppcheck(args)
     assert exitcode == 0, stdout
     assert stderr.splitlines() == ['{}:4:8: arrayIndexOutOfBounds'.format(os.path.join('src', 'test.c'))]
+
+
+@pytest.mark.parametrize('use_build_dir', [False, True])
+def test_preprocess_only_no_addons(tmp_path, use_build_dir):  # #14574
+    test_file = tmp_path / 'test.c'
+    with open(test_file, 'wt') as f:
+        f.write('#define VALUE 123\nint x = VALUE;\n')
+
+    # the addon leaves a file behind if it is executed
+    marker_file = tmp_path / 'executed'
+    addon_file = tmp_path / 'addon1.py'
+    with open(addon_file, 'wt') as f:
+        f.write('open({!r}, "wt").close()\n'.format(str(marker_file)))
+
+    args = [
+        '-q',
+        '--addon={}'.format(addon_file),
+        str(test_file)
+    ]
+    build_dir = tmp_path / 'b'
+    if use_build_dir:
+        os.mkdir(build_dir)
+        args.append('--cppcheck-build-dir={}'.format(build_dir))
+
+    exitcode, stdout, stderr = cppcheck(['-E'] + args, cwd=tmp_path)
+    assert exitcode == 0, stdout if stdout else stderr
+    assert stdout.split() == ['int', 'x', '=', '123', ';']
+    assert stderr == ''
+    assert not marker_file.exists()
+
+    # no dump or ctu-info files are written
+    files = os.listdir(tmp_path) + (os.listdir(build_dir) if use_build_dir else [])
+    assert [f for f in files if f.endswith(('.dump', '.ctu-info'))] == []
+
+    # make sure the addon is executed in a normal analysis
+    if not use_build_dir:
+        cppcheck(args, cwd=tmp_path)
+        assert marker_file.exists()
