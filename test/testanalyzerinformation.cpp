@@ -45,6 +45,8 @@ private:
     void run() override {
         TEST_CASE(getAnalyzerInfoFileFromFilesTxt);
         TEST_CASE(getAnalyzerInfoFile);
+        TEST_CASE(writeFilesTxt);
+        TEST_CASE(getFilesTxtIndex);
         TEST_CASE(duplicateFile);
         TEST_CASE(filesTextDuplicateFile);
         TEST_CASE(parse);
@@ -98,6 +100,42 @@ private:
     void getAnalyzerInfoFile() const {
         ASSERT_EQUALS("builddir/file1.c.analyzerinfo", AnalyzerInformation::getAnalyzerInfoFile("builddir", "file1.c", "", 0));
         ASSERT_EQUALS("builddir/file1.c.analyzerinfo", AnalyzerInformation::getAnalyzerInfoFile("builddir", "some/path/file1.c", "", 0));
+    }
+
+    static std::list<FileSettings> filesTxtFileSettings() {
+        std::list<FileSettings> fileSettings;
+        fileSettings.emplace_back("a.c", Standards::Language::C, 10);
+        fileSettings.back().cfg = "Debug";
+        fileSettings.emplace_back("a.c", Standards::Language::C, 10);
+        fileSettings.back().file.setFsFileId(1);
+        return fileSettings;
+    }
+
+    void writeFilesTxt() const {
+        const std::string buildDir = "testanalyzerinfo-filestxt";
+        const ScopedFile filesTxt("files.txt", "", buildDir);
+
+        AnalyzerInformation::writeFilesTxt(buildDir, {"a.c", "src/a.c"}, filesTxtFileSettings());
+        ASSERT_EQUALS(buildDir + "/a.a1", AnalyzerInformation::getAnalyzerInfoFile(buildDir, "a.c", "", 0));
+        ASSERT_EQUALS(buildDir + "/a.a2", AnalyzerInformation::getAnalyzerInfoFile(buildDir, "./src/a.c", "", 0));
+        ASSERT_EQUALS(buildDir + "/a.a3", AnalyzerInformation::getAnalyzerInfoFile(buildDir, "a.c", "Debug", 0));
+        ASSERT_EQUALS(buildDir + "/a.a4", AnalyzerInformation::getAnalyzerInfoFile(buildDir, "a.c", "", 1));
+        ASSERT_EQUALS(buildDir + "/b.c.analyzerinfo", AnalyzerInformation::getAnalyzerInfoFile(buildDir, "b.c", "", 0));
+
+        AnalyzerInformation::writeFilesTxt(buildDir, {"src/a.c", "a.c"}, {});
+        ASSERT_EQUALS(buildDir + "/a.a2", AnalyzerInformation::getAnalyzerInfoFile(buildDir, "a.c", "", 0));
+        ASSERT_EQUALS(buildDir + "/a.a1", AnalyzerInformation::getAnalyzerInfoFile(buildDir, "src/a.c", "", 0));
+        ASSERT_EQUALS(buildDir + "/a.c.analyzerinfo", AnalyzerInformation::getAnalyzerInfoFile(buildDir, "a.c", "Debug", 0));
+    }
+
+    void getFilesTxtIndex() const {
+        // there is no files.txt in builddir
+        const std::shared_ptr<const AnalyzerInformation::FilesTxt> filesTxt = AnalyzerInformation::getFilesTxtIndex({"a.c", "src/a.c"}, filesTxtFileSettings());
+        ASSERT_EQUALS("builddir/a.a1", AnalyzerInformation::getAnalyzerInfoFile(filesTxt.get(), "builddir", "a.c", "", 0));
+        ASSERT_EQUALS("builddir/a.a2", AnalyzerInformation::getAnalyzerInfoFile(filesTxt.get(), "builddir", "./src/a.c", "", 0));
+        ASSERT_EQUALS("builddir/a.a3", AnalyzerInformation::getAnalyzerInfoFile(filesTxt.get(), "builddir", "a.c", "Debug", 0));
+        ASSERT_EQUALS("builddir/a.a4", AnalyzerInformation::getAnalyzerInfoFile(filesTxt.get(), "builddir", "a.c", "", 1));
+        ASSERT_EQUALS("builddir/b.c.analyzerinfo", AnalyzerInformation::getAnalyzerInfoFile(filesTxt.get(), "builddir", "b.c", "", 0));
     }
 
     void filesTextDuplicateFile() const {
