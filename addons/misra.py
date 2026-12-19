@@ -4913,15 +4913,16 @@ class MisraChecker:
             return loc1['file'] != loc2['file']
 
         def add_declaration(all_info, new_info, num1, num2):
-            declarations = all_info.setdefault(new_info['name'], [])
-            for info in declarations:
-                if not is_different_location(info, new_info):
-                    info['used'] = info['used'] or new_info['used']
-                    return
+            declarations = all_info.setdefault(new_info['name'], {})
+            key = (new_info['file'], new_info['line'])
+            info = declarations.get(key)
+            if info:
+                info['used'] = info['used'] or new_info['used']
+                return
             if declarations:
-                self.reportError(Location(declarations[0]), num1, num2)
+                self.reportError(Location(next(iter(declarations.values()))), num1, num2)
                 self.reportError(Location(new_info), num1, num2)
-            declarations.append(new_info)
+            declarations[key] = new_info
 
         def read_lines(filename):
             with open(filename, 'rt') as f:
@@ -4993,11 +4994,11 @@ class MisraChecker:
         except FileNotFoundError:
             return
 
-        unused_typedefs = [tdi for tdis in all_typedef_info.values() for tdi in tdis if not tdi['used']]
+        unused_typedefs = [tdi for tdis in all_typedef_info.values() for tdi in tdis.values() if not tdi['used']]
         for tdi in unused_typedefs:
             self.reportError(Location(tdi), 2, 3)
 
-        unused_tags = [tag for tags in all_tagname_info.values() for tag in tags if not tag['used']]
+        unused_tags = [tag for tags in all_tagname_info.values() for tag in tags.values() if not tag['used']]
         for tag in unused_tags:
             self.reportError(Location(tag), 2, 4)
 
