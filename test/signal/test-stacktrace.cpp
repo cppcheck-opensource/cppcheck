@@ -34,12 +34,27 @@
 {
     my_func_2();
 }
+
+// the demangled name of the following function is ~2400 characters long - longer than any
+// fixed-size buffer print_stacktrace() may use for it
+struct a_type_with_a_rather_long_name_for_the_demangler {};
+using t = a_type_with_a_rather_long_name_for_the_demangler;
+
+/*static*/ void my_func_with_a_long_name(t = {}, t = {}, t = {}, t = {}, t = {}, t = {}, t = {}, t = {}, // NOLINT(misc-use-internal-linkage)
+                                         t = {}, t = {}, t = {}, t = {}, t = {}, t = {}, t = {}, t = {},
+                                         t = {}, t = {}, t = {}, t = {}, t = {}, t = {}, t = {}, t = {},
+                                         t = {}, t = {}, t = {}, t = {}, t = {}, t = {}, t = {}, t = {},
+                                         t = {}, t = {}, t = {}, t = {}, t = {}, t = {}, t = {}, t = {},
+                                         t = {}, t = {}, t = {}, t = {}, t = {}, t = {}, t = {}, t = {})
+{
+    my_func();
+}
 #endif
 
 int main()
 {
 #ifdef USE_UNIX_BACKTRACE_SUPPORT
-    my_func();
+    my_func_with_a_long_name();
 
     return 0;
 #else
