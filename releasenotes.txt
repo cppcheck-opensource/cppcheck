@@ -16,7 +16,7 @@ C/C++ support:
   database after each deduction round instead of updating it incrementally (for debugging).
 
 GUI:
--
+- An error is now reported when an exclude path in the project does not match any file. To hide warnings in certain files, use suppressions instead.
 
 Suppressions:
 -
@@ -28,4 +28,4 @@ Infrastructure & dependencies:
 -
 
 Other:
--
+- An error is now reported when an ignore path given with -i (or an exclude path from a .cppcheck project) does not match any file. To hide warnings in certain files, use suppressions instead.
