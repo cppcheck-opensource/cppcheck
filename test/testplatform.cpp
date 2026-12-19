@@ -40,9 +40,15 @@ private:
         // TODO: test native and unspecified
         TEST_CASE(valid_config_file_1);
         TEST_CASE(valid_config_file_2);
-        TEST_CASE(valid_config_file_4);
         TEST_CASE(invalid_config_file_1);
         TEST_CASE(invalid_config_file_2);
+        TEST_CASE(invalid_config_file_3);
+        TEST_CASE(invalid_config_file_4);
+        TEST_CASE(invalid_config_file_5);
+        TEST_CASE(invalid_config_file_6);
+        TEST_CASE(invalid_config_file_7);
+        TEST_CASE(invalid_config_file_8);
+        TEST_CASE(invalid_config_file_unchanged);
         TEST_CASE(empty_elements);
         TEST_CASE(default_platform);
         TEST_CASE(limitsDefines);
@@ -323,9 +329,10 @@ private:
         TODO_ASSERT(!readPlatform(platform, xmldata));
     }
 
-    void valid_config_file_4() const {
-        // Valid platform configuration with all possible values specified and
-        // set to 0.
+    void invalid_config_file_3() const {
+        // Platform configuration with all possible values specified and set to 0.
+        // char_bit and the type sizes are used to calculate the bit widths of the
+        // types, so a value of 0 would result in a bit width of 0.
         constexpr char xmldata[] = "<?xml version=\"1.0\"?>\n"
                                    "<platform>\n"
                                    "  <windows>true</windows>\n"
@@ -346,26 +353,172 @@ private:
                                    "  </sizeof>\n"
                                    " </platform>";
         PlatformTest platform;
-        ASSERT(readPlatform(platform, xmldata));
-        ASSERT_EQUALS(Platform::Type::File, platform.type);
-        ASSERT(platform.isWindows());
-        ASSERT_EQUALS(0, platform.char_bit);
-        ASSERT_EQUALS('z', platform.defaultSign);
-        ASSERT_EQUALS(0, platform.sizeof_bool);
-        ASSERT_EQUALS(0, platform.sizeof_short);
-        ASSERT_EQUALS(0, platform.sizeof_int);
-        ASSERT_EQUALS(0, platform.sizeof_long);
-        ASSERT_EQUALS(0, platform.sizeof_long_long);
-        ASSERT_EQUALS(0, platform.sizeof_float);
-        ASSERT_EQUALS(0, platform.sizeof_double);
-        ASSERT_EQUALS(0, platform.sizeof_long_double);
-        ASSERT_EQUALS(0, platform.sizeof_pointer);
-        ASSERT_EQUALS(0, platform.sizeof_size_t);
-        ASSERT_EQUALS(0, platform.sizeof_wchar_t);
-        ASSERT_EQUALS(0, platform.short_bit);
-        ASSERT_EQUALS(0, platform.int_bit);
-        ASSERT_EQUALS(0, platform.long_bit);
-        ASSERT_EQUALS(0, platform.long_long_bit);
+        ASSERT(!readPlatform(platform, xmldata));
+    }
+
+    void invalid_config_file_4() const {
+        // The bit widths are stored in std::uint8_t, so a char_bit and sizeof
+        // combination whose product does not fit is rejected. Here int_bit would
+        // be 32 * 8 == 256 which is truncated to 0.
+        constexpr char xmldata[] = "<?xml version=\"1.0\"?>\n"
+                                   "<platform>\n"
+                                   "  <windows>false</windows>\n"
+                                   "  <char_bit>32</char_bit>\n"
+                                   "  <default-sign>signed</default-sign>\n"
+                                   "  <sizeof>\n"
+                                   "    <bool>1</bool>\n"
+                                   "    <short>2</short>\n"
+                                   "    <int>8</int>\n"
+                                   "    <long>8</long>\n"
+                                   "    <long-long>8</long-long>\n"
+                                   "    <float>4</float>\n"
+                                   "    <double>8</double>\n"
+                                   "    <long-double>8</long-double>\n"
+                                   "    <pointer>4</pointer>\n"
+                                   "    <size_t>4</size_t>\n"
+                                   "    <wchar_t>2</wchar_t>\n"
+                                   "  </sizeof>\n"
+                                   " </platform>";
+        PlatformTest platform;
+        ASSERT(!readPlatform(platform, xmldata));
+    }
+
+    void invalid_config_file_5() const {
+        // unsignedCharMax()/getLimitsDefines() evaluate max_value(char_bit + 1), and the
+        // parameter is a std::uint8_t, so the largest char_bit wraps to a width of 0 there.
+        constexpr char xmldata[] = "<?xml version=\"1.0\"?>\n"
+                                   "<platform>\n"
+                                   "  <windows>false</windows>\n"
+                                   "  <char_bit>255</char_bit>\n"
+                                   "  <default-sign>signed</default-sign>\n"
+                                   "  <sizeof>\n"
+                                   "    <bool>1</bool>\n"
+                                   "    <short>1</short>\n"
+                                   "    <int>1</int>\n"
+                                   "    <long>1</long>\n"
+                                   "    <long-long>1</long-long>\n"
+                                   "    <float>1</float>\n"
+                                   "    <double>1</double>\n"
+                                   "    <long-double>1</long-double>\n"
+                                   "    <pointer>1</pointer>\n"
+                                   "    <size_t>1</size_t>\n"
+                                   "    <wchar_t>1</wchar_t>\n"
+                                   "  </sizeof>\n"
+                                   " </platform>";
+        PlatformTest platform;
+        ASSERT(!readPlatform(platform, xmldata));
+    }
+
+    void invalid_config_file_6() const {
+        // getLimitsDefines() evaluates max_value(short_bit + 1) for USHRT_MAX, and the
+        // parameter is a std::uint8_t, so a short width of 255 wraps to 0 there.
+        constexpr char xmldata[] = "<?xml version=\"1.0\"?>\n"
+                                   "<platform>\n"
+                                   "  <windows>false</windows>\n"
+                                   "  <char_bit>85</char_bit>\n"
+                                   "  <default-sign>signed</default-sign>\n"
+                                   "  <sizeof>\n"
+                                   "    <bool>1</bool>\n"
+                                   "    <short>3</short>\n"
+                                   "    <int>1</int>\n"
+                                   "    <long>1</long>\n"
+                                   "    <long-long>1</long-long>\n"
+                                   "    <float>1</float>\n"
+                                   "    <double>1</double>\n"
+                                   "    <long-double>1</long-double>\n"
+                                   "    <pointer>1</pointer>\n"
+                                   "    <size_t>1</size_t>\n"
+                                   "    <wchar_t>1</wchar_t>\n"
+                                   "  </sizeof>\n"
+                                   " </platform>";
+        PlatformTest platform;
+        ASSERT(!readPlatform(platform, xmldata));
+    }
+
+    void invalid_config_file_7() const {
+        // The same for max_value(int_bit + 1), which getLimitsDefines() uses for UINT_MAX.
+        constexpr char xmldata[] = "<?xml version=\"1.0\"?>\n"
+                                   "<platform>\n"
+                                   "  <windows>false</windows>\n"
+                                   "  <char_bit>1</char_bit>\n"
+                                   "  <default-sign>signed</default-sign>\n"
+                                   "  <sizeof>\n"
+                                   "    <bool>1</bool>\n"
+                                   "    <short>1</short>\n"
+                                   "    <int>255</int>\n"
+                                   "    <long>255</long>\n"
+                                   "    <long-long>255</long-long>\n"
+                                   "    <float>1</float>\n"
+                                   "    <double>1</double>\n"
+                                   "    <long-double>1</long-double>\n"
+                                   "    <pointer>1</pointer>\n"
+                                   "    <size_t>1</size_t>\n"
+                                   "    <wchar_t>1</wchar_t>\n"
+                                   "  </sizeof>\n"
+                                   " </platform>";
+        PlatformTest platform;
+        ASSERT(!readPlatform(platform, xmldata));
+    }
+
+    void invalid_config_file_8() const {
+        // char_bit * sizeof is computed in 64 bits: the size is only limited to UINT_MAX,
+        // so 8 * 536870912 == 2^32 would wrap to 0 in a 32 bit std::size_t and pass the check.
+        constexpr char xmldata[] = "<?xml version=\"1.0\"?>\n"
+                                   "<platform>\n"
+                                   "  <windows>false</windows>\n"
+                                   "  <char_bit>8</char_bit>\n"
+                                   "  <default-sign>signed</default-sign>\n"
+                                   "  <sizeof>\n"
+                                   "    <bool>1</bool>\n"
+                                   "    <short>2</short>\n"
+                                   "    <int>536870912</int>\n"
+                                   "    <long>4</long>\n"
+                                   "    <long-long>8</long-long>\n"
+                                   "    <float>4</float>\n"
+                                   "    <double>8</double>\n"
+                                   "    <long-double>8</long-double>\n"
+                                   "    <pointer>4</pointer>\n"
+                                   "    <size_t>4</size_t>\n"
+                                   "    <wchar_t>2</wchar_t>\n"
+                                   "  </sizeof>\n"
+                                   " </platform>";
+        PlatformTest platform;
+        ASSERT(!readPlatform(platform, xmldata));
+    }
+
+    void invalid_config_file_unchanged() const {
+        // A rejected file must not leave the values it read behind - gui/mainwindow.cpp
+        // ignores the return value of loadFromFile(). Here int_bit would be 0 and
+        // long_bit would be 8 * 40 == 320 truncated to 64.
+        constexpr char xmldata[] = "<?xml version=\"1.0\"?>\n"
+                                   "<platform>\n"
+                                   "  <windows>true</windows>\n"
+                                   "  <char_bit>8</char_bit>\n"
+                                   "  <default-sign>unsigned</default-sign>\n"
+                                   "  <sizeof>\n"
+                                   "    <bool>1</bool>\n"
+                                   "    <short>2</short>\n"
+                                   "    <int>0</int>\n"
+                                   "    <long>40</long>\n"
+                                   "    <long-long>8</long-long>\n"
+                                   "    <float>4</float>\n"
+                                   "    <double>8</double>\n"
+                                   "    <long-double>8</long-double>\n"
+                                   "    <pointer>8</pointer>\n"
+                                   "    <size_t>8</size_t>\n"
+                                   "    <wchar_t>4</wchar_t>\n"
+                                   "  </sizeof>\n"
+                                   " </platform>";
+        PlatformTest platform;
+        const PlatformTest unchanged;
+        ASSERT(!readPlatform(platform, xmldata));
+        ASSERT_EQUALS(Platform::Type::Native, platform.type);
+        ASSERT(!platform.isWindows());
+        ASSERT_EQUALS(unchanged.defaultSign, platform.defaultSign);
+        ASSERT_EQUALS(unchanged.sizeof_int, platform.sizeof_int);
+        ASSERT_EQUALS(unchanged.sizeof_long, platform.sizeof_long);
+        ASSERT_EQUALS(static_cast<int>(unchanged.int_bit), static_cast<int>(platform.int_bit));
+        ASSERT_EQUALS(static_cast<int>(unchanged.long_bit), static_cast<int>(platform.long_bit));
     }
 
     void invalid_config_file_1() const {
