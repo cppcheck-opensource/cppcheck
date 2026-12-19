@@ -1173,6 +1173,99 @@ private:
                      "  </function>\n"
                      "</def>",
                      Library::ErrorCode::BAD_ATTRIBUTE_VALUE);
+
+        // integer attributes which are not an integer or do not fit the type they are read into
+        LOADLIBERROR("<?xml version=\"1.0\"?>\n"
+                     "<def>\n"
+                     "  <reflection>\n"
+                     "    <call arg=\"X\">foo</call>\n"
+                     "  </reflection>\n"
+                     "</def>",
+                     Library::ErrorCode::BAD_ATTRIBUTE_VALUE);
+
+        LOADLIBERROR("<?xml version=\"1.0\"?>\n"
+                     "<def>\n"
+                     "  <markup ext=\".c\" reporterrors=\"false\">\n"
+                     "    <codeblocks>\n"
+                     "      <structure start=\"{\" end=\"}\" offset=\"X\"/>\n"
+                     "    </codeblocks>\n"
+                     "  </markup>\n"
+                     "</def>",
+                     Library::ErrorCode::BAD_ATTRIBUTE_VALUE);
+
+        LOADLIBERROR("<?xml version=\"1.0\"?>\n"
+                     "<def>\n"
+                     "  <container id=\"C\" startPattern=\"C &lt;\">\n"
+                     "    <size templateParameter=\"X\"/>\n"
+                     "  </container>\n"
+                     "</def>",
+                     Library::ErrorCode::BAD_ATTRIBUTE_VALUE);
+
+        LOADLIBERROR("<?xml version=\"1.0\"?>\n"
+                     "<def>\n"
+                     "  <container id=\"C\" startPattern=\"C &lt;\">\n"
+                     "    <type templateParameter=\"2147483648\"/>\n"
+                     "  </container>\n"
+                     "</def>",
+                     Library::ErrorCode::BAD_ATTRIBUTE_VALUE);
+
+        // the member nodes of <rangeItemRecordType> are read from the <container> element, so the
+        // bad templateParameter is placed there
+        LOADLIBERROR("<?xml version=\"1.0\"?>\n"
+                     "<def>\n"
+                     "  <container id=\"C\" startPattern=\"C &lt;\">\n"
+                     "    <rangeItemRecordType/>\n"
+                     "    <member name=\"first\" templateParameter=\"X\"/>\n"
+                     "  </container>\n"
+                     "</def>",
+                     Library::ErrorCode::BAD_ATTRIBUTE_VALUE);
+
+        LOADLIBERROR("<?xml version=\"1.0\"?>\n"
+                     "<def>\n"
+                     "  <podtype name=\"t\" size=\"X\"/>\n"
+                     "</def>",
+                     Library::ErrorCode::BAD_ATTRIBUTE_VALUE);
+
+        // negative size for the unsigned PodType::size
+        LOADLIBERROR("<?xml version=\"1.0\"?>\n"
+                     "<def>\n"
+                     "  <podtype name=\"t\" size=\"-1\"/>\n"
+                     "</def>",
+                     Library::ErrorCode::BAD_ATTRIBUTE_VALUE);
+
+        LOADLIBERROR("<?xml version=\"1.0\"?>\n"
+                     "<def>\n"
+                     "  <function name=\"foo\">\n"
+                     "    <returnValue container=\"X\"/>\n"
+                     "  </function>\n"
+                     "</def>",
+                     Library::ErrorCode::BAD_ATTRIBUTE_VALUE);
+
+        LOADLIBERROR("<?xml version=\"1.0\"?>\n"
+                     "<def>\n"
+                     "  <function name=\"foo\">\n"
+                     "    <arg nr=\"X\"/>\n"
+                     "  </function>\n"
+                     "</def>",
+                     Library::ErrorCode::BAD_ATTRIBUTE_VALUE);
+
+        LOADLIBERROR("<?xml version=\"1.0\"?>\n"
+                     "<def>\n"
+                     "  <function name=\"foo\">\n"
+                     "    <arg nr=\"1\" direction=\"in\" indirect=\"X\"/>\n"
+                     "  </function>\n"
+                     "</def>",
+                     Library::ErrorCode::BAD_ATTRIBUTE_VALUE);
+
+        LOADLIBERROR("<?xml version=\"1.0\"?>\n"
+                     "<def>\n"
+                     "  <function name=\"foo\">\n"
+                     "    <arg nr=\"1\">\n"
+                     "      <not-uninit indirect=\"X\"/>\n"
+                     "    </arg>\n"
+                     "  </function>\n"
+                     "</def>",
+                     Library::ErrorCode::BAD_ATTRIBUTE_VALUE);
     }
 
     void loadLibCombinations() const {
