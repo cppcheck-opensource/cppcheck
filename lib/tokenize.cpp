@@ -9595,7 +9595,8 @@ void Tokenizer::findGarbageCode() const
             syntaxError(tok);
         if (Token::Match(tok, "%comp% {") && (!cpp || tok->str() != ">"))
             syntaxError(tok);
-        if (Token::Match(tok, "] %name%") && (!cpp || !(tok->tokAt(1)->isKeyword() || (tok->tokAt(-1) && Token::simpleMatch(tok->tokAt(-2), "delete ["))))) {
+        if (Token::Match(tok, "] %name%") &&
+            (!cpp || !(tok->tokAt(1)->isKeyword() || Token::Match(tok->next(), "override|final") || (tok->tokAt(-1) && Token::simpleMatch(tok->tokAt(-2), "delete ["))))) {
             if (tok->next()->isUpperCaseName())
                 unknownMacroError(tok->next());
             else
@@ -9807,7 +9808,11 @@ void Tokenizer::simplifyFunctionTryCatch()
         if (!Token::Match(tok, "try {|:"))
             continue;
         const Token* par = tok->previous();
-        while (par && !Token::Match(par, "[);]")) {
+        while (par) {
+            if (par->link() && par->str() == ")" && !Token::Match(par->link(), "( [&*] )"))
+                break;
+            if (par->str() == ";")
+                break;
             if (par->str() == ">") {
                 if (const Token* ob = par->findOpeningBracket()) {
                     par = ob;
