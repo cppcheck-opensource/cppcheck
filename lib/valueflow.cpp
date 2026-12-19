@@ -122,6 +122,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -1041,9 +1042,15 @@ static bool isSameToken(const Token* tok1, const Token* tok2)
     return false;
 }
 
-static void valueFlowImpossibleValues(TokenList& tokenList, const Settings& settings)
+static void valueFlowImpossibleValues(TokenList& tokenList, const Settings& settings, const std::set<const Scope*>& unchangedFunctions)
 {
     for (Token* tok = tokenList.front(); tok; tok = tok->next()) {
+        // Skip functions where no value changed in the previous iteration
+        if (!unchangedFunctions.empty() && tok->str() == "{" && tok->scope() && tok->scope()->bodyStart == tok &&
+            unchangedFunctions.count(tok->scope())) {
+            tok = tok->link();
+            continue;
+        }
         if (tok->hasKnownIntValue())
             continue;
         if (Token::Match(tok, "%bool%"))
@@ -5302,7 +5309,11 @@ static bool valueFlowForLoop2(const Token *tok,
 
     memory1.swap(startMemory);
     if (!error) {
-        memory2.swap(endMemory);
+        // When the limit of iterations was reached because only the loop body changes the condition,
+        // the last iteration is not known either
+        const Token* bodyStart = tok->linkAt(1)->next();
+        if (result == 0 || !findExpressionChanged(secondExpression, bodyStart, bodyStart->link(), settings))
+            memory2.swap(endMemory);
         // The state after the loop is only known when the condition became false. When the limit of
         // iterations was reached the loop runs on, or exits later in a state that is not known.
         if (result == 0)
@@ -7349,6 +7360,8 @@ struct ValueFlowState {
     RefThunk<ErrorLogger> errorLogger;
     RefThunk<const Settings> settings;
     std::set<const Scope*> skippedFunctions;
+    // Functions where no value changed in the previous iteration
+    std::set<const Scope*> unchangedFunctions;
 };
 
 struct ValueFlowPass {
@@ -7380,12 +7393,30 @@ struct ValueFlowPassRunner {
         });
     }
 
-    bool run(std::initializer_list<ValuePtr<ValueFlowPass>> passes) const
+    bool run(std::initializer_list<ValuePtr<ValueFlowPass>> passes)
     {
         std::size_t values = 0;
         std::size_t n = state.settings().vfOptions.maxIterations;
         const bool doProgress = state.settings().reportProgress >= 0;
+        // A function where no value changed in the previous iteration is skipped in the next iteration
+        const std::set<const Scope*> skippedFunctions = state.skippedFunctions;
+        std::vector<std::size_t> functionValues = getFunctionValues();
+        bool first = true;
         while (n > 0 && values != getTotalValues()) {
+            if (!first) {
+                std::vector<std::size_t> newFunctionValues = getFunctionValues();
+                state.skippedFunctions = skippedFunctions;
+                state.unchangedFunctions.clear();
+                const std::vector<const Scope*>& functionScopes = state.symboldatabase().functionScopes;
+                for (std::size_t i = 0; i < functionScopes.size(); ++i) {
+                    if (newFunctionValues[i] == functionValues[i]) {
+                        state.skippedFunctions.insert(functionScopes[i]);
+                        state.unchangedFunctions.insert(functionScopes[i]);
+                    }
+                }
+                functionValues = std::move(newFunctionValues);
+            }
+            first = false;
             values = getTotalValues();
             const std::size_t passnum = state.settings().vfOptions.maxIterations - n + 1;
             const std::string passnum_s = std::to_string(passnum);
@@ -7398,6 +7429,8 @@ struct ValueFlowPassRunner {
                 return true;
             --n;
         }
+        state.skippedFunctions = skippedFunctions;
+        state.unchangedFunctions.clear();
         if (state.settings().debugwarnings) {
             if (n == 0 && values != getTotalValues()) {
                 ErrorMessage::FileLocation loc(state.tokenlist().getFiles()[0], 0, 0);
@@ -7434,6 +7467,73 @@ struct ValueFlowPassRunner {
             pass->run(state);
         }
         return false;
+    }
+
+    static std::size_t hashValue(const ValueFlow::Value& v)
+    {
+        auto h = static_cast<std::size_t>(v.valueType);
+        const auto combine = [&h](std::size_t x) {
+            h ^= x + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+        };
+        // only the members that are used for the value type, see Value::equalValue
+        switch (v.valueType) {
+        case ValueFlow::Value::ValueType::INT:
+        case ValueFlow::Value::ValueType::CONTAINER_SIZE:
+        case ValueFlow::Value::ValueType::BUFFER_SIZE:
+        case ValueFlow::Value::ValueType::ITERATOR_START:
+        case ValueFlow::Value::ValueType::ITERATOR_END:
+            combine(std::hash<MathLib::bigint>{}(v.intvalue));
+            break;
+        case ValueFlow::Value::ValueType::TOK:
+            combine(std::hash<const Token*>{}(v.tokvalue));
+            break;
+        case ValueFlow::Value::ValueType::FLOAT:
+            combine(std::hash<double>{}(v.floatValue));
+            break;
+        case ValueFlow::Value::ValueType::MOVED:
+            combine(static_cast<std::size_t>(v.moveKind));
+            break;
+        case ValueFlow::Value::ValueType::UNINIT:
+            break;
+        case ValueFlow::Value::ValueType::LIFETIME:
+            combine(std::hash<const Token*>{}(v.tokvalue));
+            combine(static_cast<std::size_t>(v.lifetimeKind));
+            combine(static_cast<std::size_t>(v.lifetimeScope));
+            break;
+        case ValueFlow::Value::ValueType::SYMBOLIC:
+            combine(std::hash<const Token*>{}(v.tokvalue));
+            combine(std::hash<MathLib::bigint>{}(v.intvalue));
+            break;
+        }
+        combine(static_cast<std::size_t>(v.valueKind));
+        combine(static_cast<std::size_t>(v.bound));
+        combine(std::hash<const Token*>{}(v.condition));
+        combine(std::hash<MathLib::bigint>{}(v.varvalue));
+        combine(std::hash<MathLib::bigint>{}(v.path));
+        combine(v.varId);
+        combine(static_cast<std::size_t>(v.conditional));
+        return h;
+    }
+
+    // Hash of the values in each function scope (same order as symboldatabase.functionScopes)
+    std::vector<std::size_t> getFunctionValues() const
+    {
+        const std::vector<const Scope*>& functionScopes = state.symboldatabase().functionScopes;
+        std::vector<std::size_t> result(functionScopes.size());
+        for (std::size_t i = 0; i < functionScopes.size(); ++i) {
+            const Scope* scope = functionScopes[i];
+            if (!scope->bodyStart)
+                continue;
+            std::size_t h = 0;
+            for (const Token* tok = scope->bodyStart; tok != scope->bodyEnd; tok = tok->next()) {
+                const std::size_t tokHash = (2 * reinterpret_cast<std::uintptr_t>(tok)) + 1;
+                h = std::accumulate(tok->values().cbegin(), tok->values().cend(), h, [&](std::size_t sum, const ValueFlow::Value& v) {
+                    return sum + (hashValue(v) * tokHash);
+                });
+            }
+            result[i] = h;
+        }
+        return result;
     }
 
     std::size_t getTotalValues() const
@@ -7503,7 +7603,7 @@ struct ValueFlowPassAdaptor : ValueFlowPass {
     }
     void run(const ValueFlowState& state) const override
     {
-        mRun(state.tokenlist, state.symboldatabase, state.errorLogger, state.settings, state.skippedFunctions);
+        mRun(state.tokenlist, state.symboldatabase, state.errorLogger, state.settings, state.skippedFunctions, state.unchangedFunctions);
     }
     bool cpp() const override {
         return mCPP;
@@ -7523,12 +7623,14 @@ static ValueFlowPassAdaptor<F> makeValueFlowPassAdaptor(const char* name, bool c
                                 SymbolDatabase& symboldatabase,                                                        \
                                 ErrorLogger& errorLogger,                                                              \
                                 const Settings& settings,                                                              \
-                                const std::set<const Scope*>& skippedFunctions) {                                      \
+                                const std::set<const Scope*>& skippedFunctions,                                        \
+                                const std::set<const Scope*>& unchangedFunctions) {                                    \
         (void)tokenlist;                                                                      \
         (void)symboldatabase;                                                                 \
         (void)errorLogger;                                                                    \
         (void)settings;                                                                       \
         (void)skippedFunctions;                                                               \
+        (void)unchangedFunctions;                                                             \
         __VA_ARGS__;                                                                          \
     })
 
@@ -7578,7 +7680,7 @@ void ValueFlow::setValues(TokenList& tokenlist,
     });
 
     runner.run({
-        VFA(valueFlowImpossibleValues(tokenlist, settings)),
+        VFA(valueFlowImpossibleValues(tokenlist, settings, unchangedFunctions)),
         VFA(valueFlowSymbolicOperators(symboldatabase, settings)),
         VFA(valueFlowCondition(SymbolicConditionHandler{}, tokenlist, symboldatabase, errorLogger, settings, skippedFunctions)),
         VFA(valueFlowSymbolicInfer(symboldatabase, settings)),

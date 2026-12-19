@@ -287,6 +287,8 @@ void CheckFunctionsImpl::checkIgnoredReturnValue()
 
             const Token *parent = tok->next()->astParent();
             while (Token::Match(parent, "%cop%")) {
+                if (Token::Match(parent, "&&|%oror%") && precedes(tok, parent)) // lhs determines if rhs is evaluated
+                    break;
                 if (Token::Match(parent, "<<|>>|*") && !parent->astParent())
                     break;
                 parent = parent->astParent();

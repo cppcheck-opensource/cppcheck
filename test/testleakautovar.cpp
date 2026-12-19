@@ -713,6 +713,15 @@ private:
               "    p->f();\n"
               "}\n", dinit(CheckOptions, $.cpp = true));
         ASSERT_EQUALS("[test.cpp:9:1]: (error) Memory leak: p [memleak]\n", errout_str());
+
+        check("struct S { int (*cb)(int); };\n" // a pointer to a function or to a member is a primitive member
+              "struct T { int S::*pm; };\n"
+              "void f() {\n"
+              "    S* s = new S;\n"
+              "    T* t = new T;\n"
+              "}\n", dinit(CheckOptions, $.cpp = true));
+        ASSERT_EQUALS("[test.cpp:6:1]: (error) Memory leak: s [memleak]\n"
+                      "[test.cpp:6:1]: (error) Memory leak: t [memleak]\n", errout_str());
     }
 
     void realloc1() {
@@ -2485,6 +2494,19 @@ private:
         check("void f() {\n"
               "    char *cPtr = new (buf) char[100];\n"
               "}\n", dinit(CheckOptions, $.cpp = true));
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct H { explicit H(int); H* next; };\n" // placement new in an allocated buffer
+              "struct M {\n"
+              "    H* list;\n"
+              "    H* create(int size) {\n"
+              "        unsigned char* buf = new unsigned char[size + sizeof(H)];\n"
+              "        H* h = new (buf) H(size);\n"
+              "        h->next = list;\n"
+              "        list = h;\n"
+              "        return list;\n"
+              "    }\n"
+              "};\n", dinit(CheckOptions, $.cpp = true));
         ASSERT_EQUALS("", errout_str());
 
         check("void f() {\n"

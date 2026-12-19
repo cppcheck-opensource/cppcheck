@@ -2269,11 +2269,15 @@ void CheckClassImpl::thisSubtraction()
 
     const Token *tok = mTokenizer->tokens();
     for (;;) {
-        tok = Token::findmatch(tok, "this - %name%");
+        tok = Token::findmatch(tok, "this - %name% !!::");
         if (!tok)
             break;
 
-        if (tok->strAt(-1) != "*")
+        // if x is a known variable that is not a member then "this->x" can't be intended
+        const Token* const rhs = tok->tokAt(2);
+        const Scope* const classScope = tok->valueType() ? tok->valueType()->typeScope : nullptr;
+        const bool isNotMember = rhs->variable() && classScope && !classScope->getVariable(rhs->str());
+        if (tok->strAt(-1) != "*" && !isNotMember)
             thisSubtractionError(tok);
 
         tok = tok->next();
@@ -2599,7 +2603,7 @@ bool CheckClassImpl::checkConstFunc(const Scope *scope, const Function *func, Me
         if (Token::simpleMatch(tok, "this"))
             tok = getFuncTokFromThis(tok);
         bool isReturn = false;
-        if ((Token::Match(tok, "%name% (|{") || (isReturn = Token::simpleMatch(tok->astParent(), "return {"))) && !tok->isStandardType() && !tok->isKeyword()) {
+        if ((Token::Match(tok, "%name% (|{") || (isReturn = Token::simpleMatch(tok->astParent(), "return {"))) && !tok->isStandardType() && (!tok->isKeyword() || tok->str() == "new")) {
             if (isReturn)
                 tok = tok->astParent();
             return tok;
@@ -3605,6 +3609,8 @@ static const Variable* getSingleReturnVar(const Scope* scope) {
         while (Token::Match(top, "[[.]"))
             top = top->astOperand1();
         if (!Token::Match(top, "%var%"))
+            return nullptr;
+        if (top->variable() && top->variable()->isArgument())
             return nullptr;
         tok = tok->astOperand2();
     }

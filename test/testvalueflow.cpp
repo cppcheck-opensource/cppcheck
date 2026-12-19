@@ -1148,8 +1148,17 @@ private:
         ASSERT_EQUALS(0, valueOfTok("3 <= (a ? b : 2);\n", "<=").intvalue);
 
         ASSERT_EQUALS(1, valueOfTok("(UNKNOWN_TYPE)1;\n","(").intvalue);
+        ASSERT_EQUALS(2, valueOfTok("x = static_cast<int>((void)0, 2);\n", ", 2").intvalue); // #15359 comma is not a function call
         ASSERT(tokenValues("(UNKNOWN_TYPE)1000;\n","(").empty()); // don't know if there is truncation, sign extension
         ASSERT_EQUALS(255, valueOfTok("(unsigned char)~0;\n", "(").intvalue);
+        {
+            // #15351 - plain char is signed or unsigned depending on the platform
+            Settings s = settingsBuilder(settings).platform(Platform::Type::Unix64).build();
+            ASSERT_EQUALS(-65, valueOfTok("x = (char)0xbf;\n", "( char", &s).intvalue);
+            ASSERT_EQUALS(65, valueOfTok("x = (char)0x41;\n", "( char", &s).intvalue);
+            s.platform.defaultSign = 'u';
+            ASSERT_EQUALS(191, valueOfTok("x = (char)0xbf;\n", "( char", &s).intvalue);
+        }
         ASSERT_EQUALS(0, valueOfTok("(int)0;\n", "(").intvalue);
         ASSERT_EQUALS(3, valueOfTok("(int)(1+2);\n", "(").intvalue);
         ASSERT_EQUALS(0, valueOfTok("(UNKNOWN_TYPE*)0;\n","(").intvalue);

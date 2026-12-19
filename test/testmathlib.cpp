@@ -589,6 +589,16 @@ private:
             tok->str("invalid");
             ASSERT_THROW_INTERNAL_EQUALS(MathLib::toBigUNumber(tok), INTERNAL, "Internal Error. MathLib::toBigUNumber: invalid_argument: invalid");
             ASSERT_THROW_INTERNAL_EQUALS(MathLib::toBigUNumber("invalid", tok), INTERNAL, "Internal Error. MathLib::toBigUNumber: invalid_argument: invalid");
+
+            // the error location is the token (#13488)
+            tok->str("0x10000000000000000");
+            try {
+                (void)MathLib::toBigUNumber(tok);
+                assertThrowFail(__FILE__, __LINE__);
+            } catch (const InternalError &e) {
+                ASSERT_EQUALS("Internal Error. MathLib::toBigUNumber: out_of_range: 0x10000000000000000", e.errorMessage);
+                ASSERT(e.token == tok);
+            }
             TokenList::deleteTokens(tok);
         }
 

@@ -580,8 +580,13 @@ void CheckAutoVariablesImpl::checkVarLifetimeScope(const Token * start, const To
             for (const ValueFlow::LifetimeToken& lt : ValueFlow::getLifetimeTokens(tok, mSettings, true)) {
                 if (!printInconclusive && lt.inconclusive)
                     continue;
-                const Variable* var = lt.token->variable();
+                const Token* varTok = lt.token;
+                while (varTok->isCast() && varTok->valueType() && varTok->valueType()->reference != Reference::None)
+                    varTok = varTok->isBinaryOp() ? varTok->astOperand2() : varTok->astOperand1();
+                const Variable* var = varTok->variable();
                 if (var && !var->isGlobal() && !var->isStatic() && !var->isReference() && !var->isRValueReference() &&
+                    (var->isPointer() || (var->valueType() && var->valueType()->type != ValueType::UNKNOWN_TYPE) ||
+                     (var->type() && var->type() == scope->function->retType)) &&
                     isInScope(var->nameToken(), tok->scope())) {
                     errorReturnReference(tok, lt.errorPath, lt.inconclusive);
                     break;

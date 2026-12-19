@@ -281,6 +281,7 @@ private:
         TEST_CASE(terminateStrncpy3);
         TEST_CASE(terminateStrncpy4);
         TEST_CASE(terminateStrncpy5); // #9944
+        TEST_CASE(terminateStrncpy6); // #15356
         TEST_CASE(terminateStrncpy_handle_addr_of_var); // #7570
         TEST_CASE(recursive_long_time);
 
@@ -2708,6 +2709,29 @@ private:
               "    }\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:4:14]: (error) Array 'a[10]' accessed at index 9998, which is out of bounds. [arrayIndexOutOfBounds]\n", errout_str());
+
+        check("int f() {\n"
+              "    const char s[] = \"abc\";\n"
+              "    int n = 0;\n"
+              "    for (int i = 0, done = 0; done == 0; i++) {\n"
+              "        if (s[i] == '\\0')\n"
+              "            done = 1;\n"
+              "        else\n"
+              "            n++;\n"
+              "    }\n"
+              "    return n;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f() {\n"
+              "    int a[10];\n"
+              "    for (int i = 0, done = 0; done == 0; i++) {\n"
+              "        a[i] = 0;\n"
+              "        if (i == 9)\n"
+              "            done = 1;\n"
+              "    }\n"
+              "}\n");
+        TODO_ASSERT_EQUALS("", "[test.cpp:5:15] -> [test.cpp:4:10]: (warning) Either the condition 'i==9' is redundant or the array 'a[10]' is accessed at index 10, which is out of bounds. [arrayIndexOutOfBoundsCond]\n", errout_str());
     }
 
     void array_index_for_neq() {
@@ -5205,6 +5229,42 @@ private:
     }
     // extracttests.enable
 
+    void terminateStrncpy6() { // #15356
+        check("struct O { char desc[256]; };\n"
+              "void f(const char* s) {\n"
+              "    struct O o;\n"
+              "    strncpy(&o.desc[0], s, 256);\n"
+              "    o.desc[255] = '\\0';\n"
+              "    puts(o.desc);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct O { char desc[256]; };\n"
+              "void f(const char* s) {\n"
+              "    struct O o;\n"
+              "    strncpy(&o.desc[0], s, 256);\n"
+              "    puts(o.desc);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:5]: (warning, inconclusive) The buffer '&o.desc[0]' may not be null-terminated after the call to strncpy(). [terminateStrncpy]\n", errout_str());
+
+        check("void f(const char* s) {\n"
+              "    char buf[20];\n"
+              "    strncpy(&buf[10], s, 10);\n"
+              "    buf[19] = '\\0';\n"
+              "    puts(buf);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct O { char desc[256]; };\n"
+              "void f(const char* s) {\n"
+              "    struct O o;\n"
+              "    strncpy(&o.desc[10], s, 246);\n"
+              "    o.desc[255] = '\\0';\n"
+              "    puts(o.desc);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+    }
+
     void terminateStrncpy_handle_addr_of_var() { // #7570
         check("void foo() {\n"
               "  char c[6];\n"
@@ -6254,6 +6314,30 @@ private:
               "    g(q);\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("void f(int n, int s) {\n" // #15353
+              "    std::vector<double> vals(n * s);\n"
+              "    std::vector<double*> rows(n);\n"
+              "    for (int i = 0; i < n; i++)\n"
+              "        rows[i] = &vals[i * s];\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct M { std::vector<double> entries; };\n" // #15353
+              "void use(double);\n"
+              "void f(M& m, int n) {\n"
+              "    auto it = m.entries.begin();\n"
+              "    for (int j = 0; j < n; ++j)\n"
+              "        use(it[j]);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("int f() {\n" // #15353 - pointer to container
+              "    std::vector<int> v;\n"
+              "    std::vector<int>* p = &v;\n"
+              "    return p[1][0];\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:3:27] -> [test.cpp:4:13]: (error) The address of variable 'v' is accessed at non-zero index. [objectIndex]\n", errout_str());
     }
 
     void checkPipeParameterSize() { // #3521

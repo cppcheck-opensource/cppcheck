@@ -1523,6 +1523,21 @@ private:
         ASSERT_EQUALS("[test.cpp:4:5]: (warning) Return value of function p_foo() is not used. [ignoredReturnValue]\n"
                       "[test.cpp:5:5]: (warning) Return value of function c_foo() is not used. [ignoredReturnValue]\n",
                       errout_str());
+
+        check("void f(const char* s) {\n" // #15392 - lhs of && and || is used
+              "    !strcmp(s, \"x\") || (err(1), 0);\n"
+              "    strcmp(s, \"x\") && (err(1), 0);\n"
+              "    strcmp(s, \"x\") == 0 && s[0] || (err(1), 0);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(int x, const char* s) {\n" // #15392 - rhs of && and || is not used
+              "    x && strcmp(s, \"x\");\n"
+              "    x || !strcmp(s, \"x\");\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:2:10]: (warning) Return value of function strcmp() is not used. [ignoredReturnValue]\n"
+                      "[test.cpp:3:11]: (warning) Return value of function strcmp() is not used. [ignoredReturnValue]\n",
+                      errout_str());
     }
 
     void checkIgnoredErrorCode() {

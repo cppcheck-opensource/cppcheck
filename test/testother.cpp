@@ -286,6 +286,7 @@ private:
         TEST_CASE(doubleMoveMemberInitialization2);
         TEST_CASE(doubleMoveMemberInitialization3); // #9974
         TEST_CASE(doubleMoveMemberInitialization4);
+        TEST_CASE(moveInLoopBoolCondition);
         TEST_CASE(moveAndAssign1);
         TEST_CASE(moveAndAssign2);
         TEST_CASE(moveAssignMoveAssign);
@@ -1007,6 +1008,15 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
+        // #15354 - unary operator
+        check("double f() { return -(1.0 / 0.0); }\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("double f() { return +(1.0 / 0.0); }\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("double f(double x) { return -(1.0 / 0.0) + x; }\n");
+        ASSERT_EQUALS("[test.cpp:1:35]: (style) Using NaN/Inf in a computation. [nanInArithmeticExpression]\n", errout_str());
     }
 
     void varScope1() {
@@ -4116,6 +4126,26 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
+        check("void f(osg::Matrix& m) {\n" // operator called by name on an unknown type
+              "    m.operator()(0, 1) = 1.0f;\n"
+              "}\n"
+              "void g(osg::Matrix& m) {\n"
+              "    m.operator+=(1);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("template<class T, class Op>\n" // operator called by name with explicit template arguments
+              "struct S {\n"
+              "    static void f(Op& op) {\n"
+              "        op.template operator()<T>(1);\n"
+              "    }\n"
+              "};\n"
+              "struct A;\n"
+              "void g(A& a) {\n"
+              "    a.template operator()<int>(1);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
         check("int f(int& t) {\n" // #11713
               "    return 0;\n"
               "}\n");
@@ -4966,7 +4996,8 @@ private:
               "    int i = 0;\n"
               "    return [](int* p) { return *p; }(&i);\n"
               "}\n");
-        ASSERT_EQUALS("[test.cpp:3:20]: (style) Parameter 'p' can be declared as pointer to const [constParameterPointer]\n", errout_str());
+        ASSERT_EQUALS("[test.cpp:3:20]: (style) Parameter 'p' can be declared as pointer to const [constParameterPointer]\n",
+                      errout_str());
 
         check("struct S {\n" // #14571
               "    char* c;\n"
@@ -5095,6 +5126,32 @@ private:
                "}\n");
         ASSERT_EQUALS("[test.cpp:3:8]: (style) Parameter 'p' can be declared as pointer to const [constParameterPointer]\n"
                       "[test.cpp:3:8]: (style) Parameter 'q' can be declared as pointer to const [constParameterPointer]\n",
+                      errout_str());
+
+        check("void f(int* p, U n) {\n" // #15226
+              "    g(*(p + n));\n"
+              "}\n"
+              "U g(int* p, int n) {\n"
+              "    return *(p + n);\n"
+              "}\n"
+              "auto h1(int* p) {\n"
+              "    return *p;\n"
+              "}\n"
+              "void h2(int* p) {\n"
+              "    g(h() + *p);\n"
+              "}\n"
+              "void h3(int* p) {\n"
+              "    int* q = p;\n"
+              "    g(h() - *q);\n"
+              "}\n"
+              "void h4(int* p, int* q) {\n"
+              "    g(p - q);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:7:14]: (style) Parameter 'p' can be declared as pointer to const [constParameterPointer]\n"
+                      "[test.cpp:10:14]: (style) Parameter 'p' can be declared as pointer to const [constParameterPointer]\n"
+                      "[test.cpp:14:10]: (style) Variable 'q' can be declared as pointer to const [constVariablePointer]\n"
+                      "[test.cpp:17:14]: (style) Parameter 'p' can be declared as pointer to const [constParameterPointer]\n"
+                      "[test.cpp:17:22]: (style) Parameter 'q' can be declared as pointer to const [constParameterPointer]\n",
                       errout_str());
     }
 
@@ -9073,6 +9130,20 @@ private:
               "    return true;\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("void f(unsigned int x, unsigned int y, unsigned int z) {\n" // #15342
+              "    x |= -x;\n"
+              "    y &= -y;\n"
+              "    z ^= -z;\n"
+              "    g(x, y, z);\n"
+              "}");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(bool x) {\n"
+              "    x |= !x;\n"
+              "    g(x);\n"
+              "}");
+        ASSERT_EQUALS("[test.cpp:2:7]: (style) Opposite expression on both sides of '|='. [oppositeExpression]\n", errout_str());
     }
 
     void duplicateVarExpression() {
@@ -9763,6 +9834,15 @@ private:
               "void g() {\n"
               "    f<uint32_t>(0);\n"
               "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // template parameter type is deduced as unsigned from the call
+        check("template<class T> bool pos(T x) { return x >= 0; }\n"
+              "void use() { unsigned u = 3; pos(u); }\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("template<class T> bool neg(T x) { return 0 <= x; }\n"
+              "void use() { unsigned u = 3; neg(u); }\n");
         ASSERT_EQUALS("", errout_str());
 
         // #13734
@@ -10690,6 +10770,12 @@ private:
               "    memset(a, false, 5);\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:3:5]: (portability, inconclusive) Array 'a' might be filled incompletely. Did you forget to multiply the size given to 'memset()' with 'sizeof(*a)'? [incompleteArrayFill]\n", errout_str());
+
+        check("void f() {\n" // #15345
+              "    bool a[5];\n"
+              "    memset(a, false, sizeof(a));\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
 
         check("void f() {\n"
               "    const int n = 5;"
@@ -13040,6 +13126,42 @@ private:
         ASSERT_EQUALS("[test.cpp:3:51]: (warning, inconclusive) Access of moved variable 'd'. [accessMoved]\n", errout_str());
     }
 
+    void moveInLoopBoolCondition() { // #15288
+        check("struct W { std::vector<int> v; W flip() const; };\n"
+              "W w[2];\n"
+              "void f(W m) {\n"
+              "    for (int i = 0; i < 2; i++) {\n"
+              "        const bool first = (i == 0);\n"
+              "        if (first) {\n"
+              "            w[i] = m.flip();\n"
+              "        } else {\n"
+              "            w[i] = std::move(m);\n"
+              "        }\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct W { std::vector<int> v; };\n"
+              "W w[2];\n"
+              "void f(W m) {\n"
+              "    for (int i = 0; i < 2; i++) {\n"
+              "        w[i] = std::move(m);\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:5:26]: (warning) Access of moved variable 'm'. [accessMoved]\n", errout_str());
+
+        // TODO: ProgramMemory should follow the symbolic value b==c when the condition is parsed
+        check("struct W { std::vector<int> v; W flip() const; };\n"
+              "W w[2];\n"
+              "void f(W m, bool c) {\n"
+              "    for (int i = 0; i < 2; i++) {\n"
+              "        const bool b = c;\n"
+              "        if (b) w[i] = std::move(m); else w[i] = m.flip();\n"
+              "    }\n"
+              "}\n");
+        TODO_ASSERT_EQUALS("[test.cpp:6:33]: (warning) Access of moved variable 'm'. [accessMoved]\n", "", errout_str());
+    }
+
     void moveAndAssign1() {
         check("A g(A a);\n"
               "void f() {\n"
@@ -13203,6 +13325,16 @@ private:
               "    g(*w);\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:5:10]: (style) Variable 'w' can be declared as pointer to const [constVariablePointer]\n", errout_str());
+
+        check("struct S { int a; };\n" // moving a pointer to a function or to a member copies it
+              "void h(int (*)(int));\n"
+              "int f(int (*cb)(int), const S& s, int S::*pm) {\n"
+              "    int (*c)(int) = std::move(cb);\n"
+              "    int S::*q = std::move(pm);\n"
+              "    h(std::move(cb));\n"
+              "    return cb(1) + c(2) + s.*pm + s.*q;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 
     void moveAndAddressOf() {
@@ -13906,6 +14038,17 @@ private:
               "    return s.a[0](x, 10);\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        // constructor call of a forward declared type, the comma is not a comma operator
+        check("class C;\n"
+              "struct S;\n"
+              "void g(const C&);\n"
+              "void h(const S&);\n"
+              "void f(int x) {\n"
+              "    g(C(x, 0));\n"
+              "    h(S(x, 1));\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 
     void knownArgumentHiddenVariableExpression() {
@@ -14159,6 +14302,60 @@ private:
               "    u.a = u.b = 0;\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("union U { int i; float f; };\n" // #15357
+              "int conv(float);\n"
+              "void foo(union U* u) {\n"
+              "    u->i = conv(u->f);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("union U { int i; float f; };\n"
+              "int conv(float);\n"
+              "void foo(union U* u) {\n"
+              "    u->i = u->f + conv(1.0f);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:10]: (error) Overlapping read/write of union is undefined behavior [overlappingWriteUnion]\n", errout_str());
+
+        check("union U { int i; float f; };\n"
+              "void foo(union U* u) {\n"
+              "    u->i = int(u->f);\n"
+              "    u->i = int32_t(u->f);\n"
+              "    u->i = std::int32_t(u->f);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:3:10]: (error) Overlapping read/write of union is undefined behavior [overlappingWriteUnion]\n"
+                      "[test.cpp:4:10]: (error) Overlapping read/write of union is undefined behavior [overlappingWriteUnion]\n"
+                      "[test.cpp:5:10]: (error) Overlapping read/write of union is undefined behavior [overlappingWriteUnion]\n", errout_str());
+
+        check("union U { int i; float f; };\n"
+              "namespace N { int conv(float); }\n"
+              "void foo(union U* u) {\n"
+              "    u->i = N::conv(u->f);\n"
+              "    u->i = std::lround(u->f);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("union U { int i; float f; };\n" // function pointer
+              "void foo(union U* u, int (*fp)(float)) {\n"
+              "    u->i = fp(u->f);\n"
+              "    u->i = (*fp)(u->f);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("union U { int i; float f; };\n" // explicit template arguments
+              "template<class T> T conv(float);\n"
+              "void foo(union U* u) {\n"
+              "    u->i = conv<int>(u->f);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("union U { int i; float f; };\n" // C++ casts are not function calls
+              "void foo(union U* u) {\n"
+              "    u->i = static_cast<int>(u->f);\n"
+              "    u->i = static_cast<Unknown>(u->f);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:3:10]: (error) Overlapping read/write of union is undefined behavior [overlappingWriteUnion]\n"
+                      "[test.cpp:4:10]: (error) Overlapping read/write of union is undefined behavior [overlappingWriteUnion]\n", errout_str());
 
         // memcpy
         check("void foo() {\n"

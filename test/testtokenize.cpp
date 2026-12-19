@@ -394,6 +394,7 @@ private:
         TEST_CASE(simplifyOperatorName31); // #6342
         TEST_CASE(simplifyOperatorName32); // #10256
         TEST_CASE(simplifyOperatorName33); // #10138
+        TEST_CASE(simplifyOperatorName34);
 
         TEST_CASE(simplifyOverloadedOperators1);
         TEST_CASE(simplifyOverloadedOperators2); // (*this)(123)
@@ -493,6 +494,7 @@ private:
 
         TEST_CASE(unknownMacroBeforeReturn);
         TEST_CASE(unknownMacroBracedArgument);
+        TEST_CASE(unknownMacroTooLargeInt);
 
         TEST_CASE(cppKeywordInCSource);
 
@@ -4282,6 +4284,11 @@ private:
                       tokenizeAndStringify("foo data[100]; something(&foo[0]);\n", dinit(TokenizeOptions, $.cpp = false)));
         ASSERT_EQUALS("", errout_str());
 
+        // #15437 - no simplification when there is a member access
+        ASSERT_EQUALS("struct S { int x ; } ; void f ( struct S * s ) { g ( & s [ 0 ] . x ) ; }",
+                      tokenizeAndStringify("struct S { int x; }; void f(struct S *s) { g(&s[0].x); }\n", dinit(TokenizeOptions, $.cpp = false)));
+        ASSERT_EQUALS("", errout_str());
+
         // C++: No pointer simplification
         ASSERT_EQUALS("foo data [ 100 ] ; something ( & foo [ 0 ] ) ;",
                       tokenizeAndStringify("foo data[100]; something(&foo[0]);\n"));
@@ -6314,6 +6321,13 @@ private:
     void simplifyOperatorName33() { // #10138
         const char code[] = "int (operator\"\" _ii)(unsigned long long v) { return v; }\n";
         ASSERT_EQUALS("int operator\"\"_ii ( unsigned long long v ) { return v ; }", tokenizeAndStringify(code));
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void simplifyOperatorName34() { // call with explicit template arguments
+        const char code[] = "template<class Op> void f(Op& op) { op.template operator()<int>(1); }\n";
+        ASSERT_EQUALS("template < class Op > void f ( Op & op ) { op . operator() < int > ( 1 ) ; }",
+                      tokenizeAndStringify(code));
         ASSERT_EQUALS("", errout_str());
     }
 
@@ -8887,6 +8901,26 @@ private:
                                      "There is an unknown macro here somewhere. Configuration is required. If F is a macro then please configure it.");
     }
 
+    void unknownMacroTooLargeInt() {
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("int x = STR(123456789012345678901234567890123456789);\n"),
+                                     UNKNOWN_MACRO,
+                                     "There is an unknown macro here somewhere. Configuration is required. If STR is a macro then please configure it.");
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("int x = 123456789012345678901234567890123456789;\n"),
+                                     SYNTAX,
+                                     "syntax error: integer literal too large");
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("void f() { printf(\"%llu\", 123456789012345678901234567890123456789); }\n"),
+                                     SYNTAX,
+                                     "syntax error: integer literal too large");
+        // more specific errors take priority
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("struct S s = MAC(.a = { 123456789012345678901234567890123456789 });\n", dinit(TokenizeOptions, $.cpp = false)),
+                                     SYNTAX,
+                                     "syntax error: ( . a");
+        // macro argument with braces
+        ASSERT_THROW_INTERNAL_EQUALS(tokenizeAndStringify("int x = STR({ 123456789012345678901234567890123456789 });\n"),
+                                     UNKNOWN_MACRO,
+                                     "There is an unknown macro here somewhere. Configuration is required. If STR is a macro then please configure it.");
+    }
+
     void cppKeywordInCSource() {
         ASSERT_NO_THROW(tokenizeAndStringify("int throw() {}\n", dinit(TokenizeOptions, $.cpp = false)));
 
@@ -9209,6 +9243,24 @@ private:
         testIsCpp11init("void f() { g([] { if (int x = 1; x) {} }); }\n", // #14790
                         "{ int",
                         Token::Cpp11init::NOINIT); // don't hang
+
+        testIsCpp11init("enum E { A, B };\n" // #15350
+                        "void f() { std::vector<enum E> v{A, B}; }\n",
+                        "{ A , B } ; }",
+                        Token::Cpp11init::CPP11INIT);
+
+        testIsCpp11init("struct S { int x; };\n" // #15350
+                        "void f() { std::vector<struct S> v{S{1}, S{2}}; }\n",
+                        "{ S {",
+                        Token::Cpp11init::CPP11INIT);
+
+        testIsCpp11init("class X : public A<struct S> {};\n", // #15350
+                        "{ }",
+                        Token::Cpp11init::NOINIT);
+
+        testIsCpp11init("template <> struct X<struct S> {};\n", // #15350
+                        "{ }",
+                        Token::Cpp11init::NOINIT);
 
         ASSERT_NO_THROW(tokenizeAndStringify("template<typename U> struct X {};\n" // don't crash
                                              "template<typename T> auto f(T t) -> X<decltype(t + 1)> {}\n"));
