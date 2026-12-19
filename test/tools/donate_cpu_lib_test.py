@@ -16,7 +16,9 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+import io
 import sys
+import tarfile
 
 import pytest
 
@@ -126,3 +128,60 @@ def test_scan_package_assertion_failure_no_gdb_stacktrace(tmpdir, monkeypatch):
                          "lib/checka.cpp:10: void checkA(): Assertion `x == 1' failed.\n" \
                          'src/a.c:0:0: error: Internal error: Child process crashed with signal 6 [cppcheckError]\n' \
                          'src/b.c:0:0: error: Internal error: Child process crashed with signal 6 [cppcheckError]\n'
+
+def _add_tar_member(tf, name, linkname=None, linktype=tarfile.SYMTYPE):
+    info = tarfile.TarInfo(name)
+    data = b''
+    if linkname is not None:
+        info.type = linktype
+        info.linkname = linkname
+    else:
+        data = b'int x;\n'
+        info.size = len(data)
+    tf.addfile(info, io.BytesIO(data))
+
+def test_unpack_package_outside_temp(tmpdir):
+    work_path = str(tmpdir)
+    outside_path = os.path.join(work_path, 'outside')
+    os.mkdir(outside_path)
+    tgz = os.path.join(work_path, 'temp.tgz')
+    with tarfile.open(tgz, 'w:gz') as tf:
+        _add_tar_member(tf, 'pkg/main.c')
+        _add_tar_member(tf, 'pkg/../../outside/dotdot.c')
+        _add_tar_member(tf, 'pkg/inc.h', linkname=outside_path)
+        _add_tar_member(tf, 'pkg/inc.h/symlink.c')
+
+    temp_path, source_found = unpack_package(work_path, tgz)
+    assert source_found
+    assert os.path.isfile(os.path.join(temp_path, 'pkg', 'main.c'))
+    assert os.listdir(outside_path) == []
+
+def test_unpack_package_duplicate_name(tmpdir):
+    work_path = str(tmpdir)
+    outside_path = os.path.join(work_path, 'outside')
+    os.mkdir(outside_path)
+    outside_file = os.path.join(outside_path, 'target.c')
+    with open(outside_file, 'w', encoding='utf-8') as f:
+        f.write('int y;\n')
+    tgz = os.path.join(work_path, 'temp.tgz')
+    with tarfile.open(tgz, 'w:gz') as tf:
+        # a harmless member followed by a link with the same name that points outside temp
+        _add_tar_member(tf, 'pkg/sym.c')
+        _add_tar_member(tf, 'pkg/sym.c', linkname=outside_file)
+        _add_tar_member(tf, 'pkg/hard.c')
+        _add_tar_member(tf, 'pkg/hard.c', linkname='../outside/target.c', linktype=tarfile.LNKTYPE)
+        # a link inside temp followed by a same-named link that only looks inside when resolved through the first one
+        _add_tar_member(tf, 'pkg/inc.h', linkname='a/b/c')
+        _add_tar_member(tf, 'pkg/inc.h', linkname='../../outside')
+
+    temp_path, source_found = unpack_package(work_path, tgz)
+    assert source_found
+    for name in ('sym.c', 'hard.c'):
+        path = os.path.join(temp_path, 'pkg', name)
+        assert os.path.isfile(path)
+        assert not os.path.islink(path)
+        assert not os.path.samefile(path, outside_file)
+    real_temp_path = os.path.realpath(temp_path)
+    inc_path = os.path.realpath(os.path.join(temp_path, 'pkg', 'inc.h'))
+    assert os.path.commonpath([real_temp_path, inc_path]) == real_temp_path
+    assert os.listdir(outside_path) == ['target.c']
