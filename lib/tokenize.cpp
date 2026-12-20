@@ -9809,7 +9809,7 @@ void Tokenizer::simplifyFunctionTryCatch()
             continue;
         const Token* par = tok->previous();
         while (par) {
-            if (par->link() && par->str() == ")" && !Token::Match(par->link(), "( [&*] )"))
+            if (par->link() && par->str() == ")" && !Token::Match(par->link(), "( [&*]"))
                 break;
             if (par->str() == ";")
                 break;
