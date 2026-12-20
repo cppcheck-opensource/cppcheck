@@ -1600,7 +1600,12 @@ void TemplateSimplifier::getTemplateInstantiations()
 
     const Token *skip = nullptr;
 
+    // the copies are appended to the token list one after the other
+    std::shared_ptr<const Lineage> copyLineage;
+
     for (Token *tok = mTokenList.front(); tok; tok = tok->next()) {
+        if (const std::shared_ptr<const Lineage> lineage = mCopyLineages.get(tok))
+            copyLineage = lineage;
 
         // template definition.. skip it
         if (Token::simpleMatch(tok, "template <")) {
@@ -1656,6 +1661,10 @@ void TemplateSimplifier::getTemplateInstantiations()
                 skip = nullptr;
                 continue;
             }
+
+            // an instantiation that was created after its copy, for example by simplifyUsing()
+            if (copyLineage && tok->strAt(1) == "<" && !mInstantiationLineages.get(tok))
+                mInstantiationLineages.set(tok, copyLineage);
 
             // look for function instantiation with type deduction
             if (tok->strAt(1) == "(") {
@@ -2358,6 +2367,36 @@ struct newInstantiation {
     Token* token;
     std::string scope;
 };
+
+static bool hasConstantArgument(const Token* instantiationName)
+{
+    return instantiationName->tokAt(2)->isNumber() || instantiationName->tokAt(2)->isStandardType();
+}
+
+std::shared_ptr<const TemplateSimplifier::Lineage> TemplateSimplifier::LineageMap::get(const Token* tok) const
+{
+    const auto it = mEntries.find(tok);
+    if (it == mEntries.cend() || it->second.token.token() != tok)
+        return nullptr;
+    return it->second.lineage;
+}
+
+void TemplateSimplifier::LineageMap::set(Token* tok, std::shared_ptr<const Lineage> lineage)
+{
+    mEntries.erase(tok);
+    mEntries.emplace(tok, Entry{TokenAndName(tok, ""), std::move(lineage)});
+}
+
+bool TemplateSimplifier::isRecursiveInstantiation(const TokenAndName& templateDeclaration, const Token* instantiationName) const
+{
+    const std::shared_ptr<const Lineage> templates = mInstantiationLineages.get(instantiationName);
+    if (!templates || std::none_of(templates->cbegin(), templates->cend(), [&](const TokenAndName& ancestor) {
+        return ancestor.token() == templateDeclaration.token();
+    }))
+        return false;
+    // like in expandTemplate(): a template can instantiate itself with constant arguments
+    return templates->back().token() != templateDeclaration.token() || !hasConstantArgument(instantiationName);
+}
 
 void TemplateSimplifier::expandTemplate(
     const TokenAndName &templateDeclaration,
@@ -3090,20 +3129,32 @@ void TemplateSimplifier::expandTemplate(
         assert(brackets.empty());
     }
 
+    std::shared_ptr<const Lineage> copyLineage;
+    if (copy) {
+        const std::shared_ptr<const Lineage> parent = mInstantiationLineages.get(templateInstantiation.token());
+        Lineage templates = parent ? *parent : Lineage();
+        templates.push_back(templateDeclaration);
+        copyLineage = std::make_shared<const Lineage>(std::move(templates));
+    }
+
     // add new instantiations
     for (const auto & inst : newInstantiations) {
         if (!inst.token)
             continue;
         simplifyTemplateArgs(inst.token->tokAt(2), inst.token->next()->findClosingBracket(), &newInstantiations);
         // only add recursive instantiation if its arguments are a constant expression
-        if (templateDeclaration.name() != inst.token->str() ||
-            (inst.token->tokAt(2)->isNumber() || inst.token->tokAt(2)->isStandardType()))
+        if (templateDeclaration.name() != inst.token->str() || hasConstantArgument(inst.token))
             mTemplateInstantiations.emplace_back(inst.token, inst.scope);
+        if (copyLineage)
+            mInstantiationLineages.set(inst.token, copyLineage);
     }
 
     // remember the tokens that were appended at the end of the token list
-    if (mTokenList.back() != lastTokenBeforeExpansion)
+    if (mTokenList.back() != lastTokenBeforeExpansion) {
         rememberNewTokens(lastTokenBeforeExpansion->next(), mTokenList.back());
+        if (copyLineage)
+            mCopyLineages.set(lastTokenBeforeExpansion->next(), copyLineage);
+    }
 }
 
 static bool isLowerThanLogicalAnd(const Token *lower)
@@ -4053,7 +4104,10 @@ bool TemplateSimplifier::simplifyTemplateInstantiations(
         // skip the expansion when it was already made during an earlier simplifyTemplates()
         // call - just replace the usages
         if (mExpandedTemplateNames.find(newFullName) == mExpandedTemplateNames.cend() &&
-            expandedtemplates.insert(std::move(newFullName)).second) {
+            expandedtemplates.find(newFullName) == expandedtemplates.cend()) {
+            if (isRecursiveInstantiation(templateDeclaration, tok2))
+                continue;
+            expandedtemplates.insert(std::move(newFullName));
             expandTemplate(templateDeclaration, instantiation, typeParametersInDeclaration, newName, !specialized && !isVar);
             instantiated = true;
             mChanged = true;
