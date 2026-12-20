@@ -1707,15 +1707,22 @@ namespace {
         // Is the value of the pointer the address of an object, so that it is not null? It is when the
         // pointer was made with &, or when its value refers to a string literal or to an expression
         // that cannot be 0, such as &x or an array
-        static bool isObjectAddress(const Token* expr, const Values& values)
+        static bool isObjectAddress(const Token* expr, const Values& values, const Settings& settings)
         {
             if (!expr->valueType() || expr->valueType()->pointer == 0 || values.size() != 1)
                 return false;
             const ValueFlow::Value& value = values.front();
             // A possible address can also be null, as the result of a dynamic_cast. The values passed
-            // to a function are made possible as well, since the function can have other callers.
-            if (value.isLifetimeValue() && value.lifetimeKind == ValueFlow::Value::LifetimeKind::Address)
-                return value.isKnown() || value.lifetimeScope == ValueFlow::Value::LifetimeScope::SubFunction;
+            // to a function are made possible as well, since the function can have other callers. They
+            // only hold while the function has not changed the pointer.
+            if (value.isLifetimeValue() && value.lifetimeKind == ValueFlow::Value::LifetimeKind::Address) {
+                if (value.isKnown())
+                    return true;
+                if (value.lifetimeScope != ValueFlow::Value::LifetimeScope::SubFunction)
+                    return false;
+                const Variable* var = expr->variable();
+                return var && var->scope() && !isVariableChanged(var->scope()->bodyStart, expr, expr->exprId(), false, settings);
+            }
             if (!value.isLifetimeValue() && !value.isTokValue() && !(value.isSymbolicValue() && value.intvalue == 0))
                 return false;
             const Token* tok = value.tokvalue;
@@ -2169,7 +2176,7 @@ namespace {
                     // The address of an object makes the expression true as a bool, and so do the int constraints
                     // of a stored value that exclude zero
                     if ((!isTracked && isConstraints(*values) && values->front().isIntValue() && isTrue(*values)) ||
-                        isObjectAddress(expr, *values)) {
+                        isObjectAddress(expr, *values, settings)) {
                         ValueFlow::Value result{1};
                         result.setKnown();
                         return single(std::move(result));
