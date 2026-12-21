@@ -4635,6 +4635,14 @@ private:
               "}\n",
               dinit(CheckOptions, $.inconclusive = true));
         ASSERT_EQUALS("[test.cpp:5:15]: (error) Null pointer dereference: f() [nullPointer]\n", errout_str());
+
+        check("int f() {\n" // #14568
+              "    auto p = std::make_shared<int>(1);\n"
+              "    p.reset();\n"
+              "    return *p;\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:13]: (error) Null pointer dereference: p [nullPointer]\n", errout_str());
+
     }
 
     void nullpointerOutOfMemory() {
