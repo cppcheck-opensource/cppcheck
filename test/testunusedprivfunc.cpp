@@ -84,6 +84,7 @@ private:
         TEST_CASE(maybeUnused);
         TEST_CASE(attributeUnused); // #14129
         TEST_CASE(trailingReturn);
+        TEST_CASE(templateOverloads); // #15401
     }
 
     struct CheckOptions
@@ -876,6 +877,44 @@ private:
               "auto D::g() -> void {}\n");
         ASSERT_EQUALS("", errout_str());
     }
+
+    void templateOverloads() { // #15401
+        // the template simplifier instantiates only one of the overloads for 'impl<int>' and leaves the other one
+        check("struct S {\n"
+              "    void set(int* p) const { impl<int>(p); }\n"
+              "private:\n"
+              "    template <typename U> requires (sizeof(U) == 4) static void impl(U* a) { *a = 1; }\n"
+              "    template <typename U> requires (sizeof(U) != 4) static void impl(U* a) { *a = 2; }\n"
+              "};\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct S {\n"
+              "    void set(int* p) const { impl<int>(p); impl<int>(p, 1); }\n"
+              "private:\n"
+              "    template <typename U> static void impl(U* a) { *a = 1; }\n"
+              "    template <typename U> static void impl(U* a, int) { *a = 2; }\n"
+              "};\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("template <class T> struct S {\n"
+              "    void set(T* p) const { impl(p); }\n"
+              "private:\n"
+              "    template <typename U> requires (sizeof(U) == 4) static void impl(U* a) { *a = 1; }\n"
+              "    template <typename U> requires (sizeof(U) != 4) static void impl(U* a) { *a = 2; }\n"
+              "};\n"
+              "void f(int* p) { S<int>().set(p); }\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // the call has a different number of arguments than the overload
+        check("struct S {\n"
+              "    void set(int* p) const { impl<int>(p); }\n"
+              "private:\n"
+              "    template <typename U> static void impl(U* a) { *a = 1; }\n"
+              "    template <typename U> static void impl(U* a, int) { *a = 2; }\n"
+              "};\n");
+        ASSERT_EQUALS("[test.cpp:5:39]: (style) Unused private function: 'S::impl' [unusedPrivateFunction]\n", errout_str());
+    }
 };
+
 
 REGISTER_TEST(TestUnusedPrivateFunction)

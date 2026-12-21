@@ -1444,6 +1444,16 @@ static bool checkFunctionUsage(const Function *privfunc, const Scope* scope)
                     return true;
                 if (ftok->varId() == 0U && ftok->str() == privfunc->name()) // TODO: This condition should be redundant
                     return true;
+                // The template simplifier instantiates only one of several overloaded function templates with the same
+                // template arguments and renames all their calls, e.g. 'impl<int>(p)' to the instantiation 'impl < int >'.
+                // The other overloads stay in the code, so a call of the instantiation with a matching number of
+                // arguments may use them.
+                if (privfunc->templateDef && ftok->varId() == 0U && Token::simpleMatch(ftok->next(), "(") &&
+                    startsWith(ftok->str(), privfunc->name() + " <")) {
+                    const auto args = static_cast<std::size_t>(numberOfArguments(ftok));
+                    if (args >= privfunc->minArgCount() && (args <= privfunc->argCount() || privfunc->isVariadic()))
+                        return true;
+                }
             }
         } else if ((func->type != FunctionType::eCopyConstructor &&
                     func->type != FunctionType::eOperatorEqual &&
