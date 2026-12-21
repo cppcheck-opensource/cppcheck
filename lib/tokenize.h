@@ -88,10 +88,24 @@ private:
      * @param incremental don't clear the existing variable ids: tokens keep their ids
      * and tokens without an id get a new id above the previous maximum, so the ids are
      * stable. Used when the template simplifier has added tokens.
+     * @return false if the existing ids can't be kept (incremental): the tokens have the
+     * ids of a complete pass then, the symbol database must be recreated
      */
-    void setVarId(bool incremental = false);
-    void setVarIdPass1(bool incremental = false);
+    bool setVarId(bool incremental = false);
+    void setVarIdPass1();
     void setVarIdPass2();
+    /**
+     * Incremental setVarId(): give the tokens their existing variable ids again and map
+     * the other ids of the complete pass to them or to new ids above the previous maximum.
+     * @param existingVarIds the tokens that had an id and their id, in token order
+     * @param maxExistingVarId the previous maximum variable id
+     * @param existingTemplateVarIdUsage the previous mTemplateVarIdUsage
+     * @return false if the complete pass groups the existing tokens differently than
+     * their existing ids, the tokens keep the ids of the complete pass then
+     */
+    bool mapToExistingVarIds(const std::vector<std::pair<Token*, nonneg int>>& existingVarIds,
+                             nonneg int maxExistingVarId,
+                             std::set<nonneg int>& existingTemplateVarIdUsage);
 
     /**
      * Basic simplification of tokenlist

@@ -4433,7 +4433,12 @@ void Tokenizer::updateTokenDataAfterTemplateSimplification()
 {
     // update the supporting token information incrementally: the information of the
     // unchanged tokens - variable ids, symbols, AST, valuetypes - stays valid
-    setVarId(/*incremental*/ true);
+    if (!setVarId(/*incremental*/ true)) {
+        // the existing variable ids can't be kept - recreate all the information
+        mTemplateSimplifier->clearTokenChanges();
+        rebuildTokenDataAfterTemplateSimplification();
+        return;
+    }
     createLinks2(); // adds the "<>" links of the new tokens
     Token::assignProgressValues(list.front());
     list.front()->assignIndexes();
@@ -4545,7 +4550,7 @@ namespace {
         VariableMap() = default;
         void enterScope();
         bool leaveScope();
-        void addVariable(const std::string& varname, bool globalNamespace, nonneg int existingVarId = 0);
+        void addVariable(const std::string& varname, bool globalNamespace);
         bool hasVariable(const std::string& varname) const {
             return mVariableId.find(varname) != mVariableId.end();
         }
@@ -4583,13 +4588,10 @@ bool VariableMap::leaveScope()
     return true;
 }
 
-void VariableMap::addVariable(const std::string& varname, bool globalNamespace, nonneg int existingVarId)
+void VariableMap::addVariable(const std::string& varname, bool globalNamespace)
 {
-    // a variable that already has an id keeps it, so ids are stable when the pass is
-    // run again after the template simplifier added tokens (incremental)
-    const nonneg int id = (existingVarId != 0) ? existingVarId : ++mVarId;
     if (mScopeInfo.empty()) {
-        mVariableId[varname].id = id;
+        mVariableId[varname].id = ++mVarId;
         if (globalNamespace)
             mVariableId_global[varname] = mVariableId[varname];
         return;
@@ -4597,13 +4599,13 @@ void VariableMap::addVariable(const std::string& varname, bool globalNamespace, 
     const auto it = mVariableId.find(varname);
     if (it == mVariableId.end()) {
         mScopeInfo.top().emplace_back(varname, VarInfo{});
-        mVariableId[varname].id = id;
+        mVariableId[varname].id = ++mVarId;
         if (globalNamespace)
             mVariableId_global[varname] = mVariableId[varname];
         return;
     }
     mScopeInfo.top().emplace_back(varname, it->second);
-    it->second.id = id;
+    it->second.id = ++mVarId;
     it->second.assigned = false;
 }
 
@@ -4775,12 +4777,8 @@ static void setVarIdStructMembers(Token *&tok1,
                 tok = tok->next();
                 const auto it = utils::as_const(members).find(tok->str());
                 if (it == members.cend()) {
-                    if (tok->varId() != 0)
-                        members[tok->str()] = tok->varId(); // keep the id (incremental pass)
-                    else {
-                        members[tok->str()] = ++varId;
-                        tok->varId(varId);
-                    }
+                    members[tok->str()] = ++varId;
+                    tok->varId(varId);
                 } else {
                     tok->varId(it->second);
                 }
@@ -4819,12 +4817,8 @@ static void setVarIdStructMembers(Token *&tok1,
         if (it == members.cend()) {
             if (Token::Match(tok, "%name% ("))
                 break;
-            if (tok->varId() != 0)
-                members[tok->str()] = tok->varId(); // keep the id (incremental pass)
-            else {
-                members[tok->str()] = ++varId;
-                tok->varId(varId);
-            }
+            members[tok->str()] = ++varId;
+            tok->varId(varId);
         } else {
             tok->varId(it->second);
         }
@@ -4963,24 +4957,81 @@ void Tokenizer::setVarIdClassFunction(const std::string &classname,
     }
 }
 
-void Tokenizer::setVarId(bool incremental)
+bool Tokenizer::setVarId(bool incremental)
 {
-    if (!incremental) {
-        // Clear all variable ids
-        for (Token* tok = list.front(); tok; tok = tok->next()) {
-            if (tok->isName())
-                tok->varId(0);
-        }
+    // incremental: the tokens keep their variable ids, so the symbol database can be
+    // updated instead of recreated. The passes can't simply skip the tokens that have
+    // an id: a declaration is only recognized if its name has no id yet, and a
+    // declaration that is not recognized is parsed differently (#15402). So the ids
+    // are determined for all tokens as in a complete pass and then mapped to the
+    // existing ids.
+    std::vector<std::pair<Token*, nonneg int>> existingVarIds;
+    for (Token* tok = list.front(); tok; tok = tok->next()) {
+        if (!tok->isName())
+            continue;
+        if (incremental && tok->varId() != 0)
+            existingVarIds.emplace_back(tok, tok->varId());
+        tok->varId(0);
     }
-    // incremental: tokens keep their variable ids and only tokens without an id get
-    // one, continuing above the previous maximum. This keeps the ids stable so the
-    // symbol database can be updated instead of recreated.
+    const nonneg int maxExistingVarId = mVarId;
+    std::set<nonneg int> existingTemplateVarIdUsage;
+    if (incremental)
+        std::swap(existingTemplateVarIdUsage, mTemplateVarIdUsage);
 
-    setVarIdPass1(incremental);
+    setVarIdPass1();
 
     setPodTypes();
 
     setVarIdPass2();
+
+    return !incremental || mapToExistingVarIds(existingVarIds, maxExistingVarId, existingTemplateVarIdUsage);
+}
+
+bool Tokenizer::mapToExistingVarIds(const std::vector<std::pair<Token*, nonneg int>>& existingVarIds,
+                                    nonneg int maxExistingVarId,
+                                    std::set<nonneg int>& existingTemplateVarIdUsage)
+{
+    // a new id gets the existing id of a token with that new id, if there is one. The
+    // complete pass must group the existing tokens as their existing ids do - otherwise
+    // (an id was set outside of setVarId(), the code was parsed differently) they can't
+    // be kept.
+    std::unordered_map<nonneg int, nonneg int> varIds;
+    std::unordered_map<nonneg int, nonneg int> newVarIds;
+    for (const auto& existing : existingVarIds) {
+        const nonneg int newVarId = existing.first->varId();
+        // no id in the complete pass: SymbolDatabase::fixVarId() gives ids to tokens that
+        // setVarId() leaves without one, such a token keeps its id
+        if (newVarId == 0)
+            continue;
+        if (varIds.emplace(newVarId, existing.second).first->second != existing.second ||
+            newVarIds.emplace(existing.second, newVarId).first->second != newVarId)
+            return false;
+    }
+
+    // the tokens that had an id keep it, the other ids continue above the previous
+    // maximum. existingVarIds is in token order.
+    nonneg int maxVarId = maxExistingVarId;
+    auto existing = existingVarIds.cbegin();
+    for (Token* tok = list.front(); tok; tok = tok->next()) {
+        if (existing != existingVarIds.cend() && existing->first == tok) {
+            tok->varId(existing->second);
+            ++existing;
+        } else if (tok->varId() != 0) {
+            auto it = varIds.find(tok->varId());
+            if (it == varIds.end())
+                it = varIds.emplace(tok->varId(), ++maxVarId).first;
+            tok->varId(it->second);
+        }
+    }
+    mVarId = maxVarId;
+
+    for (const nonneg int id : mTemplateVarIdUsage) {
+        const auto it = varIds.find(id);
+        if (it != varIds.end())
+            existingTemplateVarIdUsage.insert(it->second);
+    }
+    std::swap(mTemplateVarIdUsage, existingTemplateVarIdUsage);
+    return true;
 }
 
 
@@ -5026,7 +5077,7 @@ static bool isPointerToArrayDeclarator(const Token* tok, const VariableMap& vari
     return Token::simpleMatch(tok, ") [");
 }
 
-void Tokenizer::setVarIdPass1(bool incremental)
+void Tokenizer::setVarIdPass1()
 {
     const bool cpp = isCPP();
     // Variable declarations can't start with "return" etc.
@@ -5036,8 +5087,6 @@ void Tokenizer::setVarIdPass1(bool incremental)
     };
 
     VariableMap variableMap;
-    if (incremental)
-        variableMap.getVarId() = mVarId; // new ids continue above the previous maximum
     std::map<nonneg int, std::map<std::string, nonneg int>> structMembers;
 
     std::stack<VarIdScopeInfo> scopeStack;
@@ -5232,7 +5281,7 @@ void Tokenizer::setVarIdPass1(bool incremental)
                     Token::simpleMatch(tok2->link(), "] =")) {
                     while (tok2 && tok2->str() != "]") {
                         if (Token::Match(tok2, "%name% [,]]"))
-                            variableMap.addVariable(tok2->str(), false, tok2->varId());
+                            variableMap.addVariable(tok2->str(), false);
                         tok2 = tok2->next();
                     }
                     continue;
@@ -5333,14 +5382,14 @@ void Tokenizer::setVarIdPass1(bool incremental)
                 if (decl) {
                     if (isC() && Token::Match(prev2->previous(), "&|&&"))
                         syntaxErrorC(prev2, prev2->strAt(-2) + prev2->strAt(-1) + " " + prev2->str());
-                    variableMap.addVariable(prev2->str(), scopeStack.size() <= 1 && !functionDeclEndToken, prev2->varId());
+                    variableMap.addVariable(prev2->str(), scopeStack.size() <= 1 && !functionDeclEndToken);
 
                     if (Token::simpleMatch(tok->previous(), "for (") && Token::Match(prev2, "%name% [=[({,]")) {
                         for (const Token *tok3 = prev2->next(); tok3 && tok3->str() != ";"; tok3 = tok3->next()) {
                             if (Token::Match(tok3, "[([{]"))
                                 tok3 = tok3->link();
                             if (Token::Match(tok3, ", %name% [=[({,;]"))
-                                variableMap.addVariable(tok3->strAt(1), false, tok3->next()->varId());
+                                variableMap.addVariable(tok3->strAt(1), false);
                         }
                     }
 
