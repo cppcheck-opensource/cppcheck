@@ -3446,6 +3446,18 @@ private:
               "}\n");
         ASSERT_EQUALS("[test.cpp:4:24]: (warning) Possible null pointer dereference: d2 [nullPointer]\n", errout_str());
 
+        check("int f(int *d1, int *d2, int x) {\n"
+              "    int **pp = &d1;\n"
+              "    if (x)\n"
+              "        *pp = nullptr;\n"
+              "    return d1 ? *d1 : *d2;\n"
+              "}\n"
+              "void g(int x) {\n"
+              "    int a = 0;\n"
+              "    f(&a, nullptr, x);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:5:24]: (warning) Possible null pointer dereference: d2 [nullPointer]\n", errout_str());
+
         check("struct B { virtual ~B(); };\n"
               "struct D : B { int x; };\n"
               "int f(const D *d1, const D *d2) {\n"

@@ -1714,14 +1714,17 @@ namespace {
             const ValueFlow::Value& value = values.front();
             // A possible address can also be null, as the result of a dynamic_cast. The values passed
             // to a function are made possible as well, since the function can have other callers. They
-            // only hold while the function has not changed the pointer.
+            // only hold while the function has not changed the pointer. A change through its address
+            // is not seen, so the address must not be taken in the function.
             if (value.isLifetimeValue() && value.lifetimeKind == ValueFlow::Value::LifetimeKind::Address) {
                 if (value.isKnown())
                     return true;
                 if (value.lifetimeScope != ValueFlow::Value::LifetimeScope::SubFunction)
                     return false;
                 const Variable* var = expr->variable();
-                return var && var->scope() && !isVariableChanged(var->scope()->bodyStart, expr, expr->exprId(), false, settings);
+                return var && var->scope() &&
+                       !Token::findmatch(var->scope()->bodyStart, "& %varid%", var->scope()->bodyEnd, var->declarationId()) &&
+                       !isVariableChanged(var->scope()->bodyStart, expr, expr->exprId(), false, settings);
             }
             if (!value.isLifetimeValue() && !value.isTokValue() && !(value.isSymbolicValue() && value.intvalue == 0))
                 return false;
