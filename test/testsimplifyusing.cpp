@@ -1830,6 +1830,16 @@ private:
                                  "namespace X { void A :: f ( ) { } }";
         ASSERT_EQUALS(expected2, tok(code2));
         ASSERT_EQUALS("", errout_str());
+
+        const char code3[] = "struct C { void f(); };\n"
+                             "using A = C;\n"
+                             "namespace N { namespace A { void f(); } }\n"
+                             "namespace N { void A::f() {} }\n";
+        const char expected3[] = "struct C { void f ( ) ; } ; "
+                                 "namespace N { namespace A { void f ( ) ; } } "
+                                 "namespace N { void A :: f ( ) { } }";
+        ASSERT_EQUALS(expected3, tok(code3));
+        ASSERT_EQUALS("", errout_str());
     }
 
     void scopeInfo1() {

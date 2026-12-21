@@ -2525,24 +2525,24 @@ namespace {
             });
         }
 
-        const ScopeInfo3 * findInChildren(const std::string & scope) const {
+        const ScopeInfo3 * findInChildren(const std::string & scope, bool namespaces = false) const {
             for (const auto & child : children) {
-                if (child.type == Record && (child.name == scope || child.fullName == scope))
+                if ((child.type == Record || (namespaces && child.type == Namespace)) && (child.name == scope || child.fullName == scope))
                     return &child;
 
-                const ScopeInfo3 * temp = child.findInChildren(scope);
+                const ScopeInfo3 * temp = child.findInChildren(scope, namespaces);
                 if (temp)
                     return temp;
             }
             return nullptr;
         }
 
-        const ScopeInfo3 * findScope(const std::string & scope) const {
+        const ScopeInfo3 * findScope(const std::string & scope, bool namespaces = false) const {
             const ScopeInfo3 * tempScope = this;
             while (tempScope) {
                 // check children
                 auto it = std::find_if(tempScope->children.cbegin(), tempScope->children.cend(), [&](const ScopeInfo3& child) {
-                    return &child != this && child.type == Record && (child.name == scope || child.fullName == scope);
+                    return &child != this && (child.type == Record || (namespaces && child.type == Namespace)) && (child.name == scope || child.fullName == scope);
                 });
                 if (it != tempScope->children.end())
                     return &*it;
@@ -2550,7 +2550,7 @@ namespace {
                 if (tempScope->parent) {
                     for (const auto &sibling : tempScope->parent->children) {
                         if (sibling.name == tempScope->name && &sibling != this) {
-                            const ScopeInfo3 * temp = sibling.findInChildren(scope);
+                            const ScopeInfo3 * temp = sibling.findInChildren(scope, namespaces);
                             if (temp)
                                 return temp;
                         }
@@ -2781,7 +2781,7 @@ namespace {
         }
 
         if ((tok1->tokAt(-1)->tokType() == Token::eType || tok1->tokAt(-1)->tokType() == Token::eName) &&
-            (!Token::simpleMatch(tok1->next(), "::") || currentScope->findScope(tok1->str())))
+            (!Token::simpleMatch(tok1->next(), "::") || currentScope->findScope(tok1->str(), true)))
             return false;
 
         if (Token::Match(tok1->tokAt(-1), "class|struct|union|enum|namespace")) {
