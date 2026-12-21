@@ -4518,8 +4518,7 @@ struct ConditionHandler {
                 auto* start = const_cast<Token*>(loopScope->bodyEnd->tokAt(2));
                 forward(start, start->link(), exprTok, values, tokenlist, errorLogger, settings);
             }
-            values.remove_if(std::mem_fn(&ValueFlow::Value::isImpossible));
-            changeKnownToPossible(values);
+            lowerToPossible(values);
         }
         forward(after, end, exprTok, values, tokenlist, errorLogger, settings);
     }
@@ -4942,55 +4941,61 @@ struct ConditionHandler {
                         possible = op == "&&";
                 }
                 if (possible) {
-                    elseValues.remove_if(std::mem_fn(&ValueFlow::Value::isImpossible));
-                    changeKnownToPossible(elseValues);
+                    lowerToPossible(elseValues);
                 } else if (allowKnown) {
                     valueFlowSetConditionToKnown(condTok, elseValues, true);
                     valueFlowSetConditionToKnown(condTok, elseValues, false);
                 }
             }
             const Token* end = ValueFlow::getEndOfExprScope(cond.vartok, scope);
-            const bool isLoop = !Token::simpleMatch(top->previous(), "if (");
+            const bool isIf = Token::simpleMatch(top->previous(), "if (");
+            const bool isWhile = Token::simpleMatch(top->previous(), "while (");
             Token* thenEnd = startTokens[0]->link();
-            // The block always leaves an enclosing loop or goes on with its next iteration
-            const Scope* loopScope = getLoopScope(cond.vartok);
-            const bool leavesLoop = !startTokens[1] && loopScope && isBreakOrContinueScope(thenEnd) &&
-                                    !(isLoop && isBreakScope(thenEnd));
             const std::list<ValueFlow::Value>* sides[] = {&thenValues, &elseValues};
             for (int i = 0; i < 2; i++) {
-                if (i == 1 && leavesLoop) {
-                    forwardPastLoopExit(thenEnd, loopScope, end, cond.vartok, elseValues, tokenlist, errorLogger, settings);
+                if (sides[i]->empty())
                     continue;
+                if (i == 1 && !startTokens[1] && isBreakOrContinueScope(thenEnd) && (isIf || !isBreakScope(thenEnd))) {
+                    // The block always leaves an enclosing loop or goes on with its next iteration
+                    if (const Scope* loopScope = getLoopScope(cond.vartok)) {
+                        forwardPastLoopExit(thenEnd, loopScope, end, cond.vartok, std::move(elseValues), tokenlist, errorLogger, settings);
+                        continue;
+                    }
                 }
-                const ValuePtr<Analyzer> other = fact(*sides[1 - i], cond.vartok, settings);
-                bool reported = false;
+                const Token* otherStart = startTokens[1 - i];
+                ConditionBlock other;
+                if (otherStart)
+                    other = valueFlowGenericForwardConditionBlock(top->previous(),
+                                                                  condTok,
+                                                                  i == 1,
+                                                                  fact(*sides[1 - i], cond.vartok, settings),
+                                                                  tokenlist,
+                                                                  errorLogger,
+                                                                  settings);
+                bool invalid = false;
                 for (const ValueFlow::Value& v : *sides[i]) {
-                    const Analyzer::Result r = valueFlowGenericForwardCondition(top->previous(),
-                                                                                condTok,
-                                                                                end,
-                                                                                makeAnalyzer(cond.vartok, v, settings),
-                                                                                i == 0,
-                                                                                other,
-                                                                                tokenlist,
-                                                                                errorLogger,
-                                                                                settings);
-                    if (reported || !settings.debugwarnings || !startTokens[1 - i] || r.terminate == Analyzer::Terminate::Escape)
-                        continue;
-                    reported = r.action.isModified() || r.terminate != Analyzer::Terminate::None;
-                    if (r.action.isModified() && Token::simpleMatch(top->previous(), "while ("))
-                        continue;
-                    if (r.action.isModified())
-                        bailout(tokenlist,
-                                errorLogger,
-                                startTokens[1 - i]->link(),
-                                "valueFlowAfterCondition: " + cond.vartok->expressionString() +
-                                " is changed in conditional block");
-                    else if (r.terminate != Analyzer::Terminate::None)
-                        bailout(tokenlist,
-                                errorLogger,
-                                startTokens[1 - i]->link(),
-                                "valueFlowAfterCondition: bailing in conditional block");
+                    ValuePtr<Analyzer> a = makeAnalyzer(cond.vartok, v, settings);
+                    if (a->invalid())
+                        invalid = true;
+                    else
+                        valueFlowGenericForwardCondition(top->previous(), end, std::move(a), i == 0, other.effect, tokenlist, errorLogger, settings);
                 }
+                if (!otherStart || !settings.debugwarnings)
+                    continue;
+                const Analyzer::Result r = invalid ? Analyzer::Result{Analyzer::Action::None, Analyzer::Terminate::Bail} : other.result;
+                if (r.terminate == Analyzer::Terminate::Escape)
+                    continue;
+                if (r.action.isModified() && !isWhile)
+                    bailout(tokenlist,
+                            errorLogger,
+                            otherStart->link(),
+                            "valueFlowAfterCondition: " + cond.vartok->expressionString() +
+                            " is changed in conditional block");
+                else if (!r.action.isModified() && r.terminate != Analyzer::Terminate::None)
+                    bailout(tokenlist,
+                            errorLogger,
+                            otherStart->link(),
+                            "valueFlowAfterCondition: bailing in conditional block");
             }
         });
     }
