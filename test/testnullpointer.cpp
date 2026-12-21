@@ -4642,7 +4642,6 @@ private:
               "    return *p;\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:4:13]: (error) Null pointer dereference: p [nullPointer]\n", errout_str());
-
     }
 
     void nullpointerOutOfMemory() {
