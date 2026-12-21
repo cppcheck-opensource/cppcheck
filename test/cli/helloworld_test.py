@@ -234,7 +234,8 @@ def test_cppcheck_project_relative_path(project_file):
     filename = os.path.join('helloworld', 'main.c')
     assert ret == 0, stdout
     assert __getVsConfigs(stdout, filename) == 'Debug|x64'
-    assert stderr == '[%s:5]: (error) Division by zero.\n' % filename
+    # <root name="."/> in the project file: paths are relative to the project directory
+    assert stderr == '[main.c:5]: (error) Division by zero.\n'
 
 @pytest.mark.parametrize("project_file", ["helloworld.cppcheck", "helloworld_slnx.cppcheck"])
 def test_cppcheck_project_absolute_path(project_file):
@@ -247,7 +248,8 @@ def test_cppcheck_project_absolute_path(project_file):
     filename = os.path.join(__proj_dir, 'main.c')
     assert ret == 0, stdout
     assert __getVsConfigs(stdout, filename) == 'Debug|x64'
-    assert stderr == '[%s:5]: (error) Division by zero.\n' % filename
+    # <root name="."/> in the project file: paths are relative to the project directory
+    assert stderr == '[main.c:5]: (error) Division by zero.\n'
 
 def test_suppress_command_line_related():
     args = [

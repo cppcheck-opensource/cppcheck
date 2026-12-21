@@ -34,6 +34,7 @@
 
 #include <cstring>
 #include <initializer_list>
+#include <limits>
 #include <list>
 #include <map>
 #include <memory>
@@ -1823,6 +1824,53 @@ private:
             ASSERT_EQUALS(true, CppCheckExecutorTest::reportUnmatchedSuppressions(settingsDefault, suppressions, files, fs, *this));
             ASSERT_EQUALS("[a.c:10:0]: (information) Unmatched suppression: abc [unmatchedSuppression]\n", errout_str());
         }
+
+        // suppress unmatchedSuppression with a file pattern (#15187)
+        {
+            SuppressionList suppressions;
+            addCheckedSuppression(suppressions, {"abc", "a.c", SuppressionList::Suppression::NO_LINE});
+            addCheckedSuppression(suppressions, {"unmatchedSuppression", "*.c", SuppressionList::Suppression::NO_LINE});
+            ASSERT_EQUALS(false, CppCheckExecutorTest::reportUnmatchedSuppressions(settingsDefault, suppressions, files, fs, *this));
+            ASSERT_EQUALS("", errout_str());
+        }
+
+        // don't suppress unmatchedSuppression when file pattern is mismatching
+        {
+            SuppressionList suppressions;
+            addCheckedSuppression(suppressions, {"abc", "a.c", SuppressionList::Suppression::NO_LINE});
+            addCheckedSuppression(suppressions, {"unmatchedSuppression", "b*", SuppressionList::Suppression::NO_LINE});
+            ASSERT_EQUALS(true, CppCheckExecutorTest::reportUnmatchedSuppressions(settingsDefault, suppressions, files, fs, *this));
+            ASSERT_EQUALS("[a.c:0:0]: (information) Unmatched suppression: abc [unmatchedSuppression]\n", errout_str());
+        }
+
+        // suppress unmatched inline suppression with a file-specific unmatchedSuppression suppression (#15187)
+        {
+            Settings s = settingsDefault;
+            s.inlineSuppressions = true;
+            SuppressionList suppressions;
+            SuppressionList::Suppression inlineSuppr("abc", "a.c", 10U);
+            inlineSuppr.isInline = true;
+            addCheckedSuppression(suppressions, std::move(inlineSuppr));
+            addCheckedSuppression(suppressions, {"unmatchedSuppression", "a.c", SuppressionList::Suppression::NO_LINE});
+            ASSERT_EQUALS(false, CppCheckExecutorTest::reportUnmatchedSuppressions(s, suppressions, files, fs, *this));
+            ASSERT_EQUALS("", errout_str());
+        }
+
+        // suppress unmatched inline suppression with an inline file suppression of unmatchedSuppression (#15187)
+        {
+            Settings s = settingsDefault;
+            s.inlineSuppressions = true;
+            SuppressionList suppressions;
+            SuppressionList::Suppression inlineSuppr("abc", "a.c", 10U);
+            inlineSuppr.isInline = true;
+            addCheckedSuppression(suppressions, std::move(inlineSuppr));
+            SuppressionList::Suppression fileSuppr("unmatchedSuppression", "a.c");
+            fileSuppr.isInline = true;
+            fileSuppr.type = SuppressionList::Type::file;
+            suppressions.addSuppression(std::move(fileSuppr));
+            ASSERT_EQUALS(false, CppCheckExecutorTest::reportUnmatchedSuppressions(s, suppressions, files, fs, *this));
+            ASSERT_EQUALS("", errout_str());
+        }
     }
 
     void suppressionsParseXmlFile() const {
@@ -2275,6 +2323,10 @@ private:
         pos = 0;
         ASSERT_EQUALS(0, polyspace::Parser::parseRange(" +A ",pos));
         ASSERT_EQUALS(1U, pos);
+
+        pos = 0;
+        ASSERT_EQUALS(0, polyspace::Parser::parseRange(" +99999999999 ",pos));
+        ASSERT_EQUALS(1U, pos);
     }
 
     void polyspaceParseIds() const {
@@ -2464,6 +2516,18 @@ private:
             "", "--misra-c-2012",
             { "/* polyspace +3 MISRA2012 : 2.7 */", 1 },
             { { "premium-misra-c-2012-2.7", 1, "", SuppressionList::Type::block, 1, 4 } }
+            );
+
+        testPolyspaceSuppression(
+            "", "--misra-c-2012",
+            { "/* polyspace +2147483647 MISRA2012 : 2.7 */", 2 },
+            { { "premium-misra-c-2012-2.7", 2, "", SuppressionList::Type::block, 2, std::numeric_limits<int>::max() } }
+            );
+
+        testPolyspaceSuppression(
+            "", "--misra-c-2012",
+            { "/* polyspace +5 MISRA2012 : 2.7 */", -1 },
+            { { "premium-misra-c-2012-2.7", -1, "", SuppressionList::Type::block, -1, 4 } }
             );
     }
 

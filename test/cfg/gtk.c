@@ -94,6 +94,9 @@ void validCode(int argInt, GHashTableIter * hash_table_iter, GHashTable * hash_t
     // transfer none functions: return value should not be unreffed
     const GApplication *app = g_application_get_default();
     printf("%p\n", app);
+
+    // boolean return value can be ignored (use-retval should not be used)
+    g_file_set_contents("file", "contents", -1, NULL);
 }
 
 void g_malloc_test()

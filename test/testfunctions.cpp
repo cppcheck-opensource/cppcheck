@@ -60,6 +60,7 @@ private:
         // Invalid function argument
         TEST_CASE(invalidFunctionArg1);
         TEST_CASE(invalidFunctionArgErrorPath);
+        TEST_CASE(invalidFunctionArgNonFinite);
 
         // Math function usage
         TEST_CASE(mathfunctionCall_fmod);
@@ -810,6 +811,24 @@ private:
                       "[test.cpp:5:21]: note: Invalid argument\n", errout_str());
     }
 
+    void invalidFunctionArgNonFinite() {
+        check("void f() {\n"
+              "    double c = 0.9;\n"
+              "    c = asin(c);\n"
+              "    c = asin(c);\n"
+              "    c = asin(c);\n"
+              "}\n"
+              "void g() {\n"
+              "    double c = 1e300;\n"
+              "    c = c * c;\n"
+              "    c = asin(c);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:14]: (error) Invalid asin() argument nr 1. The value is 1.119769515 but the valid values are '-1.0:1.0'. [invalidFunctionArg]\n"
+                      "[test.cpp:5:14]: (error) Invalid asin() argument nr 1. The value is nan but the valid values are '-1.0:1.0'. [invalidFunctionArg]\n"
+                      "[test.cpp:10:14]: (error) Invalid asin() argument nr 1. The value is inf but the valid values are '-1.0:1.0'. [invalidFunctionArg]\n",
+                      errout_str());
+    }
+
     void mathfunctionCall_sqrt() {
         // sqrt, sqrtf, sqrtl
         check("void foo()\n"
@@ -1503,6 +1522,21 @@ private:
               "}\n"); // TODO: use settings2?
         ASSERT_EQUALS("[test.cpp:4:5]: (warning) Return value of function p_foo() is not used. [ignoredReturnValue]\n"
                       "[test.cpp:5:5]: (warning) Return value of function c_foo() is not used. [ignoredReturnValue]\n",
+                      errout_str());
+
+        check("void f(const char* s) {\n" // #15392 - lhs of && and || is used
+              "    !strcmp(s, \"x\") || (err(1), 0);\n"
+              "    strcmp(s, \"x\") && (err(1), 0);\n"
+              "    strcmp(s, \"x\") == 0 && s[0] || (err(1), 0);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(int x, const char* s) {\n" // #15392 - rhs of && and || is not used
+              "    x && strcmp(s, \"x\");\n"
+              "    x || !strcmp(s, \"x\");\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:2:10]: (warning) Return value of function strcmp() is not used. [ignoredReturnValue]\n"
+                      "[test.cpp:3:11]: (warning) Return value of function strcmp() is not used. [ignoredReturnValue]\n",
                       errout_str());
     }
 

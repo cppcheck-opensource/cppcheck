@@ -1184,19 +1184,15 @@ namespace {
             errorLogger().reportErr(errmsg);
         }
 
-        static bool isFunctionCall(const Token* tok)
+        bool isFunctionCall(const Token* tok) const
         {
-            if (!Token::simpleMatch(tok, "("))
-                return false;
-            if (tok->isCast())
+            if (!::isFunctionCall(tok, settings().library))
                 return false;
             if (!tok->isBinaryOp())
                 return false;
             if (Token::simpleMatch(tok->link(), ") {"))
                 return false;
-            if (isUnevaluated(tok->previous()))
-                return false;
-            return Token::Match(tok->previous(), "%name%|)|]|>");
+            return !isUnevaluated(tok->previous());
         }
 
         static Token* assignExpr(Token* tok) {
@@ -1208,7 +1204,7 @@ namespace {
             return nullptr;
         }
 
-        static Token* callExpr(Token* tok)
+        Token* callExpr(Token* tok) const
         {
             while (tok->astParent() && astIsLHS(tok)) {
                 if (!Token::Match(tok, "%name%|::|<|."))

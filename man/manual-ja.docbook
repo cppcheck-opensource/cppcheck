@@ -1814,11 +1814,11 @@ for arg in sys.argv[1:]:
   <chapter>
     <title>HTML 形式での報告</title>
 
-    <para>cppcheckのXML出力をHTML形式に変更できます。これを利用するには、Python と pygments module (<ulink url="http://pygments.org/">http://pygments.org/</ulink>) が必要です。Cppcheckのソースツリーに<filename class="directory">htmlreport</filename>というフォルダがあります。このフォルダには、CppcheckのXMLファイルをHTML出力に変換するスクリプトがあります。</para>
+    <para>cppcheckのXML出力をHTML形式に変更できます。これを利用するには、Python と pygments module (<ulink url="http://pygments.org/">http://pygments.org/</ulink>) が必要です。Cppcheckのソースツリーに<filename class="directory">reports/htmlreport</filename>というフォルダがあります。このフォルダには、CppcheckのXMLファイルをHTML出力に変換するスクリプトがあります。</para>
 
     <para>このコマンドでヘルプ画面を生成するには次のように実行します。</para>
 
-    <programlisting>htmlreport/cppcheck-htmlreport -h</programlisting>
+    <programlisting>reports/htmlreport/cppcheck-htmlreport -h</programlisting>
 
     <para>出力画面には次の内容が表示されます。:</para>
 
@@ -1836,7 +1836,7 @@ Options:
     <para>使用例:</para>
 
     <programlisting>./cppcheck gui/test.cpp --xml 2&gt; err.xml
-htmlreport/cppcheck-htmlreport --file=err.xml --report-dir=test1 --source-dir=.</programlisting>
+reports/htmlreport/cppcheck-htmlreport --file=err.xml --report-dir=test1 --source-dir=.</programlisting>
   </chapter>
 
   <chapter>

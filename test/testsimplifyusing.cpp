@@ -80,6 +80,10 @@ private:
         TEST_CASE(simplifyUsing40);
         TEST_CASE(simplifyUsing41);
         TEST_CASE(simplifyUsing42);
+        TEST_CASE(simplifyUsing43);
+        TEST_CASE(simplifyUsing44);
+        TEST_CASE(simplifyUsing45);
+        TEST_CASE(simplifyUsing46);
 
         TEST_CASE(simplifyUsing8970);
         TEST_CASE(simplifyUsing8971);
@@ -989,6 +993,90 @@ private:
             const char expected[] = "class C<int> ; C<int> c ; class C<int> { int x ; }";
             ASSERT_EQUALS(expected, tok(code));
         }
+    }
+
+    void simplifyUsing43() {
+        // injected-class-name must not be replaced
+        const char code[] = "namespace N {\n"
+                            "class C {\n"
+                            "    C(int* p) : p(p) {}\n"
+                            "    ~C() { unref(p); }\n"
+                            "    C& operator=(const C& other);\n"
+                            "    int* p;\n"
+                            "};\n"
+                            "}\n"
+                            "using N::C;\n"
+                            "C c;\n";
+        const char expected[] = "namespace N { "
+                                "class C { "
+                                "C ( int * p ) : p ( p ) { } "
+                                "~ C ( ) { unref ( p ) ; } "
+                                "C & operator= ( const C & other ) ; "
+                                "int * p ; "
+                                "} ; "
+                                "} "
+                                "N :: C c ;";
+        ASSERT_EQUALS(expected, tok(code));
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void simplifyUsing44() {
+        // injected-class-name must not be replaced, class defined with qualified name
+        const char code[] = "namespace N { class C; }\n"
+                            "class N::C {\n"
+                            "    C(int* p) : p(p) {}\n"
+                            "    ~C() { unref(p); }\n"
+                            "    C& operator=(const C& other);\n"
+                            "    int* p;\n"
+                            "};\n"
+                            "using N::C;\n"
+                            "C c;\n";
+        const char expected[] = "namespace N { class C ; } "
+                                "class N :: C { "
+                                "C ( int * p ) : p ( p ) { } "
+                                "~ C ( ) { unref ( p ) ; } "
+                                "C & operator= ( const C & other ) ; "
+                                "int * p ; "
+                                "} ; "
+                                "N :: C c ;";
+        ASSERT_EQUALS(expected, tok(code));
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void simplifyUsing45() {
+        // destructor name must not be replaced in out-of-line destructor
+        const char code[] = "namespace N {\n"
+                            "class C {\n"
+                            "public:\n"
+                            "    C();\n"
+                            "    ~C();\n"
+                            "    int* p;\n"
+                            "};\n"
+                            "}\n"
+                            "using N::C;\n"
+                            "N::C::C() : p(new int) {}\n"
+                            "N::C::~C() { delete p; }\n";
+        const char expected[] = "namespace N { "
+                                "class C { "
+                                "public: "
+                                "C ( ) ; "
+                                "~ C ( ) ; "
+                                "int * p ; "
+                                "} ; "
+                                "} "
+                                "N :: C :: C ( ) : p ( new int ) { } "
+                                "N :: C :: ~ C ( ) { delete p ; }";
+        ASSERT_EQUALS(expected, tok(code));
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void simplifyUsing46() {
+        // alias after unary bitwise not must be replaced
+        const char code[] = "using U = unsigned char;\n"
+                            "unsigned f() { return ~U(0) & ~U{1} & ~U(); }\n";
+        const char expected[] = "unsigned int f ( ) { return ~ unsigned char ( 0 ) & ~ unsigned char { 1 } & ~ unsigned char ( ) ; }";
+        ASSERT_EQUALS(expected, tok(code));
+        ASSERT_EQUALS("", errout_str());
     }
 
     void simplifyUsing8970() {

@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <cctype>
 #include <climits>
+#include <cmath>
 #include <cstring>
 #include <iostream>
 #include <list>
@@ -1151,10 +1152,10 @@ bool Library::isFloatArgValid(const Token *ftok, int argnr, double argvalue, con
             return true;
         if ((!tok->previous() || tok->strAt(-1) == ",") && Token::Match(tok,": %num%") && argvalue <= MathLib::toDoubleNumber(tok->tokAt(1)))
             return true;
-        if (Token::Match(tok, "%num%") && MathLib::isFloat(tok->str()) && MathLib::isEqual(tok->str(), MathLib::toString(argvalue)))
+        if (Token::Match(tok, "%num%") && MathLib::isFloat(tok->str()) && std::isfinite(argvalue) && MathLib::isEqual(tok->str(), MathLib::toString(argvalue)))
             return true;
         if (Token::Match(tok, "! %num%") && MathLib::isFloat(tok->strAt(1)))
-            return MathLib::isNotEqual(tok->strAt(1), MathLib::toString(argvalue));
+            return !std::isfinite(argvalue) || MathLib::isNotEqual(tok->strAt(1), MathLib::toString(argvalue));
     }
     return false;
 }

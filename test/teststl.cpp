@@ -1058,7 +1058,7 @@ private:
         checkNormal("void f(std::string s) {\n"
                     "  s[s.size()] = 1;\n"
                     "}\n");
-        ASSERT_EQUALS("[test.cpp:2:3]: error: Out of bounds access of s, index 's.size()' is out of bounds. [containerOutOfBoundsIndexExpression]\n", errout_str());
+        ASSERT_EQUALS("", errout_str()); // #15348
 
         checkNormal("void f(std::string s) {\n"
                     "  s[s.size()+1] = 1;\n"
@@ -1079,6 +1079,27 @@ private:
                     "    return sv[sv.size()] == '\\0';\n"
                     "}\n");
         ASSERT_EQUALS("[test.cpp:2:12]: error: Out of bounds access of sv, index 'sv.size()' is out of bounds. [containerOutOfBoundsIndexExpression]\n", errout_str());
+
+        checkNormal("char f(const std::string& s) {\n" // #15348
+                    "    return s[s.size()];\n"
+                    "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        checkNormal("const char* f(const std::string& s) {\n" // #15348
+                    "    return &s[s.size()];\n"
+                    "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        checkNormal("char f(const std::string& s) {\n"
+                    "    return s[s.size() + 1];\n"
+                    "}\n");
+        ASSERT_EQUALS("[test.cpp:2:12]: error: Out of bounds access of s, index 's.size()+1' is out of bounds. [containerOutOfBoundsIndexExpression]\n", errout_str());
+
+        const Settings settingsQt = settingsBuilder(settings).library("qt.cfg").build();
+        check("QChar f(const QString& s) {\n" // #15348
+              "    return s[s.size()];\n"
+              "}\n", settingsQt);
+        ASSERT_EQUALS("[test.cpp:2:12]: error: Out of bounds access of s, index 's.size()' is out of bounds. [containerOutOfBoundsIndexExpression]\n", errout_str());
     }
     void outOfBoundsIterator() {
         check("int f() {\n"
@@ -7607,6 +7628,13 @@ private:
     }
 
     void checkKnownEmptyContainer() {
+        check("enum E { A, B };\n" // #15350
+              "void f() {\n"
+              "    std::vector<enum E> v{A, B};\n"
+              "    for (auto x : v) {}\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
         check("void f() {\n"
               "    std::vector<int> v;\n"
               "    for(auto x:v) {}\n"

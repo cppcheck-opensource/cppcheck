@@ -154,7 +154,8 @@ private:
         TEST_CASE(nullpointer113); // a variable is clamped before the check
         TEST_CASE(nullpointer114); // the else block changes the value
         TEST_CASE(nullpointer115); // a range condition overlapping the assumed one
-        TEST_CASE(nullpointer116); // #15264
+        TEST_CASE(nullpointer116); // member template of a base class template instantiation
+        TEST_CASE(nullpointer117); // #15264
         TEST_CASE(nullpointer_addressOf); // address of
         TEST_CASE(nullpointerSwitch); // #2626
         TEST_CASE(nullpointer_cast); // #4692
@@ -3376,7 +3377,19 @@ private:
         ASSERT_EQUALS("[test.cpp:4:24]: (warning) Possible null pointer dereference: p [nullPointer]\n", errout_str());
     }
 
-    void nullpointer116() { // #15264 - only the path that skips 'w = true' returns
+    void nullpointer116()
+    { // the call instantiates a member template of a base class that is a class template
+      // instantiation: the instantiation is linked to its definition
+        check("template<class T> struct A {\n"
+              "    template<class U> void put(U* p) const { *p = 1; }\n"
+              "};\n"
+              "struct B : A<int> {\n"
+              "    void h() const { long* p = nullptr; put(p); }\n"
+              "};\n");
+        ASSERT_EQUALS("[test.cpp:2:47]: (warning) Possible null pointer dereference: p [nullPointer]\n", errout_str());
+    }
+
+    void nullpointer117() { // #15264 - only the path that skips 'w = true' returns
         check("bool g();\n"
               "void use(int);\n"
               "void f(const int *p) {\n"

@@ -3,19 +3,15 @@
 
 import os
 import re
-import shutil
-import sys
 import time
 
-from testutils import cppcheck, __lookup_cppcheck_exe
+from testutils import cppcheck, copy_cppcheck_exe
 
 __PRODUCT_NAME = 'Cppcheck Premium ' + str(time.time())
 
 
 def __copy_cppcheck_premium(tmpdir):
-    exe = shutil.copy2(__lookup_cppcheck_exe(), tmpdir)
-    if sys.platform == 'win32':
-        shutil.copy2(os.path.join(os.path.dirname(__lookup_cppcheck_exe()), 'cppcheck-core.dll'), tmpdir)
+    exe = copy_cppcheck_exe(tmpdir, copy_cfg=False)
 
     # add minimum cfg/std.cfg
     test_cfg_folder = tmpdir.mkdir('cfg')

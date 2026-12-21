@@ -80,13 +80,13 @@ def set_version(new_version:str):
     check_sed(['-i', '-r', f's/#define CPPCHECK_VERSION .*/#define CPPCHECK_VERSION {cppcheck_version}/', 'lib/version.h'])
     check_sed(['-i', '-r', f's/<[?]define ProductName[ ]*=.*/<?define ProductName = "Cppcheck $(var.Platform) {cppcheck_version_string}" ?>/', 'win_installer/productInfo.wxi'])
     check_sed(['-i', '-r', f's/<[?]define ProductVersion[ ]*=.*/<?define ProductVersion = "{new_version}" ?>/', 'win_installer/productInfo.wxi'])
-    for g in glob.glob('man/*.md'):
+    for g in glob.glob('man/*.md') + ['man/manual-opensource.yaml']:
         check_sed(['-i', '-r', f's/subtitle: Version 2\\.[0-9].*/subtitle: Version {cppcheck_version_string}/', g])
     print('Versions have been changed.')
     print('')
     print('Please double check these results below:')
     for p in ('[^.0-9]2[.][0-9]+[.][0-9]', '2[.][0-9]+ dev'):
-        for ext in ('cpp', 'h', 'md'):
+        for ext in ('cpp', 'h', 'md', 'yaml'):
             for g in glob.glob(f'*/*.{ext}'):
                 s = egrep([p, g])
                 if s != '':

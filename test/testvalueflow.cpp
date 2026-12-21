@@ -1148,8 +1148,17 @@ private:
         ASSERT_EQUALS(0, valueOfTok("3 <= (a ? b : 2);\n", "<=").intvalue);
 
         ASSERT_EQUALS(1, valueOfTok("(UNKNOWN_TYPE)1;\n","(").intvalue);
+        ASSERT_EQUALS(2, valueOfTok("x = static_cast<int>((void)0, 2);\n", ", 2").intvalue); // #15359 comma is not a function call
         ASSERT(tokenValues("(UNKNOWN_TYPE)1000;\n","(").empty()); // don't know if there is truncation, sign extension
         ASSERT_EQUALS(255, valueOfTok("(unsigned char)~0;\n", "(").intvalue);
+        {
+            // #15351 - plain char is signed or unsigned depending on the platform
+            Settings s = settingsBuilder(settings).platform(Platform::Type::Unix64).build();
+            ASSERT_EQUALS(-65, valueOfTok("x = (char)0xbf;\n", "( char", &s).intvalue);
+            ASSERT_EQUALS(65, valueOfTok("x = (char)0x41;\n", "( char", &s).intvalue);
+            s.platform.defaultSign = 'u';
+            ASSERT_EQUALS(191, valueOfTok("x = (char)0xbf;\n", "( char", &s).intvalue);
+        }
         ASSERT_EQUALS(0, valueOfTok("(int)0;\n", "(").intvalue);
         ASSERT_EQUALS(3, valueOfTok("(int)(1+2);\n", "(").intvalue);
         ASSERT_EQUALS(0, valueOfTok("(UNKNOWN_TYPE*)0;\n","(").intvalue);
@@ -8636,6 +8645,20 @@ private:
     void valueFlowCrash() {
         const char* code;
 
+        code = "struct N {\n" // isAliasOf() was called with expr=nullptr
+               "    N* r;\n"
+               "    N root() const;\n"
+               "    N f(const char* path, char d) const;\n"
+               "};\n"
+               "N N::f(const char* path, char d) const {\n"
+               "    N c = path[0] == d ? root() : *this;\n"
+               "    if (!c.r) return N();\n"
+               "    const char* p = path;\n"
+               "    while (*p == d) ++p;\n"
+               "    return c;\n"
+               "}\n";
+        (void)valueOfTok(code, "p");
+
         code = "void f(int x) {\n"
                "    if (0 * (x > 2)) {}\n"
                "}\n";
@@ -9545,6 +9568,15 @@ private:
                "}\n";
         ASSERT_EQUALS(false, testValueOfXImpossible(code, 3U, 2));
         ASSERT_EQUALS(true, testValueOfXImpossible(code, 3U, -1));
+
+        // operands of unknown size: no truncation
+        code = "int f() {\n"
+               "    int_fast8_t a = 0;\n"
+               "    uint_fast8_t b = 10;\n"
+               "    int x = a == b;\n"
+               "    return x;\n"
+               "}\n";
+        ASSERT_EQUALS(true, testValueOfXKnown(code, 5U, 0));
     }
 
     void valueFlowMod() {
@@ -9596,6 +9628,25 @@ private:
         values = tokenValues(code, "--");
         ASSERT_EQUALS(1U, values.size());
         ASSERT_EQUALS(127LLU, values.back().intvalue);
+
+        // operand wider than 64 bits: no truncation
+        code = "struct S { int a, b, c; S& operator++(); };\n"
+               "void f(S s) {\n"
+               "    s = 5000000000LL;\n"
+               "    ++s;\n"
+               "}\n";
+        values = tokenValues(code, "++");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(5000000001LL, values.back().intvalue);
+
+        code = "struct S { long a, b; S& operator--(); };\n"
+               "void f(S s) {\n"
+               "    s = 5000000000LL;\n"
+               "    --s;\n"
+               "}\n";
+        values = tokenValues(code, "--");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(4999999999LL, values.back().intvalue);
     }
 
     void valueFlowNotNull()

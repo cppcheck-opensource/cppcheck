@@ -19,6 +19,7 @@
 #include "vf_common.h"
 
 #include "astutils.h"
+#include "errortypes.h"
 #include "library.h"
 #include "mathlib.h"
 #include "path.h"
@@ -98,7 +99,7 @@ namespace ValueFlow
 
     MathLib::bigint truncateIntValue(MathLib::bigint value, size_t value_size, const ValueType* dst, const Platform& platform)
     {
-        if (value_size == 0)
+        if (value_size == 0 || value_size >= sizeof(MathLib::biguint))
             return value;
 
         const MathLib::biguint unsignedMaxValue = std::numeric_limits<MathLib::biguint>::max() >> ((sizeof(unsignedMaxValue) - value_size) * 8);
@@ -136,6 +137,8 @@ namespace ValueFlow
                     value.setKnown();
                 setTokenValue(tok, std::move(value), settings);
             } catch (const std::exception & /*e*/) {
+                // Bad character literal
+            } catch (const InternalError & /*e*/) {
                 // Bad character literal
             }
         } else if (tok->isNumber() && MathLib::isFloat(tok->str())) {
@@ -323,6 +326,9 @@ namespace ValueFlow
                         catch (const std::exception& /*e*/) {
                             // Bad integer literal
                         }
+                        catch (const InternalError& /*e*/) {
+                            // Bad character literal
+                        }
                     }
                     sz = 0;
                     break;
@@ -364,7 +370,7 @@ namespace ValueFlow
                 value.intvalue = 0;
             }
         }
-        if (bit < MathLib::bigint_bits) {
+        if (bit > 0 && bit < MathLib::bigint_bits) {
             constexpr MathLib::biguint one = 1;
             value.intvalue &= (one << bit) - 1;
             if (sign == ValueType::Sign::SIGNED && value.intvalue & (one << (bit - 1))) {

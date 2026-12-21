@@ -2053,7 +2053,7 @@ void CheckOtherImpl::checkConstPointer()
             int argn = -1;
             if (Token::simpleMatch(gparent, "return")) {
                 const Function* function = getEnclosingFunction(var);
-                if (function && (!Function::returnsReference(function) || Function::returnsConst(function)))
+                if (function && (!Function::returnsReference(function, /*unknown*/ true) || Function::returnsConst(function)))
                     continue;
             }
             else if (Token::Match(gparent, "%assign%") && parent == gparent->astOperand2()) {
@@ -2408,6 +2408,8 @@ static bool isConstStatement(const Token *tok, const Library& library, bool plat
 
 static bool isVoidStmt(const Token *tok)
 {
+    if (Token::simpleMatch(tok, ",")) // (void)a, (void)b;
+        return isVoidStmt(tok->astOperand1()) && isVoidStmt(tok->astOperand2());
     if (Token::simpleMatch(tok, "( void") && !(tok->astOperand1() && (tok->astOperand1()->isLiteral() || isNullOperand(tok->astOperand1()))))
         return true;
     if (isCPPCast(tok) && tok->astOperand1() && Token::Match(tok->astOperand1()->next(), "< void *| >") &&
@@ -2609,7 +2611,11 @@ void CheckOtherImpl::checkNanInArithmeticExpression()
     for (const Token *tok = mTokenizer->tokens(); tok; tok = tok->next()) {
         if (tok->str() != "/")
             continue;
-        if (!Token::Match(tok->astParent(), "[+-]"))
+        // skip unary +/-, they do not use the NaN/Inf value in a computation
+        const Token* parent = tok->astParent();
+        while (Token::Match(parent, "[+-]") && !parent->isBinaryOp())
+            parent = parent->astParent();
+        if (!Token::Match(parent, "[+-]"))
             continue;
         if (Token::simpleMatch(tok->astOperand2(), "0.0"))
             nanInArithmeticExpressionError(tok);
@@ -3372,6 +3378,10 @@ bool CheckOtherImpl::testIfNonZeroExpressionIsPositive(const Token *tok, const V
         return false;
     }
 
+    if (const Variable* var = nonZeroExpr->variable())
+        if (var->typeStartToken()->isTemplateArg())
+            return false;
+
     const ValueType* vt = nonZeroExpr->valueType();
     return vt && (vt->pointer || vt->sign == ValueType::UNSIGNED);
 }
@@ -3643,7 +3653,8 @@ void CheckOtherImpl::checkIncompleteArrayFill()
                 if ((size != 1 && size != 100 && size != 0) || var->isPointer()) {
                     if (printWarning)
                         incompleteArrayFillError(tok, tok3->expressionString(), tok->str(), false);
-                } else if (var->valueType()->type == ValueType::Type::BOOL && printPortability) // sizeof(bool) is not 1 on all platforms
+                } else if (var->valueType()->type == ValueType::Type::BOOL && printPortability && // sizeof(bool) is not 1 on all platforms
+                           !Token::simpleMatch(args[2]->previous(), "sizeof (")) // sizeof gives the size in bytes
                     incompleteArrayFillError(tok, tok3->expressionString(), tok->str(), true);
             }
         }
@@ -4807,7 +4818,10 @@ void CheckOtherImpl::checkOverlappingWrite()
 
                 // Is other union member used in RHS?
                 const Token *errorToken = nullptr;
-                visitAstNodes(tok->astOperand2(), [lhsvar, lhsmember, &errorToken](const Token *rhs) {
+                visitAstNodes(tok->astOperand2(), [this, lhsvar, lhsmember, &errorToken](const Token *rhs) {
+                    // the arguments are read before the function is called
+                    if (isFunctionCall(rhs, mSettings.library))
+                        return ChildrenToVisit::none;
                     if (!Token::simpleMatch(rhs, "."))
                         return ChildrenToVisit::op1_and_op2;
                     if (!rhs->isBinaryOp() || rhs->astOperand1()->variable() != lhsvar)

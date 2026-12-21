@@ -202,6 +202,7 @@ private:
         TEST_CASE(const102);
         TEST_CASE(const103);
         TEST_CASE(const104); // #15104
+        TEST_CASE(const105);
 
         TEST_CASE(const_handleDefaultParameters);
         TEST_CASE(const_passThisToMemberOfOtherClass);
@@ -3741,6 +3742,30 @@ private:
                              "this-x ;\n");
         ASSERT_EQUALS("[test.cpp:2:1]: (warning) Suspicious pointer subtraction. Did you intend to write '->'? [thisSubtraction]\n"
                       "[test.cpp:3:1]: (warning) Suspicious pointer subtraction. Did you intend to write '->'? [thisSubtraction]\n", errout_str());
+
+        // #15344 - the right hand side is not a member
+        checkThisSubtraction("struct T { static S table[10]; };\n"
+                             "S* global;\n"
+                             "struct S {\n"
+                             "    long f1() const { return this - T::table; }\n"
+                             "    long f2() const { return this - global; }\n"
+                             "    long f3(const S* p) const { return this - p; }\n"
+                             "};\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // the right hand side is a member, or a member is shadowed
+        checkThisSubtraction("struct B { B* base; };\n"
+                             "struct S : B {\n"
+                             "    void f1() { g(this-next); }\n"
+                             "    void f2() { g(this-base); }\n"
+                             "    void f3(S* next) { g(this-next); }\n"
+                             "    void f4() { g(this-unknown); }\n"
+                             "    S* next;\n"
+                             "};\n");
+        ASSERT_EQUALS("[test.cpp:3:19]: (warning) Suspicious pointer subtraction. Did you intend to write '->'? [thisSubtraction]\n"
+                      "[test.cpp:4:19]: (warning) Suspicious pointer subtraction. Did you intend to write '->'? [thisSubtraction]\n"
+                      "[test.cpp:5:26]: (warning) Suspicious pointer subtraction. Did you intend to write '->'? [thisSubtraction]\n"
+                      "[test.cpp:6:19]: (warning) Suspicious pointer subtraction. Did you intend to write '->'? [thisSubtraction]\n", errout_str());
     }
 
     struct CheckConstOptions
@@ -7131,6 +7156,14 @@ private:
         ASSERT_EQUALS("", errout_str());
     }
 
+    void const105() {
+        checkConst("struct S {\n" // #15381
+                   "    char a[4];\n"
+                   "    void f(int i) { new (a) int(i); }\n"
+                   "};\n");
+        ASSERT_EQUALS("", errout_str());
+    }
+
     void const_handleDefaultParameters() {
         checkConst("struct Foo {\n"
                    "    void foo1(int i, int j = 0) {\n"
@@ -9575,6 +9608,18 @@ private:
                                "    T t;\n"
                                "};\n");
         ASSERT_EQUALS("[test.cpp:10:17]: (performance) Function 'get2()' should return member 'str' by const reference. [returnByReference]\n",
+                      errout_str());
+
+        checkReturnByReference("struct S { std::string str; };\n" // #15343
+                               "struct T {\n"
+                               "    std::string get1(S s) { return s.str; }\n"
+                               "    std::string get2(const S& s) { return s.str; }\n"
+                               "    std::string get3(S* s) { return s->str; }\n"
+                               "    std::string get4(std::vector<S> s) { return s[0].str; }\n"
+                               "    std::string get5() { return m.str; }\n"
+                               "    S m;\n"
+                               "};\n");
+        ASSERT_EQUALS("[test.cpp:7:17]: (performance) Function 'get5()' should return member 'str' by const reference. [returnByReference]\n",
                       errout_str());
 
         checkReturnByReference("struct S {\n" // #13845

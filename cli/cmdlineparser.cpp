@@ -1553,6 +1553,11 @@ CmdLineParser::Result CmdLineParser::parseFromArgs(int argc, const char* const a
             // TODO: bail out when no placeholders are found?
         }
 
+        // Recreate the symbol database etc. after each template type deduction round
+        // instead of updating them incrementally - for testing and debugging
+        else if (std::strcmp(argv[i], "--template-full-rebuild") == 0)
+            mSettings.templateFullRebuild = true;
+
         else if (std::strncmp(argv[i], "--template-location=", 20) == 0) {
             mSettings.templateLocation = argv[i] + 20;
             // TODO: bail out when no template is provided?
@@ -1741,6 +1746,9 @@ CmdLineParser::Result CmdLineParser::parseFromArgs(int argc, const char* const a
     // Use paths _pathnames if no base paths for relative path output are given
     if (mSettings.basePaths.empty() && mSettings.relativePaths)
         mSettings.basePaths = mPathNames;
+
+    for (std::string& basePath : mSettings.basePaths)
+        basePath = Path::simplifyPath(std::move(basePath));
 
     if (mSettings.keepComments && !mSettings.preprocessOnly) {
         mLogger.printError("-CC may only be used on conjunciton with -E");

@@ -19,7 +19,7 @@ setup(
     url="https://github.com/cppcheck-opensource/cppcheck",
     license="GPL",
     packages=find_packages(exclude=("tests", "docs")),
-    use_scm_version={"root": ".."},
+    use_scm_version={"root": "../.."},
     entry_points={
         "console_scripts": [
             "cppcheck-htmlreport = cppcheck_htmlreport:run.main",

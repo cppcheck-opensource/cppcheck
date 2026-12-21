@@ -381,7 +381,8 @@ static void createDumpFile(const Settings& settings,
                            std::ofstream& fdump,
                            std::string& dumpFile)
 {
-    if (!settings.dump && settings.addons.empty())
+    // create dumpfile if --dump is used or there are addons and -E is not used
+    if (!(settings.dump || (!settings.addons.empty() && !settings.preprocessOnly)))
         return;
     dumpFile = getDumpFileName(settings, file, cfg);
 
@@ -899,6 +900,8 @@ std::size_t CppCheck::calculateHash(const Preprocessor& preprocessor, const std:
     toolinfo << (mSettings.severity.isEnabled(Severity::portability) ? 'p' : ' ');
     toolinfo << (mSettings.severity.isEnabled(Severity::information) ? 'i' : ' ');
     toolinfo << mSettings.userDefines;
+    for (const std::string &undef : mSettings.userUndefs)
+        toolinfo << "-U" << undef << ';';
     toolinfo << (mSettings.checkConfiguration ? 'c' : ' '); // --check-config
     toolinfo << (mSettings.force ? 'f' : ' ');
     toolinfo << mSettings.maxConfigsOption;
@@ -909,6 +912,9 @@ std::size_t CppCheck::calculateHash(const Preprocessor& preprocessor, const std:
         toolinfo << a.contentHash;
     }
     toolinfo << mSettings.premiumArgs;
+    toolinfo << (mSettings.relativePaths ? 'r' : ' ');
+    for (const std::string &bp : mSettings.basePaths)
+        toolinfo << bp << ';';
     // TODO: do we need to add more options?
     mSuppressions.nomsg.dump(toolinfo, filePath);
     return preprocessor.calculateHash(toolinfo.str());
@@ -1068,13 +1074,11 @@ unsigned int CppCheck::checkInternal(const FileWithDetails& file, const std::str
                        std::inserter(configDefines, configDefines.end()),
                        getDefineName);
 
-        // Keep track of all included files when using build dir
+        // Keep track of all included files
         std::set<std::string> includedFiles;
 
         preprocessor.setLoadCallback([&](simplecpp::FileData &data, bool loaded) {
-            if (analyzerInformation) {
-                includedFiles.insert(data.filename);
-            }
+            includedFiles.insert(data.filename);
             if (loaded) {
                 // Do preprocessing on included file
                 mLogger->addRemarkComments(preprocessor.getRemarkComments(data.tokens));
@@ -1338,7 +1342,7 @@ unsigned int CppCheck::checkInternal(const FileWithDetails& file, const std::str
         // TODO: will not be closed if we encountered an exception
         if (fdump.is_open()) {
             // dump all filenames, raw tokens, suppressions
-            std::string dumpHeader = getDumpFileContentsRawTokensHeader(files);
+            std::string dumpHeader = getDumpFileContentsRawTokensHeader(files, includedFiles);
             fdump << getDumpFileContentsRawTokens(dumpHeader, dumpFooter);
             mSuppressions.nomsg.dump(fdump);
             // dumped all configs, close root </dumps> element now
@@ -1573,7 +1577,7 @@ void CppCheck::executeRules(const std::string &tokenlist, const TokenList &list)
 
 void CppCheck::executeAddons(const std::string& dumpFile, const FileWithDetails& file)
 {
-    if (!dumpFile.empty()) {
+    if (!dumpFile.empty() && !mSettings.preprocessOnly) {
         std::vector<std::string> f{dumpFile};
         Timer::run("CppCheck::executeAddons", mTimerResults, [&]() {
             executeAddons(f, file.spath());
@@ -1711,7 +1715,7 @@ void CppCheck::executeAddons(const std::vector<std::string>& files, const std::s
 
 void CppCheck::executeAddonsWholeProgram(const std::list<FileWithDetails> &files, const std::list<FileSettings>& fileSettings, const std::string& ctuInfo)
 {
-    if (mSettings.addons.empty())
+    if (mSettings.addons.empty() || mSettings.preprocessOnly)
         return;
 
     if (mSettings.buildDir.empty()) {
@@ -1982,9 +1986,9 @@ bool CppCheck::isPremiumCodingStandardId(const std::string& id) const {
     return false;
 }
 
-std::string CppCheck::getDumpFileContentsRawTokens(const std::vector<std::string>& files, const simplecpp::TokenList& tokens1) const
+std::string CppCheck::getDumpFileContentsRawTokens(const std::vector<std::string>& files, const std::set<std::string>& loadedFiles, const simplecpp::TokenList& tokens1) const
 {
-    std::string header = getDumpFileContentsRawTokensHeader(files);
+    std::string header = getDumpFileContentsRawTokensHeader(files, loadedFiles);
     std::string footer = getDumpFileContentsRawTokensFooter(tokens1);
     return getDumpFileContentsRawTokens(header, footer);
 }
@@ -1999,7 +2003,7 @@ std::string CppCheck::getDumpFileContentsRawTokens(const std::string& header, co
     return dumpProlog;
 }
 
-std::string CppCheck::getDumpFileContentsRawTokensHeader(const std::vector<std::string>& files) const
+std::string CppCheck::getDumpFileContentsRawTokensHeader(const std::vector<std::string>& files, const std::set<std::string>& loadedFiles) const
 {
     std::string dumpProlog;
     for (unsigned int i = 0; i < files.size(); ++i) {
@@ -2007,7 +2011,11 @@ std::string CppCheck::getDumpFileContentsRawTokensHeader(const std::vector<std::
         dumpProlog += std::to_string(i);
         dumpProlog += "\" name=\"";
         dumpProlog += ErrorLogger::toxml(Path::getRelativePath(files[i], mSettings.basePaths));
-        dumpProlog += "\"/>\n";
+        dumpProlog += "\"";
+        // The source file and the files that the preprocessor has read. Other names come from #line directives.
+        if (i == 0 || loadedFiles.count(files[i]) > 0)
+            dumpProlog += " loaded=\"true\"";
+        dumpProlog += "/>\n";
     }
     return dumpProlog;
 }

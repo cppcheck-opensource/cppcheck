@@ -460,18 +460,25 @@ const Token *Tokenizer::processFunc(const Token *tok2, bool inOperator) const
                 tok2 = tok2->next();
 
                 while (Token::Match(tok2, "*|&") &&
-                       !Token::Match(tok2->next(), "[)>,]"))
+                       !Token::Match(tok2->next(), "[)>,=]"))
                     tok2 = tok2->next();
 
                 // skip over namespace
                 while (Token::Match(tok2, "%name% ::"))
                     tok2 = tok2->tokAt(2);
 
-                if (Token::simpleMatch(tok2, "const"))
+                if (Token::simpleMatch(tok2, "const") && !Token::Match(tok2->next(), "[,)>=]"))
                     tok2 = tok2->next();
 
                 if (!tok2)
                     return nullptr;
+
+                // unnamed array parameter: void f(FN * const [])
+                if (Token::simpleMatch(tok2, "[")) {
+                    tok2 = tok2->link();
+                    while (Token::simpleMatch(tok2->next(), "["))
+                        tok2 = tok2->linkAt(1);
+                }
 
                 if (tok2->str() == "(" &&
                     tok2->link()->next() &&
@@ -579,6 +586,15 @@ namespace {
                         continue;
                     if (Token::Match(tok->previous(), "struct|class|enum|union"))
                         continue;
+                    // shadowing typedef is not recursive
+                    for (const Token *lookback = mTypedefToken->previous(); lookback; lookback = lookback->previous()) {
+                        if (lookback->str() == "}")
+                            lookback = lookback->link();
+                        else if (lookback->str() == "{") {
+                            mFail = true;
+                            return;
+                        }
+                    }
                     throw InternalError(tok, "recursive typedef encountered");
                 }
             };
@@ -2820,6 +2836,28 @@ namespace {
             tok2 = tok2->tokAt(-2);
         }
 
+        // qualified destructor name, i.e. "~C" in "C::~C()" or "N::C::~C()"
+        // (the unqualified "~C()" inside the class is handled below)
+        if (Token::Match(tok1->tokAt(-3), "%name% :: ~ %name% (") && tok1->strAt(-3) == tok1->str())
+            return false;
+
+        // Inside a class the unqualified class name is the injected-class-name,
+        // it hides any type alias with the same name declared outside the class.
+        if (qualification.empty() && tok1->strAt(-1) != "::") {
+            for (const ScopeInfo3 *s = memberClassScope ? memberClassScope : currentScope; s; s = s->parent) {
+                if (s->type != ScopeInfo3::Record)
+                    continue;
+                // the record name is qualified if the class is defined as "class N::C {"
+                const std::string::size_type pos = s->name.rfind(" :: ");
+                const std::string className = (pos == std::string::npos) ? s->name : s->name.substr(pos + 4);
+                if (className != tok1->str())
+                    continue;
+                if (scope != s->fullName && scope.compare(0, s->fullName.size() + 4, s->fullName + " :: ") != 0)
+                    return false;
+                break;
+            }
+        }
+
         std::string fullScope1 = scope1;
         if (!scope1.empty() && !qualification.empty())
             fullScope1 += " :: ";
@@ -3590,6 +3628,18 @@ bool Tokenizer::simplifyTokens1(const std::string &configuration)
         mSymbolDatabase->setValueTypeInTokenList(true);
     });
 
+    if (isCPP() && mTemplateSimplifier->hasPendingTypeDeductions()) {
+        Timer::run("Tokenizer::simplifyTokens1::simplifyTemplatesUsingTypeInformation", mTimerResults, [&]() {
+            simplifyTemplatesUsingTypeInformation();
+        });
+    }
+
+    // the phases that only later analysis needs run when the template simplifier can
+    // no longer change the token list
+    Timer::run("Tokenizer::simplifyTokens1::finalizeSymbolDatabase", mTimerResults, [&]() {
+        mSymbolDatabase->finalize();
+    });
+
     // TODO: apply this through Settings::ValueFlowOptions
     // TODO: do not run valueflow if no checks are being performed at all - e.g. unusedFunctions only
     // TODO: log message when this is active?
@@ -4036,7 +4086,6 @@ void Tokenizer::arraySize()
     }
 }
 
-// cppcheck-suppress functionConst
 void Tokenizer::arraySizeAfterValueFlow()
 {
     // After ValueFlow, adjust array sizes.
@@ -4192,8 +4241,13 @@ void Tokenizer::simplifyCaseRange()
 {
     for (Token* tok = list.front(); tok; tok = tok->next()) {
         if (Token::Match(tok, "case %num%|%char% ... %num%|%char% :")) {
-            const MathLib::bigint start = MathLib::toBigNumber(tok->tokAt(1));
-            MathLib::bigint end = MathLib::toBigNumber(tok->tokAt(3));
+            MathLib::bigint start, end;
+            try {
+                start = MathLib::toBigNumber(tok->tokAt(1));
+                end = MathLib::toBigNumber(tok->tokAt(3));
+            } catch (const InternalError & /*e*/) {
+                continue; // Bad character literal
+            }
             end = std::min(start + 50, end); // Simplify it 50 times at maximum
             if (start < end) {
                 tok = tok->tokAt(2);
@@ -4309,6 +4363,170 @@ void Tokenizer::simplifyTemplates()
     mTemplateSimplifier->simplifyTemplates(
         maxTime);
 }
+
+void Tokenizer::simplifyTemplatesUsingTypeInformation()
+{
+    if (isC())
+        return;
+
+    const std::time_t maxTime = mSettings.templateMaxTime > 0 ? std::time(nullptr) + mSettings.templateMaxTime : 0;
+
+    // for testing and debugging: recreate the symbol database etc. from scratch after
+    // each deduction round instead of updating them incrementally
+    const bool allowIncremental = !mSettings.templateFullRebuild;
+
+    constexpr int maxRounds = 5;
+    for (int round = 0; round < maxRounds; ++round) {
+        if (Settings::terminated())
+            return;
+        if (!mTemplateSimplifier->simplifyTemplatesUsingTypeInformation(maxTime))
+            break;
+        const bool incremental = allowIncremental && mTemplateSimplifier->incrementalUpdatePossible();
+        // when no deductions are pending anymore the deferred template declarations can
+        // be removed now, so that the updated token information is already final
+        if (!mTemplateSimplifier->hasPendingTypeDeductions()) {
+            mTemplateSimplifier->removeDeferredTemplateDeclarations(incremental ? mSymbolDatabase : nullptr);
+            updateOrRebuildTokenDataAfterTemplateSimplification(incremental);
+            return;
+        }
+        updateOrRebuildTokenDataAfterTemplateSimplification(incremental);
+    }
+    // deductions are still pending (or no round changed anything): remove the deferred
+    // declarations that are not called anymore
+    const bool incremental = allowIncremental && mTemplateSimplifier->incrementalUpdatePossible();
+    if (mTemplateSimplifier->removeDeferredTemplateDeclarations(incremental ? mSymbolDatabase : nullptr))
+        updateOrRebuildTokenDataAfterTemplateSimplification(incremental);
+}
+
+void Tokenizer::updateOrRebuildTokenDataAfterTemplateSimplification(bool incremental)
+{
+    if (incremental)
+        updateTokenDataAfterTemplateSimplification();
+    else {
+        mTemplateSimplifier->clearTokenChanges();
+        rebuildTokenDataAfterTemplateSimplification();
+    }
+}
+
+void Tokenizer::rebuildTokenDataAfterTemplateSimplification()
+{
+    // recreate the supporting token information for the added and removed tokens, in
+    // the same order the information was created initially
+    createLinks();
+    setVarId();
+    createLinks2();
+    Token::assignProgressValues(list.front());
+    list.front()->assignIndexes();
+    list.clearAst();
+    list.createAst();
+    list.validateAst(mSettings.debugnormal);
+    delete mSymbolDatabase;
+    mSymbolDatabase = nullptr;
+    // the phases that only later analysis needs are run by finalize() after the
+    // template simplification is done
+    createSymbolDatabase();
+    mSymbolDatabase->setValueTypeInTokenList(false);
+    mSymbolDatabase->setValueTypeInTokenList(true);
+}
+
+void Tokenizer::updateTokenDataAfterTemplateSimplification()
+{
+    // update the supporting token information incrementally: the information of the
+    // unchanged tokens - variable ids, symbols, AST, valuetypes - stays valid
+    setVarId(/*incremental*/ true);
+    createLinks2(); // adds the "<>" links of the new tokens
+    Token::assignProgressValues(list.front());
+    list.front()->assignIndexes();
+
+    // The token regions whose AST and valuetypes must be recreated: the new tokens and
+    // the function bodies around the changed call sites.
+    bool rebuildAll = false;
+    // the regions (first and last token, inclusive) whose AST and valuetypes must be recreated
+    std::vector<std::pair<Token*, Token*>> regions = mTemplateSimplifier->newTokenRanges();
+    for (const Token* siteTok : mTemplateSimplifier->dirtyCallSites()) {
+        const Scope* scope = siteTok->scope();
+        if (!scope)
+            continue; // a new token - covered by the new token ranges
+        // the outermost executable scope is the function body around the call
+        const Scope* functionScope = nullptr;
+        for (const Scope* s = scope; s; s = s->nestedIn) {
+            if (s->isExecutable())
+                functionScope = s;
+        }
+        if (!functionScope || !functionScope->bodyStart || !functionScope->bodyEnd ||
+            functionScope->bodyStart->astParent()) {
+            // no function body around the call (global initializer, lambda body that is
+            // part of an expression, ..) - recreate everything
+            rebuildAll = true;
+            break;
+        }
+        regions.emplace_back(const_cast<Token*>(functionScope->bodyStart), const_cast<Token*>(functionScope->bodyEnd));
+    }
+
+    if (!rebuildAll && !regions.empty()) {
+        // merge the overlapping regions - Token::index() is up to date
+        std::sort(regions.begin(),
+                  regions.end(),
+                  [](const std::pair<Token*, Token*>& lhs, const std::pair<Token*, Token*>& rhs) {
+            return lhs.first->index() < rhs.first->index();
+        });
+        std::vector<std::pair<Token*, Token*>> merged;
+        for (const auto& region : regions) {
+            if (!merged.empty() && region.first->index() <= merged.back().second->index()) {
+                if (region.second->index() > merged.back().second->index())
+                    merged.back().second = region.second;
+            } else
+                merged.push_back(region);
+        }
+        regions = std::move(merged);
+    }
+
+    if (rebuildAll) {
+        list.clearAst();
+        list.createAst();
+    } else {
+        for (const auto& region : regions) {
+            for (Token* tok = region.first; tok; tok = tok->next()) {
+                tok->clearAst();
+                if (tok == region.second)
+                    break;
+            }
+            TokenList::createAst(region.first, region.second->next());
+        }
+    }
+    list.validateAst(mSettings.debugnormal);
+
+    for (const Token* nameTok : mTemplateSimplifier->convertedSpecializations()) {
+        // the specialization became a normal function: its "template < >" tokens are gone
+        if (nameTok->function())
+            const_cast<Function*>(nameTok->function())->templateDef = nullptr;
+    }
+    mSymbolDatabase->addSymbolsForNewTokenRanges(mTemplateSimplifier->newTokenRanges());
+    // safety net: every token needs a scope. A token that was added by a simplification
+    // that is not covered by the new token ranges gets the scope of the preceding token.
+    const Scope* lastScope = nullptr;
+    for (Token* tok = list.front(); tok; tok = tok->next()) {
+        if (tok->scope())
+            lastScope = SymbolDatabase::scopeAfterToken(tok);
+        else if (lastScope)
+            tok->scope(lastScope);
+    }
+
+    // recreate the valuetypes of the changed regions. Like the whole-list variant: the
+    // function and variable pointers are updated with the new valuetypes in between
+    if (rebuildAll) {
+        mSymbolDatabase->setValueTypeInTokenList(false);
+        mSymbolDatabase->setValueTypeInTokenList(true);
+    } else {
+        for (const auto& region : regions)
+            mSymbolDatabase->setValueTypeInTokenList(false, region.first, region.second->next());
+        mSymbolDatabase->updateFunctionAndVariablePointers();
+        for (const auto& region : regions)
+            mSymbolDatabase->setValueTypeInTokenList(true, region.first, region.second->next());
+    }
+    mTemplateSimplifier->clearTokenChanges();
+    mSymbolDatabase->validate();
+}
 //---------------------------------------------------------------------------
 
 
@@ -4327,7 +4545,7 @@ namespace {
         VariableMap() = default;
         void enterScope();
         bool leaveScope();
-        void addVariable(const std::string& varname, bool globalNamespace);
+        void addVariable(const std::string& varname, bool globalNamespace, nonneg int existingVarId = 0);
         bool hasVariable(const std::string& varname) const {
             return mVariableId.find(varname) != mVariableId.end();
         }
@@ -4365,10 +4583,13 @@ bool VariableMap::leaveScope()
     return true;
 }
 
-void VariableMap::addVariable(const std::string& varname, bool globalNamespace)
+void VariableMap::addVariable(const std::string& varname, bool globalNamespace, nonneg int existingVarId)
 {
+    // a variable that already has an id keeps it, so ids are stable when the pass is
+    // run again after the template simplifier added tokens (incremental)
+    const nonneg int id = (existingVarId != 0) ? existingVarId : ++mVarId;
     if (mScopeInfo.empty()) {
-        mVariableId[varname].id = ++mVarId;
+        mVariableId[varname].id = id;
         if (globalNamespace)
             mVariableId_global[varname] = mVariableId[varname];
         return;
@@ -4376,13 +4597,13 @@ void VariableMap::addVariable(const std::string& varname, bool globalNamespace)
     const auto it = mVariableId.find(varname);
     if (it == mVariableId.end()) {
         mScopeInfo.top().emplace_back(varname, VarInfo{});
-        mVariableId[varname].id = ++mVarId;
+        mVariableId[varname].id = id;
         if (globalNamespace)
             mVariableId_global[varname] = mVariableId[varname];
         return;
     }
     mScopeInfo.top().emplace_back(varname, it->second);
-    it->second.id = ++mVarId;
+    it->second.id = id;
     it->second.assigned = false;
 }
 
@@ -4554,8 +4775,12 @@ static void setVarIdStructMembers(Token *&tok1,
                 tok = tok->next();
                 const auto it = utils::as_const(members).find(tok->str());
                 if (it == members.cend()) {
-                    members[tok->str()] = ++varId;
-                    tok->varId(varId);
+                    if (tok->varId() != 0)
+                        members[tok->str()] = tok->varId(); // keep the id (incremental pass)
+                    else {
+                        members[tok->str()] = ++varId;
+                        tok->varId(varId);
+                    }
                 } else {
                     tok->varId(it->second);
                 }
@@ -4594,8 +4819,12 @@ static void setVarIdStructMembers(Token *&tok1,
         if (it == members.cend()) {
             if (Token::Match(tok, "%name% ("))
                 break;
-            members[tok->str()] = ++varId;
-            tok->varId(varId);
+            if (tok->varId() != 0)
+                members[tok->str()] = tok->varId(); // keep the id (incremental pass)
+            else {
+                members[tok->str()] = ++varId;
+                tok->varId(varId);
+            }
         } else {
             tok->varId(it->second);
         }
@@ -4734,17 +4963,20 @@ void Tokenizer::setVarIdClassFunction(const std::string &classname,
     }
 }
 
-
-
-void Tokenizer::setVarId()
+void Tokenizer::setVarId(bool incremental)
 {
-    // Clear all variable ids
-    for (Token *tok = list.front(); tok; tok = tok->next()) {
-        if (tok->isName())
-            tok->varId(0);
+    if (!incremental) {
+        // Clear all variable ids
+        for (Token* tok = list.front(); tok; tok = tok->next()) {
+            if (tok->isName())
+                tok->varId(0);
+        }
     }
+    // incremental: tokens keep their variable ids and only tokens without an id get
+    // one, continuing above the previous maximum. This keeps the ids stable so the
+    // symbol database can be updated instead of recreated.
 
-    setVarIdPass1();
+    setVarIdPass1(incremental);
 
     setPodTypes();
 
@@ -4794,13 +5026,18 @@ static bool isPointerToArrayDeclarator(const Token* tok, const VariableMap& vari
     return Token::simpleMatch(tok, ") [");
 }
 
-void Tokenizer::setVarIdPass1()
+void Tokenizer::setVarIdPass1(bool incremental)
 {
     const bool cpp = isCPP();
     // Variable declarations can't start with "return" etc.
     const std::unordered_set<std::string>& notstart = (isC()) ? notstart_c : notstart_cpp;
+    const auto isNotstart = [&notstart](const Token* t) {
+        return notstart.find(t->str()) != notstart.end() || (t->str() == "requires" && t->isKeyword());
+    };
 
     VariableMap variableMap;
+    if (incremental)
+        variableMap.getVarId() = mVarId; // new ids continue above the previous maximum
     std::map<nonneg int, std::map<std::string, nonneg int>> structMembers;
 
     std::stack<VarIdScopeInfo> scopeStack;
@@ -4961,8 +5198,9 @@ void Tokenizer::setVarIdPass1()
               (tok->isName() && endsWith(tok->str(), ':')))) ||
             (tok->str() == "(" && TokenList::isFunctionHead(tok, "{"))) {
 
-            // No variable declarations in sizeof
-            if (Token::simpleMatch(tok->previous(), "sizeof (")) {
+            // No variable declarations in sizeof, static_assert and noexcept
+            if (Token::Match(tok->previous(), "sizeof|_Static_assert (") ||
+                (Token::Match(tok->previous(), "static_assert|noexcept (") && tok->previous()->isKeyword())) {
                 continue;
             }
 
@@ -4980,7 +5218,7 @@ void Tokenizer::setVarIdPass1()
                 break;
 
             // Variable declaration can't start with "return", etc
-            if (notstart.find(tok2->str()) != notstart.end())
+            if (isNotstart(tok2))
                 continue;
 
             if (!isC() && Token::simpleMatch(tok2, "const new"))
@@ -4994,7 +5232,7 @@ void Tokenizer::setVarIdPass1()
                     Token::simpleMatch(tok2->link(), "] =")) {
                     while (tok2 && tok2->str() != "]") {
                         if (Token::Match(tok2, "%name% [,]]"))
-                            variableMap.addVariable(tok2->str(), false);
+                            variableMap.addVariable(tok2->str(), false, tok2->varId());
                         tok2 = tok2->next();
                     }
                     continue;
@@ -5077,7 +5315,7 @@ void Tokenizer::setVarIdPass1()
                                                          !isPointerToArrayDeclarator(tok3->next(), variableMap)))) ||
                                     tok3->isOp() ||
                                     tok3->str() == "(" ||
-                                    notstart.find(tok3->str()) != notstart.end()) {
+                                    isNotstart(tok3)) {
                                     decl = true;
                                     break;
                                 }
@@ -5095,14 +5333,14 @@ void Tokenizer::setVarIdPass1()
                 if (decl) {
                     if (isC() && Token::Match(prev2->previous(), "&|&&"))
                         syntaxErrorC(prev2, prev2->strAt(-2) + prev2->strAt(-1) + " " + prev2->str());
-                    variableMap.addVariable(prev2->str(), scopeStack.size() <= 1 && !functionDeclEndToken);
+                    variableMap.addVariable(prev2->str(), scopeStack.size() <= 1 && !functionDeclEndToken, prev2->varId());
 
                     if (Token::simpleMatch(tok->previous(), "for (") && Token::Match(prev2, "%name% [=[({,]")) {
                         for (const Token *tok3 = prev2->next(); tok3 && tok3->str() != ";"; tok3 = tok3->next()) {
-                            if (Token::Match(tok3, "[([]"))
+                            if (Token::Match(tok3, "[([{]"))
                                 tok3 = tok3->link();
                             if (Token::Match(tok3, ", %name% [=[({,;]"))
-                                variableMap.addVariable(tok3->strAt(1), false);
+                                variableMap.addVariable(tok3->strAt(1), false, tok3->next()->varId());
                         }
                     }
 
@@ -5178,7 +5416,7 @@ void Tokenizer::setVarIdPass1()
                 for (end = tok->next(); Token::Match(end, "%name%|*|&|,|[|]|%num%"); end = end->next()) {}
 
                 // there are tokens which can't appear at the begin of a function declaration such as "return"
-                const bool isNotstartKeyword = start->next() && notstart.find(start->strAt(1)) != notstart.end();
+                const bool isNotstartKeyword = start->next() && isNotstart(start->next());
 
                 // now check if it is a function (pointer) declaration
                 if ((Token::simpleMatch(start, ") (") || Token::Match(start, "[;{}] %type% %name%|*")) && par && Token::Match(end, ") [;=]") && !isNotstartKeyword) {
@@ -7385,7 +7623,7 @@ void Tokenizer::simplifyPointerToStandardType()
         return;
 
     for (Token *tok = list.front(); tok; tok = tok->next()) {
-        if (!Token::Match(tok, "& %name% [ 0 ] !!["))
+        if (!Token::Match(tok, "& %name% [ 0 ]") || Token::Match(tok->tokAt(5), ".|["))
             continue;
 
         if (!Token::Match(tok->previous(), "[,(=]"))
@@ -8944,6 +9182,25 @@ void Tokenizer::findGarbageCode() const
                                                                          "typedef",
                                                                          "while" };
 
+    const auto hasTopLevelSemicolon = [](const Token *brace) {
+        for (const Token *tok = brace->next(); tok && tok != brace->link(); tok = tok->next()) {
+            if (Token::Match(tok, "(|[|{") && tok->link())
+                tok = tok->link();
+            else if (tok->str() == ";")
+                return true;
+        }
+        return false;
+    };
+
+    const auto isTooLargeInt = [](const Token *tok) {
+        try {
+            (void)MathLib::toBigUNumber(tok);
+            return false;
+        } catch (const InternalError & /*e*/) {
+            return true;
+        }
+    };
+
     for (const Token *tok = tokens(); tok; tok = tok->next()) {
         // initialization: = {
         if (Token::simpleMatch(tok, "= {") && Token::simpleMatch(tok->linkAt(1), "} ("))
@@ -8972,6 +9229,9 @@ void Tokenizer::findGarbageCode() const
         else if (Token::Match(tok, "[`\\@]"))
             syntaxError(tok);
 
+        else if (Token::Match(tok, ".|->") && !Token::Match(tok->next(), "%name%|~|*|::") && !Token::simpleMatch(tok->previous(), "operator"))
+            syntaxError(tok, tok->str() + tok->strAt(1));
+
         // UNKNOWN_MACRO(return)
         if (tok->isKeyword() && Token::Match(tok, "throw|return )") && Token::Match(tok->linkAt(1)->previous(), "%name% ("))
             unknownMacroError(tok->linkAt(1)->previous());
@@ -8993,6 +9253,17 @@ void Tokenizer::findGarbageCode() const
                 unknownMacroError(tok->link()->previous());
             else
                 syntaxError(tok);
+        }
+
+        if (Token::Match(tok, "(|, {") && !Token::Match(tok->linkAt(1)->previous(), ";|}") && hasTopLevelSemicolon(tok->next())) {
+            const Token *par = tok;
+            while (par && !Token::Match(par, "(|;|{")) {
+                if (Token::Match(par, ")|]|}"))
+                    par = par->link();
+                par = par->previous();
+            }
+            if (par && par->str() == "(" && Token::Match(par->previous(), "%name% (") && !par->previous()->isKeyword())
+                unknownMacroError(par->previous());
         }
 
         if (tok->isControlFlowKeyword()) {
@@ -9443,6 +9714,34 @@ void Tokenizer::findGarbageCode() const
     for (const Token *tok = tokens(); tok; tok = tok->next()) {
         if (Token::Match(tok, "[;{}] [ %name% %name% ] ;"))
             syntaxError(tok->next());
+    }
+
+    // NAME { ... } at end of file, without ';'
+    const Token *last = list.back();
+    if (Token::simpleMatch(last, "}") && last->link()) {
+        const Token *name = last->link()->previous();
+        if (Token::Match(name, "%name% {") && !name->isKeyword() &&
+            (!name->previous() || Token::Match(name->previous(), "[;{}]")) &&
+            !Token::findsimplematch(name, ";", last)) {
+            if (name->isUpperCaseName())
+                unknownMacroError(name);
+            syntaxError(name);
+        }
+    }
+
+    // Integer literal too large: argument of a possible macro, or invalid code.
+    for (const Token *tok = tokens(); tok; tok = tok->next()) {
+        if (!tok->isNumber() || !MathLib::isInt(tok->str()) || !isTooLargeInt(tok))
+            continue;
+        const Token *prev = tok->previous();
+        while (prev && prev->str() != "(") {
+            if (Token::Match(prev, ")|]|}"))
+                prev = prev->link();
+            prev = prev->previous();
+        }
+        if (prev && Token::Match(prev->previous(), "%name% (") && prev->previous()->isUpperCaseName())
+            unknownMacroError(prev->previous());
+        syntaxError(tok, "integer literal too large");
     }
 }
 
@@ -10960,7 +11259,10 @@ void Tokenizer::simplifyOperatorName()
                 done = false;
             } else if (Token::Match(par, "( *| )")) {
                 // break out and simplify..
-                if (operatorEnd(par->next()))
+                // operator()<T>(..) is a call or explicit specialization, not the end of the operator
+                const bool templateArgs = Token::simpleMatch(par->next(), ") <") &&
+                                          Token::simpleMatch(par->tokAt(2)->findClosingBracket(), "> (");
+                if (!templateArgs && operatorEnd(par->next()))
                     break;
 
                 while (par->str() != ")") {
@@ -11018,7 +11320,11 @@ void Tokenizer::simplifyOperatorName()
     }
 
     for (Token *tok = list.front(); tok; tok = tok->next()) {
-        if (Token::Match(tok, "%op% %str% %name%")) {
+        // "abc"_a: user defined literals. In other contexts than after an operator, a suffix must start with '_'
+        // and must not be followed by '(' (else it may be a macro, i.e. "a" _STR(x)).
+        // Suffixes starting with "__" are reserved, i.e. "a" __FUNCTION__ is not a user defined literal.
+        if (Token::Match(tok, "%any% %str% %name%") && !startsWith(tok->strAt(2), "__") &&
+            (tok->isOp() || (tok->strAt(2)[0] == '_' && !Token::simpleMatch(tok->tokAt(3), "(")))) {
             const std::string name = tok->strAt(2);
             Token * const str = tok->next();
             str->deleteNext();

@@ -6,9 +6,8 @@ import pytest
 import glob
 import json
 import subprocess
-import shutil
 
-from testutils import cppcheck, assert_cppcheck, cppcheck_ex, __lookup_cppcheck_exe, create_compile_commands
+from testutils import cppcheck, assert_cppcheck, cppcheck_ex, __lookup_cppcheck_exe, copy_cppcheck_exe, create_compile_commands, create_gui_project_file
 from xml.etree import ElementTree
 
 
@@ -213,8 +212,8 @@ def test_progress(tmpdir):
             "progress: SymbolDatabase (find all scopes) 87%\n"
             "progress: SymbolDatabase (find all scopes) 100%\n"
             "progress: ValueFlow 0%\n"
-            "progress: ValueFlow::valueFlowImpossibleValues(tokenlist, settings) 1 0%\n"
-            "progress: ValueFlow::valueFlowImpossibleValues(tokenlist, settings) 1 100%\n"
+            "progress: ValueFlow::valueFlowImpossibleValues(tokenlist, settings, unchangedFunctions) 1 0%\n"
+            "progress: ValueFlow::valueFlowImpossibleValues(tokenlist, settings, unchangedFunctions) 1 100%\n"
             "progress: ValueFlow::valueFlowSymbolicOperators(symboldatabase, settings) 1 0%\n"
             "progress: ValueFlow::valueFlowSymbolicOperators(symboldatabase, settings) 1 100%\n"
             "progress: ValueFlow::valueFlowCondition(SymbolicConditionHandler{}, tokenlist, symboldatabase, errorLogger, settings, skippedFunctions) 1 0%\n"
@@ -1098,7 +1097,7 @@ def test_showtime_top5_summary_compdb(tmp_path):
 
 
 def __test_showtime_file(tmp_path, use_compdb=False, use_addons=False, use_clang_tidy=False):
-    exp_res = 78
+    exp_res = 79
     # project analysis does not call Preprocessor::getConfig()
     if use_compdb:
         exp_res -= 1
@@ -1132,7 +1131,7 @@ def test_showtime_file_clang_tidy_compdb(tmp_path):
 
 
 def __test_showtime_summary(tmp_path, use_compdb=False, use_addons=False, use_clang_tidy=False):
-    exp_res = 78
+    exp_res = 79
     # project analysis does not call Preprocessor::getConfig()
     if use_compdb:
         exp_res -= 1
@@ -1996,10 +1995,7 @@ def test_cpp_probe_2(tmpdir):
 
 def test_config_invalid(tmpdir):
     # cppcheck.cfg needs to be next to executable
-    exe = shutil.copy2(__lookup_cppcheck_exe(), tmpdir)
-    if sys.platform == 'win32':
-        shutil.copy2(os.path.join(os.path.dirname(__lookup_cppcheck_exe()), 'cppcheck-core.dll'), tmpdir)
-    shutil.copytree(os.path.join(os.path.dirname(__lookup_cppcheck_exe()), 'cfg'), os.path.join(tmpdir, 'cfg'))
+    exe = copy_cppcheck_exe(tmpdir)
 
     test_file = os.path.join(tmpdir, 'test.c')
     with open(test_file, 'wt'):
@@ -2018,10 +2014,7 @@ def test_config_invalid(tmpdir):
 
 def test_config_override(tmpdir):
     # cppcheck.cfg needs to be next to executable
-    exe = shutil.copy2(__lookup_cppcheck_exe(), tmpdir)
-    if sys.platform == 'win32':
-        shutil.copy2(os.path.join(os.path.dirname(__lookup_cppcheck_exe()), 'cppcheck-core.dll'), tmpdir)
-    shutil.copytree(os.path.join(os.path.dirname(__lookup_cppcheck_exe()), 'cfg'), os.path.join(tmpdir, 'cfg'))
+    exe = copy_cppcheck_exe(tmpdir)
 
     test_file = os.path.join(tmpdir, 'test.c')
     with open(test_file, 'wt'):
@@ -2359,6 +2352,39 @@ def test_dumpfile_platform(tmpdir):
     assert ' size_t_bit="' in platform
 
 
+def __get_dump_files(dump_file):
+    files = {}
+    for e in ElementTree.parse(dump_file).getroot().iter('file'):
+        files[e.get('name')] = e.get('loaded')
+    return files
+
+
+def test_dumpfile_loaded_files(tmp_path):
+    with open(tmp_path / 'test.h', 'wt') as f:
+        f.write('int h;\n')
+    with open(tmp_path / 'other.h', 'wt') as f:
+        f.write('int o;\n')
+    with open(tmp_path / 'test.c', 'wt') as f:
+        f.write('#include "test.h"\n'
+                '#ifdef A\n'
+                '#include "other.h"\n'
+                '#endif\n'
+                '#line 10 "gen.y"\n'
+                'int x;\n'
+                '# 20 "gen2.y"\n'
+                'int y;\n')
+    exitcode, stdout, stderr = cppcheck(['-q', '--dump', 'test.c'], cwd=tmp_path)
+    assert exitcode == 0, stdout
+    assert stderr == ''
+    assert __get_dump_files(tmp_path / 'test.c.dump') == {
+        'test.c': 'true',
+        'test.h': 'true',
+        'other.h': 'true',
+        'gen.y': None,
+        'gen2.y': None
+    }
+
+
 def test_builddir_hash_check_level(tmp_path):  # #13376
     test_file = tmp_path / 'test.c'
     with open(test_file, 'wt') as f:
@@ -2414,6 +2440,40 @@ void f(bool b)
     hash_2 = root.findtext('hash')
 
     assert hash_1 != hash_2
+
+
+def test_builddir_hash_undef(tmp_path):  # #15324
+    test_file = tmp_path / 'test.c'
+    with open(test_file, 'wt') as f:
+        f.write("""
+void f()
+{
+#ifdef A
+    int x[2];
+    x[5] = 0;
+#endif
+}
+""")
+
+    build_dir = tmp_path / 'b1'
+    os.mkdir(build_dir)
+
+    args = [
+        '-q',
+        '--cppcheck-build-dir={}'.format(build_dir),
+        '--template=simple',
+        str(test_file)
+    ]
+
+    exitcode, stdout, stderr = cppcheck(args)
+    assert exitcode == 0, stdout
+    assert stderr == "{}:6:6: error: Array 'x[2]' accessed at index 5, which is out of bounds. [arrayIndexOutOfBounds]\n".format(test_file)
+
+    args += ['-UA']
+
+    exitcode, stdout, stderr = cppcheck(args)
+    assert exitcode == 0, stdout
+    assert stderr == ''
 
 
 def test_builddir_hash_addon(tmp_path):
@@ -2928,7 +2988,7 @@ int main()
     assert out_text.splitlines() == out_exp
 
 
-def test_internal_error_loc_int(tmp_path):
+def test_syntax_error_loc_int(tmp_path):
     test_file = tmp_path / 'test.c'
     with open(test_file, 'wt') as f:
         f.write(
@@ -2947,7 +3007,7 @@ void f() {
     assert exitcode == 0, stdout
     assert stdout.splitlines() == []
     assert stderr.splitlines() == [
-        '{}:3:13: error: Internal Error. MathLib::toBigUNumber: out_of_range: 0x10000000000000000 [internalError]'.format(test_file)
+        '{}:3:13: error: syntax error: integer literal too large [syntaxError]'.format(test_file)
     ]
 
 
@@ -3792,6 +3852,69 @@ def test_suppress_unmatched_wildcard_cached(tmp_path):  # #14585
     assert exitcode == 0, stdout
     assert stdout.splitlines() == []
     assert stderr.splitlines() == stderr_exp
+
+
+def __test_suppress_xml_symbolname(tmp_path, extra_args):
+    test_file = tmp_path / 'test.cpp'
+    with open(test_file, 'wt') as f:
+        f.write(
+"""struct Base {
+    void init() {}
+};
+struct Derived : Base {
+    void init() {}
+};
+""")
+
+    suppr_file = tmp_path / 'suppr.xml'
+    with open(suppr_file, 'wt') as f:
+        f.write(
+"""<?xml version="1.0"?>
+<suppressions>
+  <suppress>
+    <id>duplInheritedMember</id>
+    <symbolName>init</symbolName>
+  </suppress>
+</suppressions>
+""")
+
+    args = [
+        '-q',
+        '--template=simple',
+        '--enable=warning',
+        '--suppress-xml={}'.format(suppr_file),
+        str(test_file)
+    ]
+
+    args += extra_args
+
+    exitcode, stdout, stderr = cppcheck(args)
+    assert exitcode == 0, stdout
+    assert stdout.splitlines() == []
+    assert stderr.splitlines() == []
+
+
+def test_suppress_xml_symbolname(tmp_path):
+    __test_suppress_xml_symbolname(tmp_path, ['-j1'])
+
+
+def test_suppress_xml_symbolname_j(tmp_path):
+    __test_suppress_xml_symbolname(tmp_path, ['-j2'])
+
+
+def test_suppress_xml_symbolname_builddir_cached(tmp_path):
+    build_dir = tmp_path / 'b1'
+    os.mkdir(build_dir)
+    __test_suppress_xml_symbolname(tmp_path, ['--cppcheck-build-dir={}'.format(build_dir), '-j1'])
+    __test_suppress_xml_symbolname(tmp_path, ['--cppcheck-build-dir={}'.format(build_dir), '-j1'])
+
+
+def test_suppress_xml_symbolname_builddir_j_cached(tmp_path):
+    # the symbol names of results loaded from the build dir must still match the suppression
+    build_dir = tmp_path / 'b1'
+    os.mkdir(build_dir)
+    __test_suppress_xml_symbolname(tmp_path, ['--cppcheck-build-dir={}'.format(build_dir), '-j2'])
+    __test_suppress_xml_symbolname(tmp_path, ['--cppcheck-build-dir={}'.format(build_dir), '-j2'])
 
 
 def test_suppress_unmatched_wildcard_unchecked(tmp_path):
@@ -5252,3 +5375,156 @@ def test_builddir_summary_define(tmp_path):
 
 def test_builddir_summary_filename(tmp_path):
     __test_builddir_summary(tmp_path, 'my.api.c', [])
+
+
+def test_builddir_relative_paths(tmp_path):
+    src_dir = tmp_path / 'src'
+    os.mkdir(src_dir)
+    test_file = src_dir / 'test.c'
+    with open(test_file, 'wt') as f:
+        f.write(
+"""void f(void)
+{
+    char buf[2];
+    buf[2] = 0;
+}
+""")
+
+    build_dir = tmp_path / 'b1'
+    os.mkdir(build_dir)
+
+    args = [
+        '-q',
+        '--cppcheck-build-dir={}'.format(build_dir),
+        '--template={file}:{line}:{column}: {id}',
+        str(test_file)
+    ]
+
+    exitcode, stdout, stderr = cppcheck(args + ['-rp={}'.format(tmp_path)])
+    assert exitcode == 0, stdout
+    assert stderr.splitlines() == ['{}:4:8: arrayIndexOutOfBounds'.format(os.path.join('src', 'test.c'))]
+
+    exitcode, stdout, stderr = cppcheck(args + ['-rp={}'.format(src_dir)])
+    assert exitcode == 0, stdout
+    assert stderr.splitlines() == ['test.c:4:8: arrayIndexOutOfBounds']
+
+    exitcode, stdout, stderr = cppcheck(args)
+    assert exitcode == 0, stdout
+    assert stderr.splitlines() == ['{}:4:8: arrayIndexOutOfBounds'.format(test_file)]
+
+
+def test_relative_paths_dotdot(tmp_path):
+    src_dir = tmp_path / 'src'
+    os.mkdir(src_dir)
+    test_file = src_dir / 'test.c'
+    with open(test_file, 'wt') as f:
+        f.write(
+"""void f(void)
+{
+    char buf[2];
+    buf[2] = 0;
+}
+""")
+
+    args = [
+        '-q',
+        '--template={file}:{line}:{column}: {id}',
+        '-rp={}'.format(os.path.join(str(src_dir), '..')),
+        str(test_file)
+    ]
+
+    exitcode, stdout, stderr = cppcheck(args)
+    assert exitcode == 0, stdout
+    assert stderr.splitlines() == ['{}:4:8: arrayIndexOutOfBounds'.format(os.path.join('src', 'test.c'))]
+
+
+def test_relative_paths_dotdot_no_base(tmp_path):
+    src_dir = tmp_path / 'src'
+    os.mkdir(src_dir)
+    test_file = src_dir / 'test.c'
+    with open(test_file, 'wt') as f:
+        f.write(
+"""void f(void)
+{
+    char buf[2];
+    buf[2] = 0;
+}
+""")
+
+    args = [
+        '-q',
+        '--template={file}:{line}:{column}: {id}',
+        '-rp',
+        os.path.join(str(src_dir), '..')
+    ]
+
+    exitcode, stdout, stderr = cppcheck(args)
+    assert exitcode == 0, stdout
+    assert stderr.splitlines() == ['{}:4:8: arrayIndexOutOfBounds'.format(os.path.join('src', 'test.c'))]
+
+
+def test_relative_paths_dotdot_project(tmp_path):
+    src_dir = tmp_path / 'src'
+    os.mkdir(src_dir)
+    test_file = src_dir / 'test.c'
+    with open(test_file, 'wt') as f:
+        f.write(
+"""void f(void)
+{
+    char buf[2];
+    buf[2] = 0;
+}
+""")
+
+    project_file = tmp_path / 'test.cppcheck'
+    create_gui_project_file(project_file,
+                            root_path=os.path.join(str(src_dir), '..'),
+                            paths=[str(src_dir)])
+
+    args = [
+        '-q',
+        '--template={file}:{line}:{column}: {id}',
+        '--project={}'.format(project_file)
+    ]
+
+    exitcode, stdout, stderr = cppcheck(args)
+    assert exitcode == 0, stdout
+    assert stderr.splitlines() == ['{}:4:8: arrayIndexOutOfBounds'.format(os.path.join('src', 'test.c'))]
+
+
+@pytest.mark.parametrize('use_build_dir', [False, True])
+def test_preprocess_only_no_addons(tmp_path, use_build_dir):  # #14574
+    test_file = tmp_path / 'test.c'
+    with open(test_file, 'wt') as f:
+        f.write('#define VALUE 123\nint x = VALUE;\n')
+
+    # the addon leaves a file behind if it is executed
+    marker_file = tmp_path / 'executed'
+    addon_file = tmp_path / 'addon1.py'
+    with open(addon_file, 'wt') as f:
+        f.write('open({!r}, "wt").close()\n'.format(str(marker_file)))
+
+    args = [
+        '-q',
+        '--addon={}'.format(addon_file),
+        str(test_file)
+    ]
+    build_dir = tmp_path / 'b'
+    if use_build_dir:
+        os.mkdir(build_dir)
+        args.append('--cppcheck-build-dir={}'.format(build_dir))
+
+    exitcode, stdout, stderr = cppcheck(['-E'] + args, cwd=tmp_path)
+    assert exitcode == 0, stdout if stdout else stderr
+    assert stdout.split() == ['int', 'x', '=', '123', ';']
+    assert stderr == ''
+    assert not marker_file.exists()
+
+    # no dump or ctu-info files are written
+    files = os.listdir(tmp_path) + (os.listdir(build_dir) if use_build_dir else [])
+    assert [f for f in files if f.endswith(('.dump', '.ctu-info'))] == []
+
+    # make sure the addon is executed in a normal analysis
+    if not use_build_dir:
+        cppcheck(args, cwd=tmp_path)
+        assert marker_file.exists()

@@ -331,6 +331,11 @@ void CheckStlImpl::outOfBoundsIndexExpression()
                 continue;
             if (!Token::Match(tok, "%name% ["))
                 continue;
+            // s[s.size()] is allowed for std::string (it is the null terminator), but normally
+            // we want to warn for string classes
+            if (container->stdStringLike && container->startPatternHasStd && !container->view &&
+                isContainerSize(tok, tok->next()->astOperand2()))
+                continue;
             if (isContainerSizeGE(tok, tok->next()->astOperand2()))
                 outOfBoundsIndexExpressionError(tok, tok->next()->astOperand2());
         }

@@ -1341,11 +1341,22 @@ The `.cfg` file format is documented in the `Reference: Cppcheck .cfg format` (<
 
 # HTML report
 
-You can convert the XML output from Cppcheck into a HTML report. You'll need Python and the pygments module (<http://pygments.org/>) for this to work. In the Cppcheck source tree there is a folder htmlreport that contains a script that transforms a Cppcheck XML file into HTML output.
+## Overview
+
+Using AI, you can easily and quickly create a script that converts the Cppcheck XML output into a nice-looking HTML report with any features you want.
+
+We provide 2 ready made scripts:
+
+ * htmlreport: results view
+ * explorer: dashboard, results view, metrics (if available)
+
+## htmlreport
+
+The script `cppcheck-htmlreport` converts a Cppcheck XML file into a HTML output. You'll need Python and the pygments module (<http://pygments.org/>) for this to work.
 
 This command generates the help screen:
 
-    htmlreport/cppcheck-htmlreport -h
+    reports/htmlreport/cppcheck-htmlreport -h
 
 The output screen says:
 
@@ -1374,7 +1385,7 @@ or
     cppcheck-htmlreport --file=err.xml --report-dir=test1 \
          --source-dir=https://github.com/<username>/<repo>/blob/<branch>/
 
-## Choosing between local annotated HTML and remote repository links
+### Choosing between local annotated HTML and remote repository links
 
 `cppcheck-htmlreport` supports two modes for linking to source files:
 
@@ -1393,6 +1404,464 @@ distributed but the source code should remain private, since access control is
 handled by the hosting service.
 In general, local mode fits air-gapped environments, while remote mode works
 best for CI workflows and large or private repositories.
+
+## Explorer report
+
+The script `reports/explorer/report.py` creates a Cppcheck Explorer report. The report has a dashboard with graphs, and a results view where you can filter the warnings and see the related source code. If the XML file contains metrics, these are shown as well. The report is designed to be responsive also when there are thousands of warnings.
+
+You only need Python to run the script, no extra modules are required.
+
+### Generating a report
+
+First analyze the code and save the results in an XML file, then generate the report:
+
+    cppcheck --enable=style --xml src 2> results.xml
+    python3 reports/explorer/report.py results.xml -o cppcheck-report
+
+Open `cppcheck-report/index.html` in a browser. To share the report, copy the whole `cppcheck-report` folder. Note that the report contains the source code.
+
+The source files are searched for in the current folder and in the folder of the XML file. Use `--source-dir` if they are located somewhere else:
+
+    python3 reports/explorer/report.py results.xml --source-dir=path/to/project -o cppcheck-report
+
+### New and old warnings
+
+If you provide the XML results from an earlier analysis as a baseline, then the report shows which warnings are new:
+
+    # Analyze the code and save the results as a baseline
+    cppcheck --enable=style --xml src 2> baseline.xml
+
+    # Later: analyze the code again and compare with the baseline
+    cppcheck --enable=style --xml src 2> results.xml
+    python3 reports/explorer/report.py results.xml --baseline=baseline.xml -o cppcheck-report
+
+### Trend graphs
+
+Save the XML results from each analysis in a folder and use `--history` to get trend graphs. The results are ordered by the date in the filename:
+
+    mkdir -p history
+    cppcheck --enable=style --xml src 2> history/results-2026-05-01.xml
+
+    # Later: analyze the code again and show the trend
+    cppcheck --enable=style --xml src 2> results.xml
+    python3 reports/explorer/report.py results.xml --history=history -o cppcheck-report
+
+If no `--baseline` is given, then the newest report in the history is used as baseline.
+
+::: {.content-visible when-profile="premium"}
+
+### Metrics
+
+To generate metrics, add option `--premium=metrics`. The metrics are saved in the XML v3 report.
+Example:
+
+    cppcheck --premium=metrics test.c --xml-version=3 2> res.xml
+    python3 reports/explorer/report.py res.xml -o cppcheck-report
+
+The dashboard shows a summary of the metrics and the metrics view shows the values for each
+function and file. Values that exceed the thresholds are highlighted.
+
+The default thresholds are the HIS limits. You can change them by providing a JSON file. Example `thresholds.json`:
+
+    {
+        "cyclomaticComplexity": {"max": 15},
+        "HISCOMF": {"min": 10}
+    }
+
+Use the option `--metrics-thresholds` to load the file:
+
+    python3 reports/explorer/report.py res.xml --metrics-thresholds=thresholds.json -o cppcheck-report
+
+:::
+
+### All options
+
+To see all options, run:
+
+    python3 reports/explorer/report.py -h
+
+# IDE integration
+
+## Visual Studio Code
+
+The extension "Cppcheck Official" runs Cppcheck on C/C++ files when you open, save or switch to them,
+and shows the warnings in the editor and in the Problems panel.
+
+### Installation and setup
+
+Install the extension "Cppcheck Official":
+
+![Installing the Cppcheck Official extension](images/ide-vscode-install.png)
+
+Click on the "gearwheel" to open a popup menu. Click on "Settings":
+
+![Opening the extension settings](images/ide-vscode-settings-menu.png)
+
+Enable Cppcheck and set its path:
+
+![Cppcheck Official settings](images/ide-vscode-settings.png)
+
+If the path is empty, `cppcheck` is taken from the system PATH. You can also run the command
+"Cppcheck: Select Cppcheck Executable..." from the Command Palette to pick the executable.
+
+The extension has these settings:
+
+- Enable: enable or disable the extension.
+- Min Severity: the minimum severity of the warnings that are shown: `info`, `warning` or `error`.
+- Path: the path to the Cppcheck executable.
+- Arguments: extra command line arguments for Cppcheck, separated by spaces.
+
+The getting started walkthrough "Get Started with Cppcheck" shows the setup inside Visual Studio Code.
+
+### When analysis runs
+
+The extension analyzes one file at a time. A file is analyzed when you open it, save it or switch to
+its tab, and when Visual Studio Code starts all open C/C++ files are analyzed. The file must be shown
+as `C` or `C++` in the status bar.
+
+Cppcheck analyzes the file as it is saved on disk. Warnings for unsaved changes appear after you save
+the file. In the screenshot below we have written the faulty code `int x = 1000 / 0;`:
+
+![Cppcheck warnings in Visual Studio Code](images/ide-vscode-warning.png)
+
+### The command line
+
+The extension adds some options of its own to your arguments. Without a project file it runs:
+
+```
+cppcheck --enable=all --inline-suppr --xml <your arguments>
+    --suppress=unusedFunction --suppress=missingInclude
+    --suppress=missingIncludeSystem <file>
+```
+
+- `--enable=all` is always used. Use the severity filter or suppressions to reduce the number of
+  warnings.
+- `--inline-suppr` is always used, so inline suppressions always work.
+- Without a project file, `unusedFunction`, `missingInclude` and `missingIncludeSystem` are
+  suppressed, because they are mostly false positives when a single file is analyzed on its own.
+
+Cppcheck runs with the first workspace folder as its working directory, so relative paths in the
+arguments are relative to that folder. In the `--project`, `--addon`, `--suppressions-list`,
+`--include` and `--rule-file` options you can also use `${workspaceFolder}` and `~`.
+
+### Project files
+
+Use `--project=<file>` in the arguments to give Cppcheck a project file, for instance a `.cppcheck`
+file created by the Cppcheck GUI or a `compile_commands.json`. The include paths and defines are then
+taken from the project file. See the chapter "Importing a project".
+
+With a project file the extension runs:
+
+```
+cppcheck --enable=all --inline-suppr --xml <your arguments>
+    --file-filter=<file>
+```
+
+With a project file only warnings in the analyzed file are shown. Warnings in included headers are
+not shown. Without a project file, warnings in included headers are shown in the header file.
+
+It is a good idea to use the same project file in Visual Studio Code and in your CI, so that both give
+the same results.
+
+### Shared plugin settings
+
+The plugin settings are normally stored in the Visual Studio Code settings of each developer. To make
+sure that everybody who installs the plugin and opens the project gets the same plugin settings, you
+can create a file `cppcheck.json` in the root of the workspace folder and commit it to version
+control:
+
+```json
+{
+  "arguments": "--project=build/compile_commands.json"
+}
+```
+
+`arguments` can be a string or an array of strings. If `cppcheck.json` specifies `arguments`, these
+are used instead of the "Arguments" setting.
+
+Only the arguments can be set in `cppcheck.json`. The other plugin settings, such as the path to
+Cppcheck and the severity filter, are still taken from the Visual Studio Code settings of each
+developer.
+
+### Generating arguments with a script
+
+Some of the arguments can be generated by a command. Write `@(command)` in the arguments. Before each
+analysis the extension runs the command and replaces `@(command)` with the output of the command.
+
+The output must contain the generated arguments wrapped in `@(..)`. Only the text inside is used, so
+the command can print other text as well. For instance, if the arguments are:
+
+```
+--suppress=memleak @(bash scripts/cppcheck-args.sh)
+```
+
+and `scripts/cppcheck-args.sh` prints `@(--project=build/compile_commands.json)`, then Cppcheck gets
+these arguments:
+
+```
+--suppress=memleak --project=build/compile_commands.json
+```
+
+- The command runs in a shell, with the first workspace folder as its working directory.
+- If the command fails, or its output does not contain `@(..)`, the analysis does not run.
+- If the command writes anything to stderr, an error message is shown.
+- Only one `@(command)` can be used in the arguments, and the command can not contain a closing
+  parenthesis.
+
+### Severity filter
+
+Click "Cppcheck severity" in the status bar to select which warnings are shown:
+
+- Info: all warnings, including style, performance, portability and information messages.
+- Warning: warnings and errors.
+- Error: only errors.
+
+The filter only affects which warnings are shown. Cppcheck still runs all checks.
+
+Critical errors, such as `syntaxError`, `missingFile` and internal errors, mean that the analysis
+failed or is incomplete. These are always shown, whatever the severity filter is set to.
+
+### Suppressing warnings
+
+Put the cursor on a line with a warning and click the light bulb or press `Ctrl+.` (`Cmd+.` on macOS).
+These code actions are available:
+
+- Add comment that suppresses this warning: inserts an inline suppression comment
+  `// cppcheck-suppress <id>` above the line.
+- Hide this warning: hides the warning until the file is analyzed again.
+- Hide all warnings with this id: hides the warnings with this id in all files until Visual Studio
+  Code is restarted. Click "Hidden types" in the status bar to show them again.
+
+If you use a `.cppcheck` project file, there are also code actions that add a suppression to the
+project file. These suppressions are shared with everybody who uses the project file.
+
+You can also add `--suppress=..` or `--suppressions-list=..` to the arguments. See the chapter
+"Suppressions".
+
+### Full analysis
+
+Normally only the files you open are analyzed. If you use a project file, a "Full Analysis" button is
+shown in the status bar. It runs Cppcheck on all files in the project file and shows the warnings for
+all of them in the Problems panel. You select how many threads Cppcheck should use.
+
+A full analysis can take a long time on a large project.
+
+::: {.content-visible when-profile="premium"}
+
+### Cppcheck Premium
+
+Cppcheck Premium works without extra setup. The extension detects Cppcheck Premium and adds
+`--premium=safety-off`.
+
+To enable coding standards, add them to the arguments, for instance `--premium=misra-c-2023` or
+`--premium=cert-c`.
+
+:::
+
+## Visual Studio - External tool
+
+Open "External Tools..." in the "Tools" menu:
+
+![The Tools menu in Visual Studio](images/ide-vs-external-tools-menu.png)
+
+Add a "Cppcheck File" command:
+
+![Adding a "Cppcheck File" command](images/ide-vs-external-tool-file.png){width=50%}
+
+- Title: anything you like, for instance `Cppcheck File`
+- Command: the path to the Cppcheck executable, for instance `C:\Program Files\Cppcheck\cppcheck.exe`
+- Arguments:
+
+  ```
+  --enable=style -q --template=vs "$(ItemPath)"
+  ```
+
+- Ensure that "Use Output window" is selected.
+
+Add a "Cppcheck Project" command:
+
+![Adding a "Cppcheck Project" command](images/ide-vs-external-tool-project.png){width=50%}
+
+- Title: anything you like, for instance `Cppcheck Project`
+- Command: the path to the Cppcheck executable, for instance `C:\Program Files\Cppcheck\cppcheck.exe`
+- Arguments:
+
+  ```
+  --enable=style -j12 -q --template=vs --project="$(ProjectDir)$(ProjectFileName)"
+  ```
+
+- Modify `-j12` so that the desired number of threads is used.
+- Ensure that "Use Output window" is selected.
+
+With these arguments Cppcheck will analyze the current vcxproj project.
+
+In both commands you can add arbitrary extra arguments, for instance `--library=..`, `--platform=..`
+or `--inconclusive`.
+
+::: {.content-visible when-profile="premium"}
+
+For Cppcheck Premium the command is typically `C:\Program Files\Cppcheck Premium\cppcheck.exe`, and
+you can add `--premium=..` options to the arguments.
+
+:::
+
+You can now execute "Cppcheck File" and "Cppcheck Project" in the "Tools" menu:
+
+![Executing Cppcheck from the Tools menu](images/ide-vs-tools-menu.png)
+
+The warnings are shown in the Output window at the bottom of the screen. You can double click on a
+warning to open the location in the editor.
+
+![Cppcheck warnings in the Output window](images/ide-vs-output.png)
+
+## Eclipse-based IDEs
+
+The plugin "cppcheclipse" runs Cppcheck in Eclipse CDT and in other Eclipse-based IDEs. The warnings
+are shown in the editor and in the "Problems" view.
+
+### Installation and setup
+
+In the "Help" menu, click on "Eclipse Marketplace...":
+
+![The Help menu in Eclipse](images/ide-eclipse-help-menu.png)
+
+Install the "cppcheclipse" plugin:
+
+![Installing cppcheclipse](images/ide-eclipse-marketplace.png){width=55%}
+
+Open the "Window" menu and click on "Preferences":
+
+![The Window menu in Eclipse](images/ide-eclipse-window-menu.png)
+
+The cppcheclipse preferences are found under "C/C++". Configure the path to the Cppcheck executable:
+
+![cppcheclipse preferences](images/ide-eclipse-preferences.png)
+
+Below "cppcheclipse" in the preferences there are also the pages "Settings" and "Problems". These are
+the workspace settings, which are used by all projects that do not have their own project settings.
+
+### Project settings
+
+Adjust the cppcheclipse options in the project properties. Open the "Project" menu and click on
+"Properties":
+
+![The Project menu in Eclipse](images/ide-eclipse-project-menu.png)
+
+![cppcheclipse project properties](images/ide-eclipse-project-properties.png){width=70%}
+
+Select "Use project settings" to configure the project, or "Use workspace settings" to use the
+workspace settings. The main options are:
+
+- Project file: a Cppcheck project file, for instance a `.cppcheck` file created by the Cppcheck GUI
+  or a `compile_commands.json`. See the chapter "Importing a project".
+- Number of threads to use: the number of threads Cppcheck uses (`-j`).
+- Checks: the checks that are enabled (`--enable`).
+
+Further down on the page there are options for inline suppressions (`--inline-suppr`), inconclusive
+checks, the target platform, the language standards and the include paths from the CDT settings.
+Inline suppressions are not enabled by default.
+
+Below "cppcheclipse" in the project properties there are more pages:
+
+- Build: run Cppcheck when the project is built. See below.
+- Problems: select which problems are reported, and with which severity they are shown in Eclipse.
+- Suppressions: the suppressions of the project.
+- Symbols: the preprocessor configurations that are checked. Symbols can be taken from the CDT
+  settings.
+- Advanced Settings: extra command line arguments for Cppcheck.
+
+The project settings are stored in the `.settings` folder of the project. If you commit that folder
+to version control, everybody who checks out the project gets the same cppcheclipse settings.
+
+### Running Cppcheck
+
+Right-click on a file, a folder or the project, or in the editor, and select "cppcheck" and then
+"Run cppcheck". The keyboard shortcut is `Ctrl+Shift+C` (`Cmd+Shift+C` on macOS).
+
+To run Cppcheck automatically, enable "Run on build" on the "Build" page of the project properties.
+Then Cppcheck checks the files that have changed every time the project is built.
+
+To remove the warnings, select "cppcheck" and then "Clear cppcheck Markers" in the same menu, or press
+`Ctrl+Shift+M` (`Cmd+Shift+M` on macOS).
+
+The output of Cppcheck, including the command line, is shown in the "cppcheck" console in the
+"Console" view.
+
+### Results
+
+Problems will be shown in the editor and in the "Problems" view:
+
+![Cppcheck warnings in Eclipse](images/ide-eclipse-problems.png)
+
+::: {.content-visible when-profile="premium"}
+
+In the above screenshot Misra C 2023 is enabled in the project properties, and there are Misra
+violations on line 2 and 6.
+
+:::
+
+By default the Cppcheck severities are shown like this in Eclipse:
+
+- error: Error
+- warning, style: Warning
+- performance, portability, information: Info
+
+You can change this on the "Problems" page.
+
+### Suppressing warnings
+
+Select a warning in the "Problems" view and open "Quick Fix" in the context menu, or click on the
+marker in the editor. These quick fixes are available:
+
+- Ignore this problem in this line in the future
+- Ignore problem in this whole file
+- Exclude file from checking
+- Go to check description
+
+The suppressions are stored in the project settings. You can see and remove them on the
+"Suppressions" page of the project properties.
+
+::: {.content-visible when-profile="premium"}
+
+### Cppcheck Premium
+
+cppcheclipse detects Cppcheck Premium and adds `--premium=safety-off`. You can enable coding
+standards such as Misra C 2023 and Cert C 2016 in the "Premium" group in the project properties.
+
+If the project file is a `.cppcheck` file, the coding standards are taken from the project file and
+the "Premium" options in the project properties are not used.
+
+:::
+
+## CLion
+
+Open "Settings..." in the "File" menu:
+
+![The File menu in CLion](images/ide-clion-file-menu.png){width=40%}
+
+In the settings dialog, browse to "Plugins" and install the "cppcheck" plugin:
+
+![Installing the cppcheck plugin](images/ide-clion-plugins.png)
+
+After installing the plugin, edit the "Cppcheck Configuration". Set the "Cppcheck Path" and the
+"Cppcheck Options":
+
+![Cppcheck Configuration](images/ide-clion-configuration.png)
+
+::: {.content-visible when-profile="premium"}
+
+For instance, to enable Misra C++ 2023 add the option `--premium=misra-c++-2023`:
+
+![Cppcheck Configuration with Misra C++ 2023](images/ide-clion-configuration-misra.png)
+
+The CLion Cppcheck plugin does not handle the Cppcheck safety certified behavior well, therefore
+also add the option `--premium=safety-off`.
+
+:::
+
+Cppcheck warnings are now shown in the editor:
+
+![Cppcheck warnings in CLion](images/ide-clion-warning.png)
 
 # Check level
 
@@ -1449,6 +1918,176 @@ In the GUI:
 - In the "Analysis" tab there are several options.
 
 If you want to use these limitations on the command line too, you can import the GUI project file with `--project`.
+
+# Project-specific configuration
+
+This chapter describes how to configure Cppcheck for some types of projects that are tricky to set
+up properly. These projects need some extra configuration to get good analysis results.
+
+The instructions are suggestions that should work as a good starting point. Depending on your
+project and build setup you might need to tweak the configuration further.
+
+## Scanning Zephyr project
+
+Zephyr is a popular open source project used in embedded applications: https://www.zephyrproject.org/
+
+Scanning an embedded project can be trickier than scanning a regular desktop project. The low level
+API has to be configured properly, such as which specific CPU is used, what macros the compiler
+defines by default, etc.
+
+### Compile database
+
+Zephyr applications include a lot of headers that are crucial for proper Cppcheck analysis. It is
+recommended that you generate a compile database file (`compile_commands.json`). This is generated
+when you compile the application.
+
+### Macros defined in the compiler
+
+Every compiler defines various preprocessor macros automatically. For example gcc defines a macro
+`__GNUC__`. For gcc you can easily extract the macros like this:
+
+    echo x > dummy.c
+    gcc -E -dM dummy.c > gcc-macros.h
+
+It creates a file `dummy.c` and then invokes gcc with flags `-E` and `-dM`.
+
+It is important that you use the target compiler, i.e. the same gcc that compiles your target
+binaries (for instance `arm-zephyr-eabi-gcc`), not the gcc of your host machine.
+
+The `-m` flags (for instance `-mcpu`, `-mthumb` and `-mfloat-abi`) affect which macros gcc defines.
+Look at the compile commands in `compile_commands.json` and pass the same `-m` flags when you
+extract the macros, for example:
+
+    arm-zephyr-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -E -dM dummy.c > gcc-macros.h
+
+You can use the resulting `gcc-macros.h` file during Cppcheck analysis like this:
+
+    cppcheck --include=gcc-macros.h ...
+
+### Generated code
+
+When a Zephyr application is built, a file called `autoconf.h` is generated in the build directory.
+It defines the `CONFIG_*` macros. Make sure that this file is included in the Cppcheck analysis.
+
+The file is generated in the build tree, on recent Zephyr versions it is
+`<builddir>/zephyr/include/generated/zephyr/autoconf.h`. Pass the path to `--include`:
+
+    cppcheck --include=<builddir>/zephyr/include/generated/zephyr/autoconf.h ...
+
+
+### Conclusion
+
+A possible Cppcheck command to check a Zephyr application:
+
+    cppcheck --include=gcc-macros.h \
+             --include=<builddir>/zephyr/include/generated/zephyr/autoconf.h \
+             --project=<builddir>/compile_commands.json \
+             --enable=style
+
+## Scanning Yocto project
+
+Yocto is a popular open source project for building custom embedded Linux distributions: https://www.yoctoproject.org/
+
+A Yocto build consists of many recipes, and each recipe builds one software component. It is
+recommended that you scan your own recipes one by one rather than trying to scan the whole image.
+
+Just like for Zephyr, the analysis must be configured for the target, not for the host: the
+cross compiler, its predefined macros, and the headers in the target sysroot are what matter.
+
+### Build directory of a recipe
+
+Each recipe is built in its own work directory, below `tmp/work/` in your Yocto build directory.
+You can find the source directory `S` and build directory `B` of a recipe like this:
+
+    bitbake -e <recipe> | grep -E '^(S|B)='
+
+The target sysroot that the recipe is compiled against is the `recipe-sysroot` folder in the work
+directory of the recipe.
+
+### Compile database
+
+It is recommended that you generate a compile database file (`compile_commands.json`) for the
+recipe. Then Cppcheck will get the same include paths and defines as the compiler.
+
+For recipes that use CMake (`inherit cmake`), add this to the recipe or to a `.bbappend` file:
+
+    EXTRA_OECMAKE += "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
+
+For recipes that use Meson (`inherit meson`), a `compile_commands.json` is generated automatically.
+
+After the recipe has been compiled (`bitbake -c compile <recipe>`), the file `compile_commands.json`
+is located in the build directory `B`.
+
+For recipes that use plain Makefiles or autotools, you can generate the compile database with a
+tool such as `bear`. One way is to open a development shell for the recipe and rebuild it there:
+
+    bitbake -c devshell <recipe>
+    # in the devshell:
+    bear -- make
+
+The compile commands in a Yocto build use a `--sysroot` flag (and sometimes `-isystem` flags) to
+point at the target sysroot. Cppcheck does not use these flags, so the target system headers are
+not included in the analysis. Normally that is fine, it is recommended to use `--library` for the
+system libraries instead (see [Libraries](#libraries)).
+
+If you do want to include target headers in the analysis, the include paths must be added in the
+`compile_commands.json` file. Include paths that are given with `-I` on the Cppcheck command line
+are not used when `--project` is used.
+
+You can use the script described in [`-isystem`, `-I`, `--sysroot`](#isystem--i---sysroot) to do
+that:
+
+    tools/tweak-compile-commands.py -i <B>/compile_commands.json --isystem-to-i
+
+The script removes the `--sysroot` flag and adds the include path `<sysroot>/usr/include`, where the
+compiler finds the target system headers. If the compile command has `-nostdinc` the compiler does
+not search the system include directories, so then this include path is not added. Include paths
+that start with `=` or `$SYSROOT` are relative to the sysroot, the script replaces that prefix with
+the sysroot path. The sysroot is selected the same way as gcc does it: the last `-isysroot` is used
+if there is one, otherwise the last `--sysroot`. With the option `--isystem-to-i` the `-isystem`
+paths are converted to `-I` paths, because Cppcheck does not use `-isystem` paths.
+
+Note that the file `compile_commands.json` is regenerated when the recipe is compiled again.
+
+### Macros defined in the compiler
+
+The cross compiler defines various preprocessor macros automatically, and some of them depend on
+the CPU flags (for instance `-march` and `-mcpu`). Extract the macros using the same compiler and
+flags that Yocto uses for the recipe. In the devshell the variable `CC` contains the compiler
+command with all the target flags:
+
+    bitbake -c devshell <recipe>
+    # in the devshell:
+    echo x > dummy.c
+    $CC -E -dM dummy.c > gcc-macros.h
+
+If you use a Yocto SDK (generated with `bitbake -c populate_sdk <image>`) you can do the same after
+sourcing the `environment-setup-*` script of the SDK.
+
+If you invoke the cross compiler manually instead, then use the same `-m` flags that are used in
+the compile commands in `compile_commands.json`.
+
+Use the resulting `gcc-macros.h` file during Cppcheck analysis like this:
+
+    cppcheck --include=gcc-macros.h ...
+
+### Libraries
+
+Most Yocto recipes are Linux user space programs. Use the configuration files for the libraries
+that the recipe uses, for instance:
+
+    cppcheck --library=posix ...
+
+See [Library configuration](#library-configuration) for more information.
+
+### Conclusion
+
+A possible Cppcheck command to check a Yocto recipe:
+
+    cppcheck --include=gcc-macros.h \
+             --library=posix \
+             --project=<B>/compile_commands.json \
+             --enable=style
 
 ::: {.content-visible when-profile="premium"}
 
@@ -1543,6 +2182,29 @@ Description of the options:
 - `--output-file`: HTML filename that the report should be written to
 - `results.xml`: The XML output from Cppcheck
 
+### Analyzed files
+
+The compliance report lists all files that were analyzed, both source files and included headers. No extra
+option is needed; Cppcheck Premium writes the list in the XML report when `--xml-version=3` is used.
+
+The number of analyzed files is shown at the top of the report. In the section "Analyzed files" you can
+expand a table with this information for each file:
+
+- File: The file name
+- sha256: Checksum of the file content. It can be used to verify exactly which version of the file was analyzed.
+- Messages: The number of messages in the file, for each message id. Messages that are justified with a
+  [remark comment](#justifications-for-warnings-in-the-report) are not counted.
+
+The checksum can be compared with the output from standard tools, for example:
+
+    sha256sum src/file1.c
+
+The checksums are calculated at the end of the analysis, so do not modify the files while Cppcheck is running.
+If a file could not be read then the checksum is "Not available".
+
+If the report says "Analyzed files: Not available" then there is no file list in the XML report. This
+happens for instance if the XML report was generated by an older version of Cppcheck Premium.
+
 ## Metrics
 
 To generate metrics, add option `--premium=metrics`. The metrics are saved in the XML v3 report.
@@ -1550,15 +2212,14 @@ Example:
 
     cppcheck --premium=metrics test.c --xml-version=3 2> res.xml
 
-We provide a small simple python script that creates a metrics report in CSV format:
+A report that shows the metrics can be created, for example see the chapter [Explorer report](#explorer-report).
+
+If you want the metrics in CSV format, we provide a small simple python script for that:
 
     python3 HISReport.py -f res.xml -j path/to/cppcheck-id-mapping.json -o test.csv
 
 The `cppcheck-id-mapping.json` is provided in the Cppcheck premium installation folder, i.e.
 `/opt/cppcheckpremium` or `C:\Program Files\Cppcheck Premium`.
-
-We do not have a ready-made solution to generate a HTML/pdf report. You can easily tweak our
-`HISReport.py` script so that it generates HTML and get the report exactly as you want.
 
 ## Licenses
 
@@ -1614,5 +2275,100 @@ You can clear all results by clicking on the brush icon in the toolbar. Or by op
 If you have `cppcheck-premium-loc` files in your project folders, those should be removed.
 
 If such files are generated during analysis, then review your scripts to check why those files are generated.
+
+## Crash dump files on Windows
+
+If Cppcheck Premium crashes on Windows, a dump file of the crash is very helpful when reporting the
+problem to us. Windows can be configured to write such dump files automatically.
+
+### Setup registry
+
+Configure the registry to generate dump files according to the Microsoft instructions
+[Collecting User-Mode Dumps](https://learn.microsoft.com/en-us/windows/win32/wer/collecting-user-mode-dumps).
+
+Create the registry key
+`HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps` with these values:
+
+| Name | Type | Data |
+| --- | --- | --- |
+| `DumpFolder` | `REG_EXPAND_SZ` | `C:\Dump` |
+| `DumpCount` | `REG_DWORD` | `0x00000010` (16) |
+| `DumpType` | `REG_DWORD` | `0x00000001` (1) |
+| `CustomDumpFlags` | `REG_DWORD` | `0x00000000` (0) |
+
+Alternatively, save the following text in a `.reg` file and import it:
+
+    Windows Registry Editor Version 5.00
+
+    [HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps]
+    "DumpFolder"=hex(2):43,00,3a,00,5c,00,44,00,75,00,6d,00,70,00,00,00
+    "DumpCount"=dword:00000010
+    "DumpType"=dword:00000001
+    "CustomDumpFlags"=dword:00000000
+
+The `hex(2)` data for `DumpFolder` is the string `C:\Dump`.
+
+### Run Cppcheck
+
+Clear the dump folder, for instance `C:\Dump`. Then run the Cppcheck analysis.
+
+### Collect dump files
+
+If there were crashes, there should be dump files in the dump folder, for instance
+`premiumaddon.exe.19432.dmp`. Send these files to us together with a description of the problem.
+
+:::
+
+::: {.content-visible when-profile="premium"}
+
+# Git License Metrics
+
+## Installing the tool
+
+The tool is installed together with Cppcheck Premium. The installation folder contains a file
+`git-license-metrics` that you can execute.
+
+## Clone your repositories
+
+If you don't have your source code locally, you need to clone your repositories.
+
+Full clone:
+
+    git clone URL
+
+If a "full clone" is too large you can clone like this. The file data is not cloned then, which
+means that the "lines of code" can't be calculated:
+
+    git clone --no-checkout --filter=blob:none URL
+
+## Usage on Windows
+
+Start the tool:
+
+![Git License Metrics start window](images/git-license-metrics-start.png)
+
+Click on "Select repository" and select the folder that contains your project code. The folder
+you choose should contain the `.git` folder.
+
+![Selecting the repository folder](images/git-license-metrics-select.png)
+
+When you click on the "Select Folder" button the report will be shown. Here is an example
+report for the simplecpp repo (open source preprocessor project):
+
+![Git License Metrics report](images/git-license-metrics-report.png)
+
+## Usage on Linux
+
+On Linux, `git-license-metrics` is a command line tool. Point it to the root of the repository,
+copy the `[summary]` portion of the output, and send it to cppcheck sales:
+
+    $ ./git-license-metrics ../cppcheck
+    Path: ../cppcheck
+    [summary]
+      unique authors (last year): 65
+      ids:
+        * 9761353d7534333
+        * 766f7b48652cc16
+      >ae601cbc6b23b02
 
 :::

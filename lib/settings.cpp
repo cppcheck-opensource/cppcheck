@@ -384,7 +384,6 @@ static const std::set<std::string> autosarCheckers{
     "mismatchAllocDealloc",
     "missingReturn",
     "negativeIndex",
-    "noExplicitConstructor",
     "nullPointer",
     "nullPointerArithmetic",
     "nullPointerArithmeticRedundantCheck",
@@ -584,7 +583,6 @@ static const std::set<std::string> misrac2012Checkers{
     "unknownEvaluationOrder",
     "unreachableCode",
     "unreadVariable",
-    "unusedFunction",
     "unusedLabel",
     "unusedVariable",
     "useClosedFile",
@@ -639,7 +637,6 @@ static const std::set<std::string> misrac2023Checkers{
     "unknownEvaluationOrder",
     "unreachableCode",
     "unreadVariable",
-    "unusedFunction",
     "unusedLabel",
     "unusedVariable",
     "useClosedFile",
@@ -694,7 +691,6 @@ static const std::set<std::string> misrac2025Checkers{
     "unknownEvaluationOrder",
     "unreachableCode",
     "unreadVariable",
-    "unusedFunction",
     "unusedLabel",
     "unusedVariable",
     "useClosedFile",
@@ -786,6 +782,7 @@ static const std::set<std::string> misracpp2023Checkers{
     "unknownEvaluationOrder",
     "unreachableCode",
     "unreadVariable",
+    "uselessCallsRemove",
     "virtualCallInConstructor"
 };
 
