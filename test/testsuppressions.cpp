@@ -1824,6 +1824,53 @@ private:
             ASSERT_EQUALS(true, CppCheckExecutorTest::reportUnmatchedSuppressions(settingsDefault, suppressions, files, fs, *this));
             ASSERT_EQUALS("[a.c:10:0]: (information) Unmatched suppression: abc [unmatchedSuppression]\n", errout_str());
         }
+
+        // suppress unmatchedSuppression with a file pattern (#15187)
+        {
+            SuppressionList suppressions;
+            addCheckedSuppression(suppressions, {"abc", "a.c", SuppressionList::Suppression::NO_LINE});
+            addCheckedSuppression(suppressions, {"unmatchedSuppression", "*.c", SuppressionList::Suppression::NO_LINE});
+            ASSERT_EQUALS(false, CppCheckExecutorTest::reportUnmatchedSuppressions(settingsDefault, suppressions, files, fs, *this));
+            ASSERT_EQUALS("", errout_str());
+        }
+
+        // don't suppress unmatchedSuppression when file pattern is mismatching
+        {
+            SuppressionList suppressions;
+            addCheckedSuppression(suppressions, {"abc", "a.c", SuppressionList::Suppression::NO_LINE});
+            addCheckedSuppression(suppressions, {"unmatchedSuppression", "b*", SuppressionList::Suppression::NO_LINE});
+            ASSERT_EQUALS(true, CppCheckExecutorTest::reportUnmatchedSuppressions(settingsDefault, suppressions, files, fs, *this));
+            ASSERT_EQUALS("[a.c:0:0]: (information) Unmatched suppression: abc [unmatchedSuppression]\n", errout_str());
+        }
+
+        // suppress unmatched inline suppression with a file-specific unmatchedSuppression suppression (#15187)
+        {
+            Settings s = settingsDefault;
+            s.inlineSuppressions = true;
+            SuppressionList suppressions;
+            SuppressionList::Suppression inlineSuppr("abc", "a.c", 10U);
+            inlineSuppr.isInline = true;
+            addCheckedSuppression(suppressions, std::move(inlineSuppr));
+            addCheckedSuppression(suppressions, {"unmatchedSuppression", "a.c", SuppressionList::Suppression::NO_LINE});
+            ASSERT_EQUALS(false, CppCheckExecutorTest::reportUnmatchedSuppressions(s, suppressions, files, fs, *this));
+            ASSERT_EQUALS("", errout_str());
+        }
+
+        // suppress unmatched inline suppression with an inline file suppression of unmatchedSuppression (#15187)
+        {
+            Settings s = settingsDefault;
+            s.inlineSuppressions = true;
+            SuppressionList suppressions;
+            SuppressionList::Suppression inlineSuppr("abc", "a.c", 10U);
+            inlineSuppr.isInline = true;
+            addCheckedSuppression(suppressions, std::move(inlineSuppr));
+            SuppressionList::Suppression fileSuppr("unmatchedSuppression", "a.c");
+            fileSuppr.isInline = true;
+            fileSuppr.type = SuppressionList::Type::file;
+            suppressions.addSuppression(std::move(fileSuppr));
+            ASSERT_EQUALS(false, CppCheckExecutorTest::reportUnmatchedSuppressions(s, suppressions, files, fs, *this));
+            ASSERT_EQUALS("", errout_str());
+        }
     }
 
     void suppressionsParseXmlFile() const {

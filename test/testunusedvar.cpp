@@ -83,6 +83,7 @@ private:
         TEST_CASE(structmember35);
         TEST_CASE(structmember_macro);
         TEST_CASE(structmember_template_argument); // #13887 - do not report that member used in template argument is unused
+        TEST_CASE(structmember_template_function); // member used through a function template that is instantiated for another type
         TEST_CASE(classmember);
         TEST_CASE(structmemberStructuredBinding); // #13107
 
@@ -2127,6 +2128,22 @@ private:
     void structmember_macro() {
         checkStructMemberUsageP("#define S(n) struct n { int a, b, c; };\n"
                                 "S(unused);\n");
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void structmember_template_function() {
+        // the generic get() is still called from the uninstantiated Box: it must not be
+        // removed when get<Bag> is instantiated, otherwise Box::count has no use left
+        checkStructMemberUsage("template<class T> int get(const T& t) { return t.count; }\n"
+                               "template<class U> struct Box { U item; int count; int size() const { return get(*this); } };\n"
+                               "struct Bag { int count; };\n"
+                               "int total(const Bag& b) { return get(b); }\n");
+        ASSERT_EQUALS("", errout_str());
+
+        checkStructMemberUsage("template<class T> int get(const T& t) { return t.count; }\n"
+                               "template<class U> struct Box { U item; int count; int size() const { return get(*this); } };\n"
+                               "struct Bag { int count; };\n"
+                               "int total(const Bag& b) { return get<Bag>(b); }\n");
         ASSERT_EQUALS("", errout_str());
     }
 
@@ -6731,6 +6748,39 @@ private:
                               "    s[0] = 0;\n"
                               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        functionVariableUsage("struct S { int i; };\n" // #15320
+                              "void f(std::span<S> s) {\n"
+                              "    s[0].i = 0;\n"
+                              "}\n"
+                              "void g(std::span<S> s) {\n"
+                              "    s.front().i = 0;\n"
+                              "}\n"
+                              "void h(std::span<S> s, std::size_t n) {\n"
+                              "    for (std::size_t j = 0; j < n; ++j)\n"
+                              "        s[j].i = 0;\n"
+                              "}\n"
+                              "struct A { std::span<S> sp; };\n"
+                              "void g1(A a) {\n"
+                              "    a.sp[0].i = 1;\n"
+                              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        functionVariableUsage("struct S { int i; };\n" // #15320
+                              "void f(std::vector<S> v) {\n"
+                              "    v[0].i = 0;\n"
+                              "}\n");
+        ASSERT_EQUALS("[test.cpp:3:12]: (style) Variable 'v[0].i' is assigned "
+                      "a value that is never used. [unreadVariable]\n",
+                      errout_str());
+
+        functionVariableUsage(
+            "void f(std::span<int> s, std::span<int> t) {\n" // #15320
+            "    s = t;\n"
+            "}\n");
+        ASSERT_EQUALS("[test.cpp:2:7]: (style) Variable 's' is assigned "
+                      "a value that is never used. [unreadVariable]\n",
+                      errout_str());
 
         functionVariableUsage("struct S {\n"
                               "    std::mutex m;\n"

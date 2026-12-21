@@ -2053,7 +2053,7 @@ void CheckOtherImpl::checkConstPointer()
             int argn = -1;
             if (Token::simpleMatch(gparent, "return")) {
                 const Function* function = getEnclosingFunction(var);
-                if (function && (!Function::returnsReference(function) || Function::returnsConst(function)))
+                if (function && (!Function::returnsReference(function, /*unknown*/ true) || Function::returnsConst(function)))
                     continue;
             }
             else if (Token::Match(gparent, "%assign%") && parent == gparent->astOperand2()) {
@@ -3377,6 +3377,10 @@ bool CheckOtherImpl::testIfNonZeroExpressionIsPositive(const Token *tok, const V
     } else {
         return false;
     }
+
+    if (const Variable* var = nonZeroExpr->variable())
+        if (var->typeStartToken()->isTemplateArg())
+            return false;
 
     const ValueType* vt = nonZeroExpr->valueType();
     return vt && (vt->pointer || vt->sign == ValueType::UNSIGNED);
@@ -4814,7 +4818,10 @@ void CheckOtherImpl::checkOverlappingWrite()
 
                 // Is other union member used in RHS?
                 const Token *errorToken = nullptr;
-                visitAstNodes(tok->astOperand2(), [lhsvar, lhsmember, &errorToken](const Token *rhs) {
+                visitAstNodes(tok->astOperand2(), [this, lhsvar, lhsmember, &errorToken](const Token *rhs) {
+                    // the arguments are read before the function is called
+                    if (isFunctionCall(rhs, mSettings.library))
+                        return ChildrenToVisit::none;
                     if (!Token::simpleMatch(rhs, "."))
                         return ChildrenToVisit::op1_and_op2;
                     if (!rhs->isBinaryOp() || rhs->astOperand1()->variable() != lhsvar)

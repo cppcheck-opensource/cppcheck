@@ -202,3 +202,25 @@ def test_unused_functions_compdb_builddir_j_process(tmpdir):
     build_dir = os.path.join(tmpdir, 'b1')
     os.mkdir(build_dir)
     __test_unused_functions_compdb(tmpdir, ['-j2', '--cppcheck-build-dir={}'.format(build_dir), '--executor=process'])
+
+def test_unused_functions_googletest_static_hooks():
+    # test/cfg/runtests.sh and the cfg-* ctests do not enable unusedFunction,
+    # so check the googletest fixture here
+    test_file = os.path.join(__script_dir, '..', 'cfg', 'googletest.cpp')
+    args = [
+        '-q',
+        '--template=simple',
+        '--library=googletest',
+        '--enable=unusedFunction',
+        '--inline-suppr',
+        '-j1',
+        '--no-cppcheck-build-dir',
+        test_file
+    ]
+    ret, stdout, stderr = cppcheck(args)
+    assert stdout.splitlines() == []
+    unused = [line for line in stderr.splitlines() if line.endswith('[unusedFunction]')]
+    assert unused  # make sure the check actually ran
+    # SetUpTestSuite/TearDownTestSuite are called by GoogleTest and must not be reported
+    assert [line for line in unused if 'SetUpTestSuite' in line or 'TearDownTestSuite' in line] == []
+    assert ret == 0, stdout

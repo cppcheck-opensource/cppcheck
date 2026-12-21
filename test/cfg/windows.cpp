@@ -1288,3 +1288,29 @@ void memleak_localtime_s(void) // #9258
         printf("%d\n", now->tm_mday);
     // cppcheck-suppress memleak
 }
+
+// combaseapi.h: #define interface __STRUCT__ (struct)
+typedef interface IMyInterface1 IMyInterface1;
+interface IMyInterface2 {
+    virtual void f() = 0;
+};
+
+int interfaceMacro(IMyInterface1* p1, IMyInterface2* p2)
+{
+    (void)p1;
+    p2->f();
+    // cppcheck-suppress unassignedVariable
+    int x;
+    // cppcheck-suppress uninitvar
+    return x;
+}
+
+// Code that uses interface as a name (no objbase.h, e.g. WIN32_LEAN_AND_MEAN) can opt out
+#undef interface
+int interfaceAsName()
+{
+    // cppcheck-suppress unassignedVariable
+    int interface;
+    // cppcheck-suppress uninitvar
+    return interface;
+}

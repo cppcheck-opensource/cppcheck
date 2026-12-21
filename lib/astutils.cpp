@@ -446,8 +446,14 @@ bool isTemporary(const Token* tok, const Library* library, bool unknown)
                isTemporary(tok->astOperand2(), library);
     if (Token::Match(tok, ",|::"))
         return isTemporary(tok->astOperand2(), library);
-    if (tok->isCast() || (tok->isCpp() && isCPPCast(tok)))
-        return isTemporary(tok->astOperand2(), library);
+    if (tok->isCast()) {
+        const Token* op = tok->isBinaryOp() ? tok->astOperand2() : tok->astOperand1();
+        if (!tok->isBinaryOp() && Token::simpleMatch(op, "{")) // compound literal
+            return false;
+        if (!tok->valueType() || tok->valueType()->reference != Reference::None)
+            return isTemporary(op, library);
+        return true;
+    }
     if (findLambdaEndToken(tok) != nullptr)
         return true;
     if (Token::Match(tok, ".|[|++|--|%name%|%assign%"))
@@ -502,15 +508,16 @@ bool isTemporary(const Token* tok, const Library* library, bool unknown)
     return true;
 }
 
-static bool isFunctionCall(const Token* tok)
+/** the '(' of a call f(..), f<T>(..) or A::f(..), given the name token */
+static const Token* getCallParenthesis(const Token* tok)
 {
+    while (Token::Match(tok, "%name% ::"))
+        tok = tok->tokAt(2);
     if (Token::Match(tok, "%name% ("))
-        return true;
+        return tok->next();
     if (Token::Match(tok, "%name% <") && Token::simpleMatch(tok->linkAt(1), "> ("))
-        return true;
-    if (Token::Match(tok, "%name% ::"))
-        return isFunctionCall(tok->tokAt(2));
-    return false;
+        return tok->linkAt(1)->next();
+    return nullptr;
 }
 
 static bool hasToken(const Token * startTok, const Token * stopTok, const Token * tok)
@@ -1089,13 +1096,12 @@ bool isAliasOf(const Token* tok, const Token* expr, nonneg int* indirect)
         return false;
     const Token* r = nullptr;
     for (const ReferenceToken& ref : tok->refs()) {
-        const bool pointer = astIsPointer(ref.token);
         const bool deref = expr && ref.token != tok && ref.token->isUnaryOp("*") && expr->exprId() == ref.token->astOperand1()->exprId();
         std::vector<const Token*> aliasValues;
         for (const ValueFlow::Value& val : ref.token->values()) {
             if (val.isImpossible())
                 continue;
-            if (val.isLocalLifetimeValue() || (pointer && val.isSymbolicValue() && val.intvalue == 0))
+            if (val.isLocalLifetimeValue() || (val.isSymbolicValue() && val.intvalue == 0 && astIsPointer(ref.token)))
                 aliasValues.push_back(val.tokvalue);
         }
         if (!deref && aliasValues.empty())
@@ -2373,7 +2379,8 @@ static T* getTokenArgumentFunctionImpl(T* tok, int& argn)
             parent = parent->astParent();
         while (parent && parent->isCast())
             parent = parent->astParent();
-        if (Token::Match(parent, "[+-]") && parent->valueType() && parent->valueType()->pointer)
+        if (Token::Match(parent, "[+-]") && (astIsPointer(parent) ||
+                                             (astIsPointer(tok) && !(astIsPointer(parent->astOperand1()) && astIsPointer(parent->astOperand2())))))
             parent = parent->astParent();
 
         // passing variable to subfunction?
@@ -2723,7 +2730,7 @@ bool isVariableChanged(const Token *tok, int indirect, const Settings &settings,
         return true;
 
     // Member function call
-    if (Token::Match(tok2->astParent(), ". %name%") && isFunctionCall(tok2->astParent()->next()) &&
+    if (Token::Match(tok2->astParent(), ". %name%") && isFunctionCall(getCallParenthesis(tok2->astParent()->next()), settings.library) &&
         tok2->astParent()->astOperand1() == tok2) {
         // Member function cannot change what `this` points to
         if (indirect == 0 && astIsPointer(tok))
@@ -3111,13 +3118,14 @@ static const Token* findExpressionChangedImpl(const Token* expr,
         }
 
         if (tok->exprId() > 0 || global) {
+            int exprIndirect = 0;
+            if (const ValueType* vt = tok->valueType()) {
+                exprIndirect = vt->pointer;
+                if (vt->type == ValueType::ITERATOR)
+                    ++exprIndirect;
+            }
             const Token* modifedTok = find(start, end, [&](const Token* tok2) {
-                int indirect = 0;
-                if (const ValueType* vt = tok->valueType()) {
-                    indirect = vt->pointer;
-                    if (vt->type == ValueType::ITERATOR)
-                        ++indirect;
-                }
+                int indirect = exprIndirect;
                 if (indirect == 0 && tok2->astParent() && tok2->astParent()->isUnaryOp("*"))
                     ++indirect;
                 for (int i = 0; i <= indirect; ++i) {
@@ -3382,6 +3390,27 @@ bool isLikelyStreamRead(const Token *op)
 bool isCPPCast(const Token* tok)
 {
     return tok && Token::simpleMatch(tok->previous(), "> (") && tok->astOperand2() && tok->astOperand1() && isCPPCastKeyword(tok->astOperand1());
+}
+
+bool isFunctionCall(const Token* tok, const Library& library)
+{
+    if (!Token::simpleMatch(tok, "(") || tok->isCast() || isCPPCast(tok))
+        return false;
+    const Token* ftok = tok->previous();
+    if (Token::simpleMatch(ftok, ">") && ftok->link()) // f<T>(x)
+        ftok = ftok->link()->previous();
+    if (!ftok)
+        return false;
+    if (Token::Match(ftok, ")|]|}")) // (*fp)(x), a[i](x), [](){}(x)
+        return !Token::simpleMatch(ftok->link()->previous(), "decltype");
+    if (!ftok->isName() || (ftok->isKeyword() && !ftok->isOperatorKeyword()) || ftok->isStandardType())
+        return false;
+    if (Token::simpleMatch(tok->astOperand1(), ".") || ftok->function() || ftok->varId() || !library.isNotLibraryFunction(ftok))
+        return true;
+    if (ftok->type())
+        return !ftok->type()->isEnumType(); // constructor call or aggregate initialization, E(x) is a cast
+    // a name that is not a function and gives a primitive type is a type (typedef, platform type, ..)
+    return !(tok->valueType() && (tok->valueType()->pointer > 0 || tok->valueType()->isPrimitive()));
 }
 
 bool isConstVarExpression(const Token *tok, const std::function<bool(const Token*)>& skipPredicate)
@@ -3751,6 +3780,10 @@ bool isGlobalData(const Token *expr)
                 globalData = true;
                 return ChildrenToVisit::none;
             }
+        }
+        if (tok != expr && astIsContainerView(tok)) {
+            globalData = true;
+            return ChildrenToVisit::none;
         }
         // Unknown argument type => it might be some reference type..
         if (tok->isCpp() && tok->str() == "." && tok->astOperand1() && tok->astOperand1()->variable() && !tok->astOperand1()->valueType()) {
