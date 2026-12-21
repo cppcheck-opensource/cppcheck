@@ -80,9 +80,9 @@ static bool isTrailingReturnTypeEnd(const Token *tok)
                 return false;
         } else if (tok->str() == ")") {
             // only 'decltype(..)' ends a type with ')', skip it
-            if (!Token::simpleMatch(tok->link()->previous(), "decltype"))
-                return false;
             tok = tok->link()->previous();
+            if (!Token::simpleMatch(tok, "decltype ("))
+                return false;
         }
         tok = tok->previous();
     }
