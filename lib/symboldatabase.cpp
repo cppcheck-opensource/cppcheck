@@ -7311,12 +7311,10 @@ void SymbolDatabase::setValueType(Token* tok, const Variable& var, const SourceL
     if (var.valueType()) {
         valuetype.container = var.valueType()->container;
         valuetype.containerTypeToken = var.valueType()->containerTypeToken;
-    }
-    valuetype.smartPointerType = var.smartPointerType();
-    if (var.valueType()) {
         valuetype.smartPointerTypeToken = var.valueType()->smartPointerTypeToken;
         valuetype.smartPointer = var.valueType()->smartPointer;
     }
+    valuetype.smartPointerType = var.smartPointerType();
     if (parsedecl(var.typeStartToken(), &valuetype, mDefaultSignedness, mSettings)) {
         if (tok->str() == "." && tok->astOperand1()) {
             const ValueType * const vt = tok->astOperand1()->valueType();
