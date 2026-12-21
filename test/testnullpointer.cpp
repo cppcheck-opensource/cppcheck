@@ -4642,6 +4642,17 @@ private:
               "    return *p;\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:4:13]: (error) Null pointer dereference: p [nullPointer]\n", errout_str());
+
+        check("struct A {\n"
+              "    int x;\n"
+              "};\n"
+              "void f(std::vector<std::shared_ptr<A>>& v) {\n"
+              "    for (auto &p : v) {\n"
+              "        p = nullptr;\n"
+              "        if (p->x) {}\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:7:13]: (error) Null pointer dereference: p [nullPointer]\n", errout_str());
     }
 
     void nullpointerOutOfMemory() {

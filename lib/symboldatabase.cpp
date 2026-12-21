@@ -3026,7 +3026,7 @@ void Variable::setValueType(const ValueType &vt)
         setFlag(fIsPointer, true);
     setFlag(fIsConst, mValueType->constness & qualifierBit(mValueType->pointer));
     setFlag(fIsVolatile, mValueType->volatileness & qualifierBit(mValueType->pointer));
-    if (mValueType->smartPointer)
+    if (mValueType->smartPointerType || mValueType->smartPointer)
         setFlag(fIsSmartPointer, true);
 }
 
