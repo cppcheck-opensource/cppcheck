@@ -3026,7 +3026,7 @@ void Variable::setValueType(const ValueType &vt)
         setFlag(fIsPointer, true);
     setFlag(fIsConst, mValueType->constness & qualifierBit(mValueType->pointer));
     setFlag(fIsVolatile, mValueType->volatileness & qualifierBit(mValueType->pointer));
-    if (mValueType->smartPointerType)
+    if (mValueType->smartPointer)
         setFlag(fIsSmartPointer, true);
 }
 
@@ -7313,6 +7313,10 @@ void SymbolDatabase::setValueType(Token* tok, const Variable& var, const SourceL
         valuetype.containerTypeToken = var.valueType()->containerTypeToken;
     }
     valuetype.smartPointerType = var.smartPointerType();
+    if (var.valueType()) {
+        valuetype.smartPointerTypeToken = var.valueType()->smartPointerTypeToken;
+        valuetype.smartPointer = var.valueType()->smartPointer;
+    }
     if (parsedecl(var.typeStartToken(), &valuetype, mDefaultSignedness, mSettings)) {
         if (tok->str() == "." && tok->astOperand1()) {
             const ValueType * const vt = tok->astOperand1()->valueType();
