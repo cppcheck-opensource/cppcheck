@@ -3471,6 +3471,22 @@ private:
         ASSERT_EQUALS("[test.cpp:4:9] -> [test.cpp:13:10]: (warning) Either the condition '!p' is redundant or there is possible null pointer dereference: p. [nullPointerRedundantCheck]\n",
                       errout_str());
 
+        check("bool g();\n" // no values are written past 'if (c)', the paths do not part there
+              "void use(int);\n"
+              "void f(const int *p, const int *q, bool c, bool d) {\n"
+              "    if (!p) {\n"
+              "        if (g())\n"
+              "            p = q;\n"
+              "        if (c)\n"
+              "            use(0);\n"
+              "        if (d)\n"
+              "            use(1);\n"
+              "    }\n"
+              "    use(*p);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:9] -> [test.cpp:12:10]: (warning) Either the condition '!p' is redundant or there is possible null pointer dereference: p. [nullPointerRedundantCheck]\n",
+                      errout_str());
+
         check("void use(int);\n" // p is only possibly null in the block, and w may depend on it
               "void f(const int *p, const int *q, bool b, bool w) {\n"
               "    if (!p || b) {\n"

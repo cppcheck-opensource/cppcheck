@@ -5233,6 +5233,27 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
+        check("bool g();\n" // no values are written past 'if (c)': one path stands for both outcomes
+              "void use();\n"
+              "void f(int x, bool c) {\n"
+              "    if (x == 0) {\n"
+              "        if (g())\n"
+              "            return;\n"
+              "        if (g())\n"
+              "            x = 2;\n"
+              "        bool w = false;\n"
+              "        if (c)\n"
+              "            w = true;\n"
+              "        if (w)\n"
+              "            x = 1;\n"
+              "    } else {\n"
+              "        return;\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use();\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
         {
             // Without splitting, the path past 'if (g())' stands for both outcomes
             /*const*/ Settings s = settings0;

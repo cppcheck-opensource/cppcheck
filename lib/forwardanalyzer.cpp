@@ -928,6 +928,8 @@ namespace {
          * Walk this path from start to end.
          * @param split the paths may part for good at an undecided if: nothing goes on after the
          *        range on this traversal. Otherwise one path has to stand for all of them at its end.
+         *        A path that writes no values stands for all of them as well: each path that parts
+         *        from it would be walked to the end of the range for the result alone.
          * @throws InternalError thrown on cyclic analysis
          */
         Progress updateRange(Token* start, const Token* end, bool split, int depth = 20) {
@@ -1099,7 +1101,7 @@ namespace {
                         } else if (checkElse) {
                             if (updateSingleIfBranch(elseEnd, endBlock, condTok, depth) == Progress::Break)
                                 return Break();
-                        } else if (updateIfBranches(condTok, endBlock, elseEnd, end, conditional, split && canFork(), depth) == Progress::Break) {
+                        } else if (updateIfBranches(condTok, endBlock, elseEnd, end, conditional, split && !analyzeOnly && canFork(), depth) == Progress::Break) {
                             return Break();
                         }
                     }
