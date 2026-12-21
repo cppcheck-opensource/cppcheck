@@ -5111,6 +5111,39 @@ private:
         ASSERT_EQUALS("[test.cpp:4:11] -> [test.cpp:9:11]: (style) Condition 'x==0' is always false [knownConditionTrueFalse]\n",
                       errout_str());
 
+        check("bool g();\n" // the path that does not return assigns x: the block is not dead
+              "int h();\n"
+              "void use(int);\n"
+              "void f(int x) {\n"
+              "    if (x == 0) {\n"
+              "        bool w = false;\n"
+              "        if (g())\n"
+              "            w = true;\n"
+              "        if (!w)\n"
+              "            return;\n"
+              "        x = h();\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use(x);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("bool g();\n"
+              "void use(const int*);\n"
+              "void f(const int* p, const int* q) {\n"
+              "    if (!p) {\n"
+              "        bool w = false;\n"
+              "        if (g())\n"
+              "            w = true;\n"
+              "        if (!w)\n"
+              "            return;\n"
+              "        p = q;\n"
+              "    }\n"
+              "    if (p)\n"
+              "        use(p);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
         check("bool g();\n" // the path that leaves the else block assigns x afterwards
               "bool c();\n"
               "int h();\n"
