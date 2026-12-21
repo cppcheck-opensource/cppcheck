@@ -119,8 +119,6 @@ namespace {
                     return 3;
                 case Analyzer::Terminate::Bail:
                     return 4;
-                case Analyzer::Terminate::Partial:
-                    break;
                 }
                 cppcheck::unreachable();
             }
@@ -142,6 +140,14 @@ namespace {
         std::shared_ptr<int> forkBudget = std::make_shared<int>(0);
         // The paths that parted from this one in the range being walked and do not go on with it
         Outcome parted;
+        // The walk started at an if with a value that holds in one of its blocks only. The end of
+        // that block, and what the other block does to the paths after the if.
+        const Token* ownBlockEnd = nullptr;
+        bool otherBlockEscapes = false;
+        bool otherBlockStops = false;
+        // Keep the value up to date without writing it to the tokens. An assignment is followed
+        // with the value it gives.
+        bool quiet = false;
 
         Progress Break(Analyzer::Terminate t = Analyzer::Terminate::None) {
             if ((!analyzeOnly || analyzeTerminate) && t != Analyzer::Terminate::None)
@@ -339,13 +345,17 @@ namespace {
         Progress update(Token* tok, Analyzer::Action action)
         {
             actions |= action;
-            if (!action.isNone() && !analyzeOnly)
-                analyzer->update(tok, action, Analyzer::Direction::Forward);
+            if (!action.isNone() && !analyzeOnly) {
+                Analyzer::Action a = action;
+                if (quiet)
+                    a.set(Analyzer::Action::Read, false);
+                analyzer->update(tok, a, Analyzer::Direction::Forward);
+            }
             if (action.isInconclusive() && !analyzer->lowerToInconclusive())
                 return Break(Analyzer::Terminate::Inconclusive);
             if (action.isInvalid())
                 return Break(Analyzer::Terminate::Modified);
-            if (action.isWrite() && !action.isRead())
+            if (action.isWrite() && !action.isRead() && (!quiet || analyzeOnly || action.isIncremental()))
                 // Analysis of this write will continue separately
                 return Break(Analyzer::Terminate::Modified);
             return Progress::Continue;
@@ -902,17 +912,90 @@ namespace {
             setJointResult(updatePaths(start, end, depth), end);
         }
 
-        // As updateAllPaths(), for a caller that may go on with the value after the range. The joint
-        // result alone would drop a value that this path keeps to the end while a path that parted
-        // from it for good changes it or stops (e.g. 'if (g()) w = 1; if (w) x = 1;' when g()
-        // returns false).
-        Analyzer::Result updateRangeResult(Token* start, const Token* end) {
-            const Progress p = updateRange(start, end, true);
-            const bool unchanged = p == Progress::Continue && !actions.isModified();
-            setJointResult(outcome(p), end);
-            if (unchanged && (actions.isModified() || terminate != Analyzer::Terminate::None))
-                terminate = Analyzer::Terminate::Partial;
-            return Analyzer::Result{actions, terminate};
+        // The path leaves the statement that the walk started at. Its value holds on every path
+        // after the statement only when the other block does not get there and no path that parted
+        // from this one changed the value or was lost.
+        Progress leaveCondition(const Token* ownEnd)
+        {
+            if (otherBlockStops)
+                return Break(Analyzer::Terminate::Bail);
+            bool unknownEscape = false;
+            if (ownEnd && !isEscapeScope(ownEnd, unknownEscape) && unknownEscape && !analyzer->lowerToInconclusive())
+                return Break(Analyzer::Terminate::Bail);
+            const bool onlyPath = otherBlockEscapes && !actions.isModified() && !parted.action.isModified() &&
+                                  std::all_of(parted.stops.cbegin(), parted.stops.cend(), [](Analyzer::Terminate t) {
+                return t == Analyzer::Terminate::Escape;
+            });
+            if (!onlyPath && !analyzer->lowerToPossible())
+                return Break(Analyzer::Terminate::Bail);
+            // A path that stopped writing values at a condition in the block writes them again after it
+            if (analyzeOnly && !analyzeTerminate && !actions.isModified())
+                analyzeOnly = false;
+            return Progress::Continue;
+        }
+
+        // Walk from an if or a loop with a value that holds in one of its blocks only: in the block
+        // that is entered when the condition is true, or on the path that does not enter it. The
+        // other block is walked with a value that holds there, without writing values, for what it
+        // does to the paths after the statement. Returns the result of that walk.
+        Analyzer::Result updateCondition(Token* tok,
+                                         const Token* condTok,
+                                         bool inThen,
+                                         const ValuePtr<Analyzer>& other,
+                                         const Token* end)
+        {
+            const bool isLoop = !Token::simpleMatch(tok, "if");
+            Token* thenEnd = tok->linkAt(1)->linkAt(1);
+            Token* elseEnd = Token::simpleMatch(thenEnd, "} else {") ? thenEnd->linkAt(2) : nullptr;
+            Token* ownEnd = inThen ? thenEnd : elseEnd;
+            Token* otherEnd = inThen ? elseEnd : thenEnd;
+            Analyzer::Result otherResult;
+            if (otherEnd) {
+                // At the end of the other block the condition has the outcome it has on this path:
+                // the value holds on the paths through that block as well
+                bool agrees = false;
+                if (other) {
+                    ForwardTraversal ft{other, tokenList, errorLogger, settings};
+                    ft.quiet = true;
+                    ft.analyzer->updateState(otherEnd->link()->next());
+                    const Progress p = ft.updateRange(otherEnd->link()->next(), otherEnd, false);
+                    const Outcome paths = ft.outcome(p);
+                    if (!isLoop && p == Progress::Continue && ft.analyzer->isKnown() &&
+                        std::all_of(paths.stops.cbegin(), paths.stops.cend(), [](Analyzer::Terminate t) {
+                        return t == Analyzer::Terminate::Escape;
+                    })) {
+                        const std::pair<bool, bool> check = ft.evalCond(condTok, otherEnd->previous());
+                        agrees = check.first != check.second && check.first == inThen;
+                    }
+                    ft.setJointResult(paths, otherEnd);
+                    otherResult = Analyzer::Result{ft.actions, ft.terminate};
+                }
+                const bool escapes = otherResult.terminate == Analyzer::Terminate::Escape;
+                const bool changes = !escapes && otherResult.action.isModified();
+                const bool bails = !escapes && otherResult.terminate != Analyzer::Terminate::None &&
+                                   otherResult.terminate != Analyzer::Terminate::Modified;
+                if (isLoop) {
+                    // The loop is left where its condition is false, whatever the body does, unless
+                    // a jump leaves it
+                    otherBlockEscapes = !hasJump(otherEnd);
+                    otherBlockStops = (bails && !otherBlockEscapes) || (changes && tok->str() == "for");
+                } else {
+                    otherBlockEscapes = agrees || escapes;
+                    otherBlockStops = !otherBlockEscapes && (changes || otherResult.terminate != Analyzer::Terminate::None);
+                    // The walk decides for a block that changes the value
+                    if (!otherBlockEscapes && !otherBlockStops)
+                        otherBlockEscapes = isReturnScope(otherEnd, settings().library);
+                    if (agrees)
+                        otherResult = Analyzer::Result{};
+                }
+            }
+            ownBlockEnd = ownEnd;
+            Token* start = ownEnd ? ownEnd->link()->next() : thenEnd->next();
+            analyzer->updateState(start);
+            if (!ownEnd && leaveCondition(nullptr) == Progress::Break)
+                return otherResult;
+            updateAllPaths(start, end);
+            return otherResult;
         }
 
         void setJointResult(const Outcome& paths, const Token* end) {
@@ -994,6 +1077,14 @@ namespace {
                 } else if (!tok->variable() && (Token::Match(tok, "%name% :") || tok->str() == "case")) {
                     if (!analyzer->lowerToPossible())
                         return Break(Analyzer::Terminate::Bail);
+                } else if (tok == ownBlockEnd) {
+                    // The value leaves a loop where it jumps out of the body, not at its end
+                    if (tok->scope()->isLoopScope())
+                        return Break();
+                    if (leaveCondition(tok) == Progress::Break)
+                        return Break();
+                    if (Token::simpleMatch(tok, "} else {"))
+                        tok = tok->linkAt(2);
                 } else if (tok->link() && tok->str() == "}" && tok == tok->scope()->bodyEnd) { // might be an init list
                     const Scope* scope = tok->scope();
                     if (contains({ScopeType::eDo, ScopeType::eFor, ScopeType::eWhile, ScopeType::eIf, ScopeType::eElse, ScopeType::eSwitch}, scope->type)) {
@@ -1247,7 +1338,24 @@ Analyzer::Result valueFlowGenericForward(Token* start, const Token* end, const V
     ForwardTraversal ft{a, tokenList, errorLogger, settings};
     if (start)
         ft.analyzer->updateState(start);
-    return ft.updateRangeResult(start, end);
+    ft.updateAllPaths(start, end);
+    return Analyzer::Result{ft.actions, ft.terminate};
+}
+
+Analyzer::Result valueFlowGenericForwardCondition(Token* tok,
+                                                  const Token* condTok,
+                                                  const Token* end,
+                                                  const ValuePtr<Analyzer>& a,
+                                                  bool inThen,
+                                                  const ValuePtr<Analyzer>& other,
+                                                  const TokenList& tokenList,
+                                                  ErrorLogger& errorLogger,
+                                                  const Settings& settings)
+{
+    if (a->invalid())
+        return Analyzer::Result{Analyzer::Action::None, Analyzer::Terminate::Bail};
+    ForwardTraversal ft{a, tokenList, errorLogger, settings};
+    return ft.updateCondition(tok, condTok, inThen, other, end);
 }
 
 Analyzer::Result valueFlowGenericForward(Token* start, const ValuePtr<Analyzer>& a, const TokenList& tokenList, ErrorLogger& errorLogger, const Settings& settings)

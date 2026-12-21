@@ -5144,6 +5144,83 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
+        check("bool g();\n" // every path that leaves the block has a value that is not 0
+              "void use(int);\n"
+              "void f(int x) {\n"
+              "    if (x == 0) {\n"
+              "        bool w = false;\n"
+              "        if (g())\n"
+              "            w = true;\n"
+              "        if (!w)\n"
+              "            return;\n"
+              "        x = 3;\n"
+              "        use(x);\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use(x);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:13:11]: (style) Condition 'x==0' is always false [knownConditionTrueFalse]\n",
+                      errout_str());
+
+        check("void use(int);\n" // the same with an else block
+              "void f(int x) {\n"
+              "    if (x == 0) {\n"
+              "        x = 3;\n"
+              "    } else {\n"
+              "        use(x);\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use(x);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:8:11]: (style) Condition 'x==0' is always false [knownConditionTrueFalse]\n",
+                      errout_str());
+
+        check("void use(int);\n" // the value is changed again through a pointer
+              "void f(int x) {\n"
+              "    if (x == 0) {\n"
+              "        int* p = &x;\n"
+              "        x = 3;\n"
+              "        *p = 0;\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use(x);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("bool g();\n" // one path leaves the block with 0
+              "void use(int);\n"
+              "void f(int x) {\n"
+              "    if (x == 0) {\n"
+              "        x = 3;\n"
+              "        if (g())\n"
+              "            x = 0;\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use(x);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("bool g();\n"
+              "void use(int);\n"
+              "void f(int x) {\n"
+              "    if (x == 0) {\n"
+              "        if (g())\n"
+              "            x = 3;\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use(x);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void use(int);\n" // the block is also skipped when c is false
+              "void f(int x, bool c) {\n"
+              "    if (c && x == 0)\n"
+              "        x = 3;\n"
+              "    if (x == 0)\n"
+              "        use(x);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
         check("bool g();\n" // the path that leaves the else block assigns x afterwards
               "bool c();\n"
               "int h();\n"
@@ -6351,7 +6428,7 @@ private:
               "    if(x == 1) { x++; }\n"
               "    if(x == 1) {}\n"
               "}\n");
-        ASSERT_EQUALS("", errout_str());
+        ASSERT_EQUALS("[test.cpp:3:10]: (style) Condition 'x==1' is always false [knownConditionTrueFalse]\n", errout_str());
 
         // #8996
         check("void g(int** v);\n"
@@ -6825,7 +6902,11 @@ private:
                       "[test.cpp:6:13]: note: Condition '!b' is redundant\n"
                       "[test.cpp:7:13]: style: The statement 'if (!b) b=false' is redundant. [duplicateConditionalAssign]\n"
                       "[test.cpp:7:19]: note: Assignment 'b=false'\n"
-                      "[test.cpp:7:13]: note: Condition '!b' is redundant\n",
+                      "[test.cpp:7:13]: note: Condition '!b' is redundant\n"
+                      "[test.cpp:6:13]: style: Condition '!b' is always true [knownConditionTrueFalse]\n"
+                      "[test.cpp:5:13]: note: condition 'b'\n"
+                      "[test.cpp:6:13]: note: Condition '!b' is always true\n"
+                      "[test.cpp:7:13]: style: Condition '!b' is always false [knownConditionTrueFalse]\n",
                       errout_str());
 
         check("void f(bool& b) {\n" // #14915

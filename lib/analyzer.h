@@ -132,16 +132,7 @@ struct Analyzer {
         unsigned int mFlag{};
     };
 
-    enum class Terminate : std::uint8_t {
-        None,
-        Bail,
-        Escape,
-        Modified,
-        Inconclusive,
-        Conditional,
-        // Not all paths terminate
-        Partial
-    };
+    enum class Terminate : std::uint8_t { None, Bail, Escape, Modified, Inconclusive, Conditional };
 
     struct Result {
         explicit Result(Action action = Action::None, Terminate terminate = Terminate::None)
@@ -151,9 +142,7 @@ struct Analyzer {
         Terminate terminate;
 
         void update(Result rhs) {
-            // A value that stopped on every path decides over one that reached the end on some
-            const bool reached = terminate == Terminate::None || terminate == Terminate::Partial;
-            if (reached && rhs.terminate != Terminate::None)
+            if (terminate == Terminate::None)
                 terminate = rhs.terminate;
             action |= rhs.action;
         }
@@ -203,6 +192,10 @@ struct Analyzer {
     /// Return analyzer for expression at token
     virtual ValuePtr<Analyzer> reanalyze(Token* tok, const std::string& msg = "") const = 0;
     virtual bool invalid() const {
+        return false;
+    }
+    /// If the value holds on every path to where the analyzer is
+    virtual bool isKnown() const {
         return false;
     }
     virtual ~Analyzer() = default;

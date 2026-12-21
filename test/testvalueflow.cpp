@@ -2125,7 +2125,7 @@ private:
                "}\n";
         ASSERT_EQUALS(false, testValueOfX(code, 5U, 0));
         ASSERT_EQUALS(false, testValueOfXKnown(code, 3U, 1));
-        TODO_ASSERT_EQUALS(true, false, testValueOfX(code, 6U, 0));
+        ASSERT_EQUALS(true, testValueOfX(code, 6U, 0));
     }
 
     void valueFlowBeforeConditionAssignIncDec() {  // assignment / increment
@@ -3558,7 +3558,7 @@ private:
                "    a = x;\n"
                "}\n";
         ASSERT_EQUALS(false, testValueOfX(code, 5U, 10));
-        TODO_ASSERT_EQUALS(true, false, testValueOfX(code, 5U, 11));
+        ASSERT_EQUALS(true, testValueOfX(code, 5U, 11));
 
         // !
         code = "void f(int x) {\n"
@@ -5684,7 +5684,9 @@ private:
                "    return a[i];\n"
                "}\n";
         values = tokenValues(code, "i ]");
-        ASSERT(values.empty());
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(4, values.front().intvalue);
+        ASSERT(values.front().isPossible());
     }
 
     void valueFlowSubFunction() {
@@ -7428,7 +7430,8 @@ private:
                "  if (ints.empty()) { ints.push_back(0); }\n"
                "  ints.front();\n" // <- container is not empty
                "}\n";
-        ASSERT(tokenValues(code, "ints . front").empty());
+        ASSERT_EQUALS("", isPossibleContainerSizeValue(tokenValues(code, "ints . front"), 1, false));
+        ASSERT_EQUALS("", isImpossibleContainerSizeValue(tokenValues(code, "ints . front"), 0, false));
 
         code = "void f(const std::list<int> &ints) {\n"
                "  if (ints.empty()) {\n"

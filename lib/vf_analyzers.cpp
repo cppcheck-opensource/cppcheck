@@ -1187,6 +1187,10 @@ struct SingleValueFlowAnalyzer : ValueFlowAnalyzer {
         value.conditional = true;
     }
 
+    bool isKnown() const override {
+        return value.isKnown();
+    }
+
     bool useSymbolicValues() const override
     {
         if (value.isUninitValue())
