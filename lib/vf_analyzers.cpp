@@ -1191,6 +1191,10 @@ struct SingleValueFlowAnalyzer : ValueFlowAnalyzer {
         return value.isKnown();
     }
 
+    bool isImpossible() const override {
+        return value.isImpossible();
+    }
+
     bool useSymbolicValues() const override
     {
         if (value.isUninitValue())

@@ -22,6 +22,7 @@
 #include "analyzer.h"
 #include "valueptr.h"
 
+#include <array>
 #include <vector>
 
 class ErrorLogger;
@@ -39,22 +40,22 @@ Analyzer::Result valueFlowGenericForward(Token* start,
 Analyzer::Result valueFlowGenericForward(Token* start, const ValuePtr<Analyzer>& a, const TokenList& tokenList, ErrorLogger& errorLogger, const Settings& settings);
 
 /**
- * Walk from an if, while or for statement with the values that hold in one of its blocks only.
- * The other block is walked first, without writing values, for what it does to them.
+ * Walk from an if, while or for statement with the values that follow from its condition, each
+ * with its own analyzer. The values of one side are walked through their own block and on after
+ * the statement. Before that the other block is walked with a value of its side, without writing
+ * values, for what it does to them.
  * @param condTok the part of the condition of the statement that the values come from
- * @param values the values, each with its own analyzer
- * @param inThen the values hold in the block that is entered when the condition is true.
- *        Otherwise on the path that does not enter it.
- * @param other a value that holds in the other block, if there is one
- * @return what the walk of the other block found
+ * @param thenValues the values that hold in the block that is entered when the condition is true
+ * @param elseValues the values that hold on the path that does not enter it
+ * @return what the walk for the values of the other side found in the then block [0] and in the
+ *         else block [1]
  */
-Analyzer::Result valueFlowGenericForwardCondition(Token* condTok,
-                                                  const Token* end,
-                                                  std::vector<ValuePtr<Analyzer>> values,
-                                                  bool inThen,
-                                                  ValuePtr<Analyzer> other,
-                                                  const TokenList& tokenList,
-                                                  ErrorLogger& errorLogger,
-                                                  const Settings& settings);
+std::array<Analyzer::Result, 2> valueFlowGenericForwardCondition(Token* condTok,
+                                                                 const Token* end,
+                                                                 std::vector<ValuePtr<Analyzer>> thenValues,
+                                                                 std::vector<ValuePtr<Analyzer>> elseValues,
+                                                                 const TokenList& tokenList,
+                                                                 ErrorLogger& errorLogger,
+                                                                 const Settings& settings);
 
 #endif

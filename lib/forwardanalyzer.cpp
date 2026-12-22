@@ -1375,17 +1375,34 @@ Analyzer::Result valueFlowGenericForward(Token* start, const Token* end, const V
     return ft.updateAllPaths(start, end);
 }
 
-Analyzer::Result valueFlowGenericForwardCondition(Token* condTok,
-                                                  const Token* end,
-                                                  std::vector<ValuePtr<Analyzer>> values,
-                                                  bool inThen,
-                                                  ValuePtr<Analyzer> other,
-                                                  const TokenList& tokenList,
-                                                  ErrorLogger& errorLogger,
-                                                  const Settings& settings)
+// A value that holds on every path through the block of its side: a known or an impossible one, if
+// there is any
+static ValuePtr<Analyzer> blockValue(const std::vector<ValuePtr<Analyzer>>& values)
 {
-    Token* tok = condTok->astTop()->previous();
-    assert(Token::Match(tok, "if|while|for ("));
+    if (values.empty())
+        return {};
+    auto it = std::find_if(values.cbegin(), values.cend(), [](const ValuePtr<Analyzer>& a) {
+        return a->isKnown();
+    });
+    if (it == values.cend())
+        it = std::find_if(values.cbegin(), values.cend(), [](const ValuePtr<Analyzer>& a) {
+            return a->isImpossible();
+        });
+    return it == values.cend() ? values.front() : *it;
+}
+
+// Walk the values of one side of a condition statement, after the walk of the other block with a
+// value of its side. Returns the result for that block.
+static Analyzer::Result forwardConditionSide(Token* tok,
+                                             const Token* condTok,
+                                             const Token* end,
+                                             std::vector<ValuePtr<Analyzer>> values,
+                                             bool inThen,
+                                             ValuePtr<Analyzer> other,
+                                             const TokenList& tokenList,
+                                             ErrorLogger& errorLogger,
+                                             const Settings& settings)
+{
     ForwardTraversal otherTraversal{std::move(other), tokenList, errorLogger, settings};
     const ConditionBlock otherBlock = otherTraversal.updateConditionBlock(tok, condTok, !inThen);
     Analyzer::Result result = otherBlock.result;
@@ -1398,6 +1415,35 @@ Analyzer::Result valueFlowGenericForwardCondition(Token* condTok,
         ft.updateCondition(tok, inThen, otherBlock.effect, end);
     }
     return result;
+}
+
+std::array<Analyzer::Result, 2> valueFlowGenericForwardCondition(Token* condTok,
+                                                                 const Token* end,
+                                                                 std::vector<ValuePtr<Analyzer>> thenValues,
+                                                                 std::vector<ValuePtr<Analyzer>> elseValues,
+                                                                 const TokenList& tokenList,
+                                                                 ErrorLogger& errorLogger,
+                                                                 const Settings& settings)
+{
+    Token* tok = condTok->astTop()->previous();
+    assert(Token::Match(tok, "if|while|for ("));
+    const bool hasElse = Token::simpleMatch(tok->linkAt(1)->linkAt(1), "} else {");
+    std::array<Analyzer::Result, 2> results;
+    // Copied before the walks of the then values use up their analyzers
+    ValuePtr<Analyzer> thenValue = elseValues.empty() ? ValuePtr<Analyzer>{} : blockValue(thenValues);
+    if (!thenValues.empty())
+        results[1] = forwardConditionSide(tok,
+                                          condTok,
+                                          end,
+                                          std::move(thenValues),
+                                          true,
+                                          hasElse ? blockValue(elseValues) : ValuePtr<Analyzer>{},
+                                          tokenList,
+                                          errorLogger,
+                                          settings);
+    if (!elseValues.empty())
+        results[0] = forwardConditionSide(tok, condTok, end, std::move(elseValues), false, std::move(thenValue), tokenList, errorLogger, settings);
+    return results;
 }
 
 Analyzer::Result valueFlowGenericForward(Token* start, const ValuePtr<Analyzer>& a, const TokenList& tokenList, ErrorLogger& errorLogger, const Settings& settings)

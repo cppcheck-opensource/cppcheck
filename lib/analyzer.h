@@ -198,6 +198,10 @@ struct Analyzer {
     virtual bool isKnown() const {
         return false;
     }
+    /// If the value is impossible
+    virtual bool isImpossible() const {
+        return false;
+    }
     virtual ~Analyzer() = default;
     Analyzer(const Analyzer&) = default;
 protected:
