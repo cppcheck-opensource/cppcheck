@@ -1424,6 +1424,100 @@ void CheckClassImpl::suggestInitializationList(const Token* tok, const std::stri
 // ClassCheck: Unused private functions
 //---------------------------------------------------------------------------
 
+// Number of template arguments in the name of an instantiation, e.g. 2 for 'f < int , std :: pair < int , int > >'
+static std::size_t numberOfTemplateArguments(const std::string& instantiation)
+{
+    const std::string::size_type start = instantiation.find('<');
+    if (start == std::string::npos)
+        return 0;
+    std::size_t commas = 0;
+    int angleDepth = 0;
+    int parenDepth = 0;
+    bool empty = true;
+    for (std::string::size_type pos = start + 1; pos < instantiation.size(); ++pos) {
+        const char c = instantiation[pos];
+        if (c == '(' || c == '[' || c == '{')
+            ++parenDepth;
+        else if (c == ')' || c == ']' || c == '}')
+            --parenDepth;
+        else if (parenDepth == 0 && c == '<')
+            ++angleDepth;
+        else if (parenDepth == 0 && c == '>') {
+            if (angleDepth == 0)
+                break;
+            --angleDepth;
+        } else if (parenDepth == 0 && angleDepth == 0 && c == ',')
+            ++commas;
+        if (c != ' ')
+            empty = false;
+    }
+    return empty ? 0 : commas + 1;
+}
+
+// Can a call of an instantiation with 'templateArgs' template arguments use the function template 'func'? The
+// instantiation name contains the default arguments too, so the call has at most 'templateArgs' explicit ones. Each
+// template parameter after them needs a default or must appear in the function parameters to be deduced.
+static bool templateArgumentsFit(const Function* func, std::size_t templateArgs)
+{
+    const Token* const start = func->templateDef->next();
+    if (!start || !start->link() || !func->argDef || !func->argDef->link())
+        return true;
+    const auto isFunctionParameter = [func](const Token* name) {
+        for (const Token* tok = func->argDef->next(); tok != func->argDef->link(); tok = tok->next()) {
+            if (tok->str() == name->str())
+                return true;
+        }
+        return false;
+    };
+    std::size_t index = 0;
+    const Token* name = nullptr;
+    bool hasDefault = false;
+    for (const Token* tok = start->next(); tok; tok = tok->next()) {
+        if (tok == start->link() || tok->str() == ",") {
+            if (index >= templateArgs && !hasDefault && !(name && isFunctionParameter(name)))
+                return false;
+            ++index;
+            if (tok == start->link())
+                break;
+            name = nullptr;
+            hasDefault = false;
+        } else if (Token::Match(tok, "<|(|[|{") && tok->link())
+            tok = tok->link();
+        else if (tok->str() == "...")
+            return true; // the pack takes the remaining arguments
+        else if (tok->str() == "=")
+            hasDefault = true;
+        else if (!hasDefault && tok->isName())
+            // a name after a type or keyword names the parameter, e.g. 'U' in 'typename U', 'int' in 'int' doesn't
+            name = Token::Match(tok->previous(), "%name%|*|&|>") ? tok : nullptr;
+    }
+    return true;
+}
+
+// Can 'ftok' be a call of a function of 'scope'? Not if it is qualified with another class or namespace or called
+// on an object of another class.
+static bool isCallOfScopeFunction(const Token* ftok, const Scope* scope)
+{
+    if (ftok->strAt(-1) == "::")
+        return ftok->strAt(-2) == scope->className || ftok->strAt(-2) == ">";
+    if (ftok->strAt(-1) == ".") {
+        const Token* object = ftok->previous()->astOperand1();
+        if (!object || object->str() == "this")
+            return true;
+        if (object->valueType() && object->valueType()->typeScope)
+            return object->valueType()->typeScope == scope;
+        // an object of an unknown type, e.g. from a missing header
+        const Variable* var = object->variable();
+        if (!var || var->typeScope())
+            return true;
+        const Token* typeTok = var->typeStartToken();
+        while (Token::Match(typeTok, "const|volatile|struct|class"))
+            typeTok = typeTok->next();
+        return !Token::Match(typeTok, "%name% *|&|&&|%varid%", var->declarationId()) || typeTok->str() == scope->className;
+    }
+    return !ftok->function() || ftok->function()->nestedIn == scope;
+}
+
 static bool checkFunctionUsage(const Function *privfunc, const Scope* scope)
 {
     if (!scope)
@@ -1446,12 +1540,13 @@ static bool checkFunctionUsage(const Function *privfunc, const Scope* scope)
                     return true;
                 // The template simplifier instantiates only one of several overloaded function templates with the same
                 // template arguments and renames all their calls, e.g. 'impl<int>(p)' to the instantiation 'impl < int >'.
-                // The other overloads stay in the code, so a call of the instantiation with a matching number of
-                // arguments may use them.
+                // The other overloads stay in the code, so a call of the instantiation of this class with fitting
+                // template arguments and a matching number of arguments may use them.
                 if (privfunc->templateDef && ftok->varId() == 0U && Token::simpleMatch(ftok->next(), "(") &&
-                    startsWith(ftok->str(), privfunc->name() + " <")) {
+                    startsWith(ftok->str(), privfunc->name() + " <") && isCallOfScopeFunction(ftok, privfunc->nestedIn)) {
                     const auto args = static_cast<std::size_t>(numberOfArguments(ftok));
-                    if (args >= privfunc->minArgCount() && (args <= privfunc->argCount() || privfunc->isVariadic()))
+                    if (args >= privfunc->minArgCount() && (args <= privfunc->argCount() || privfunc->isVariadic()) &&
+                        templateArgumentsFit(privfunc, numberOfTemplateArguments(ftok->str())))
                         return true;
                 }
             }
