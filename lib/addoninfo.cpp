@@ -29,10 +29,12 @@
 
 #include "json.h"
 
-static std::string getFullPath(const std::string &fileName, const std::string &exename, bool debug = false) {
+// 'searchCwd' needs to be false for the scripts which are part of Cppcheck itself: those are
+// provided by the installation and must not be picked up from the current working directory
+static std::string getFullPath(const std::string &fileName, const std::string &exename, bool debug = false, bool searchCwd = true) {
     if (debug)
         std::cout << "looking for addon '" << fileName << "'" << std::endl;
-    if (Path::isFile(fileName))
+    if (searchCwd && Path::isFile(fileName))
         return fileName;
 
     const bool is_abs_path = Path::isAbsolute(fileName);
@@ -199,7 +201,7 @@ std::string AddonInfo::getAddonInfo(const std::string &fileName, const std::stri
             pos2 = std::string::npos;
         name = scriptFile.substr(pos1, pos2 - pos1);
 
-        runScript = getFullPath("runaddon.py", exename);
+        runScript = getFullPath("runaddon.py", exename, /*debug=*/ false, /*searchCwd=*/ false);
 
         return "";
     }
