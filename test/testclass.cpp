@@ -203,6 +203,7 @@ private:
         TEST_CASE(const103);
         TEST_CASE(const104); // #15104
         TEST_CASE(const105);
+        TEST_CASE(const106);
 
         TEST_CASE(const_handleDefaultParameters);
         TEST_CASE(const_passThisToMemberOfOtherClass);
@@ -7161,6 +7162,19 @@ private:
                    "    char a[4];\n"
                    "    void f(int i) { new (a) int(i); }\n"
                    "};\n");
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void const106() {
+        checkConst("struct S {\n" // #15385
+                   "    char a[4];\n"
+                   "    void f1() {\n"
+                   "        g(&a[0]);\n"
+                   "    }\n"
+                   "    void f2() {\n"
+                   "        g(*(a + 1));\n"
+                   "    }\n"
+                   "};");
         ASSERT_EQUALS("", errout_str());
     }
 
