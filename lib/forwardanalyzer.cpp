@@ -134,8 +134,19 @@ namespace {
         RefThunk<ErrorLogger> errorLogger;
         RefThunk<const Settings> settings;
         Analyzer::Action actions;
-        bool analyzeOnly{};
-        bool analyzeTerminate{};
+        // What the path does with the value
+        enum class Mode : std::uint8_t {
+            // Keeps it up to date and writes it to the tokens
+            Write,
+            // Keeps it up to date without writing it. An assignment is followed with the value it gives.
+            Track,
+            // Has given it up at a condition: walks on for what the code does to it, not for how
+            // the path stops
+            Watch,
+            // Walks a block on a fork for what the block does to it and how the path stops
+            Analyze
+        };
+        Mode mode = Mode::Write;
         Analyzer::Terminate terminate = Analyzer::Terminate::None;
         std::vector<Token*> loopEnds;
         int branchCount = 0;
@@ -149,12 +160,13 @@ namespace {
         // that block, and what the other block does to the paths after the if.
         const Token* ownBlockEnd = nullptr;
         ConditionBlock::Effect otherBlock = ConditionBlock::Effect::Lowers;
-        // Keep the value up to date without writing it to the tokens. An assignment is followed
-        // with the value it gives.
-        bool quiet = false;
+
+        bool tracksValue() const {
+            return mode == Mode::Write || mode == Mode::Track;
+        }
 
         Progress Break(Analyzer::Terminate t = Analyzer::Terminate::None) {
-            if ((!analyzeOnly || analyzeTerminate) && t != Analyzer::Terminate::None)
+            if (mode != Mode::Watch && t != Analyzer::Terminate::None)
                 terminate = t;
             return Progress::Break;
         }
@@ -195,7 +207,8 @@ namespace {
         };
 
         bool stopUpdates() {
-            analyzeOnly = true;
+            if (mode != Mode::Analyze)
+                mode = Mode::Watch;
             return actions.isModified();
         }
 
@@ -349,9 +362,9 @@ namespace {
         Progress update(Token* tok, Analyzer::Action action)
         {
             actions |= action;
-            if (!action.isNone() && !analyzeOnly) {
+            if (!action.isNone() && tracksValue()) {
                 Analyzer::Action a = action;
-                if (quiet)
+                if (mode == Mode::Track)
                     a.set(Analyzer::Action::Read, false);
                 analyzer->update(tok, a, Analyzer::Direction::Forward);
             }
@@ -359,7 +372,7 @@ namespace {
                 return Break(Analyzer::Terminate::Inconclusive);
             if (action.isInvalid())
                 return Break(Analyzer::Terminate::Modified);
-            if (action.isWrite() && !action.isRead() && (!quiet || analyzeOnly || action.isIncremental()))
+            if (action.isWrite() && !action.isRead() && (mode != Mode::Track || action.isIncremental()))
                 // Analysis of this write will continue separately
                 return Break(Analyzer::Terminate::Modified);
             return Progress::Continue;
@@ -429,10 +442,8 @@ namespace {
 
         ForwardTraversal fork(bool analyze = false) const {
             ForwardTraversal ft = *this;
-            if (analyze) {
-                ft.analyzeOnly = true;
-                ft.analyzeTerminate = true;
-            }
+            if (analyze)
+                ft.mode = Mode::Analyze;
             ft.actions = Analyzer::Action::None;
             ft.parted = Outcome{};
             return ft;
@@ -930,8 +941,8 @@ namespace {
             if (!onlyPath && !analyzer->lowerToPossible())
                 return Break(Analyzer::Terminate::Bail);
             // A path that stopped writing values at a condition in the block writes them again after it
-            if (analyzeOnly && !analyzeTerminate && !actions.isModified())
-                analyzeOnly = false;
+            if (mode == Mode::Watch && !actions.isModified())
+                mode = Mode::Write;
             return Progress::Continue;
         }
 
@@ -956,7 +967,7 @@ namespace {
             if (analyzer && analyzer->invalid()) {
                 block.result = Analyzer::Result{Analyzer::Action::None, Analyzer::Terminate::Bail};
             } else if (analyzer) {
-                quiet = true;
+                mode = Mode::Track;
                 analyzer->updateState(blockEnd->link()->next());
                 const Progress p = updateRange(blockEnd->link()->next(), blockEnd, false);
                 const Outcome paths = outcome(p);
@@ -1200,7 +1211,7 @@ namespace {
                         } else if (checkElse) {
                             if (updateSingleIfBranch(elseEnd, endBlock, condTok, depth) == Progress::Break)
                                 return Break();
-                        } else if (updateIfBranches(condTok, endBlock, elseEnd, end, conditional, split && !analyzeOnly && canFork(), depth) == Progress::Break) {
+                        } else if (updateIfBranches(condTok, endBlock, elseEnd, end, conditional, split && tracksValue() && canFork(), depth) == Progress::Break) {
                             return Break();
                         }
                     }
