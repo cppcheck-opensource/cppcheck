@@ -20,7 +20,6 @@
 #define forwardanalyzerH
 
 #include "analyzer.h"
-#include "valueptr.h"
 
 #include <array>
 #include <vector>
@@ -29,6 +28,7 @@ class ErrorLogger;
 class Settings;
 class Token;
 class TokenList;
+template<class T> class ValuePtr;
 
 Analyzer::Result valueFlowGenericForward(Token* start,
                                          const Token* end,

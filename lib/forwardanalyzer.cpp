@@ -393,8 +393,7 @@ namespace {
             if (action.isInvalid())
                 return Break(Analyzer::Terminate::Modified);
             if (action.isWrite() && !action.isRead()) {
-                const bool follows = tracksValue() && stopMode == StopMode::Follow;
-                if (!follows || action.isIncremental())
+                if (stopMode != StopMode::Follow || action.isIncremental())
                     // Analysis of this write will continue separately
                     return Break(Analyzer::Terminate::Modified);
                 valueMode = ValueMode::Track;
@@ -620,7 +619,7 @@ namespace {
             // The branch was entered because of the tracked value; if it might not
             // return (it ends in a call to an unknown, possibly noreturn function)
             // then the value might not flow past the branch.
-            if ((atStart || !condTok->hasKnownIntValue()) && !branch.escape && branch.escapeUnknown && !analyzer->lowerToInconclusive())
+            if (!condTok->hasKnownIntValue() && !branch.escape && branch.escapeUnknown && !analyzer->lowerToInconclusive())
                 return Break(Analyzer::Terminate::Bail);
             return atStart ? leaveStartCondition(skippedBlock) : Progress::Continue;
         }
@@ -1199,7 +1198,11 @@ namespace {
                     }
                 } else if (tok->isControlFlowKeyword() && Token::Match(tok, "if|while|for (") &&
                            Token::simpleMatch(tok->linkAt(1), ") {")) {
-                    if ((settings().vfOptions.maxForwardBranches > 0) && (++branchCount > settings().vfOptions.maxForwardBranches)) {
+                    Token* condTok = getCondTok(tok);
+                    // The value of a walk that starts here holds after the condition, on one side of
+                    // it. The statement is where the value comes from, not a branch on its way.
+                    const bool atStart = condTok && condTok == startCondition.condTok;
+                    if (!atStart && (settings().vfOptions.maxForwardBranches > 0) && (++branchCount > settings().vfOptions.maxForwardBranches)) {
                         // TODO: should be logged on function-level instead of file-level
                         if (settings().severity.isEnabled(Severity::information)) {
                             reportError(Severity::information, "normalCheckLevelMaxBranches", "Limiting analysis of branches. Use --check-level=exhaustive to analyze all branches.");
@@ -1208,10 +1211,7 @@ namespace {
                     }
                     Token* endCond = tok->linkAt(1);
                     Token* endBlock = endCond->linkAt(1);
-                    Token* condTok = getCondTok(tok);
                     Token* initTok = getInitTok(tok);
-                    // The value of a walk that starts here holds after the condition, on one side of it
-                    const bool atStart = condTok && condTok == startCondition.condTok;
                     if (!atStart && initTok && updateRecursive(initTok) == Progress::Break)
                         return Break();
                     if (atStart && Token::Match(tok, "for|while (")) {
