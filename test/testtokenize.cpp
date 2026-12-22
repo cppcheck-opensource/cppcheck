@@ -8004,6 +8004,8 @@ private:
         ASSERT_EQUALS("", testAst("bool operator==(const S& a, const S& b);\n", AstStyle::Simple, ListSimplification::Full));
         ASSERT_EQUALS("", testAst("::int32_t f();\n"));
         ASSERT_EQUALS("", testAst("void f(int&& var);\n"));
+        ASSERT_EQUALS("", testAst("void f(const ::T& var);\n")); // #15364
+        ASSERT_EQUALS("", testAst("void f(const ::N::T<int>&& var);\n"));
     }
 
     void astarrayinit() { // #11738
