@@ -714,9 +714,9 @@ namespace {
                 std::accumulate(branches.cbegin(), branches.cend(), Analyzer::Action{}, [](Analyzer::Action a, const Branch& branch) {
                 return a | branch.action;
             });
-            // With a split the block of a fork is not on this path
+            // The block of a fork is not on this path
             for (const Branch& branch : branches) {
-                if (split && branch.traversal != this)
+                if (branch.traversal != this)
                     parted.action |= branch.action;
                 else
                     actions |= branch.action;
@@ -733,21 +733,24 @@ namespace {
                 else if (!lowerAfterBranches(*analyzer, branches) || jumps)
                     progress = Break(Analyzer::Terminate::Bail);
             }
-            // Without a split this path goes on for the forks. If it stopped, a fork goes on in its place.
-            const bool forksGoOn = split || progress == Progress::Break;
+            const bool stopped = progress == Progress::Break;
             std::vector<ForwardTraversal*> successors;
             for (const Branch& branch : branches) {
                 if (branch.traversal == this || !branch.reachesEnd)
                     continue;
                 ForwardTraversal& ft = *branch.traversal;
                 ft.actions |= action;
+                // With a split every fork goes on. Without one this path goes on for the forks,
+                // unless it stopped or has given the value up and the fork keeps it up to date:
+                // then the fork goes on in its place.
+                const bool goesOn = split || stopped || (!tracksValue() && ft.tracksValue());
                 if (jumps) {
                     stopFork(ft, Analyzer::Terminate::Bail);
                 } else if (branch.isEscape()) {
                     stopFork(ft, Analyzer::Terminate::Escape);
-                } else if (forksGoOn && !lowerAfterBranches(*ft.analyzer, branches)) {
+                } else if (goesOn && !lowerAfterBranches(*ft.analyzer, branches)) {
                     stopFork(ft);
-                } else if (forksGoOn) {
+                } else if (goesOn) {
                     // Anchor the state (and the block's assignments) at the block end
                     ft.analyzer->assume(branch.condTok, true, Analyzer::Assume::Quiet | Analyzer::Assume::Absolute);
                     if (split)
@@ -760,7 +763,7 @@ namespace {
             const bool replaced = successors.size() == 1;
             // A path that stopped in a block is covered only if a path goes on for it past the
             // statement. Otherwise nothing walks the code that follows on its way.
-            const bool covered = !split && (replaced || progress == Progress::Continue);
+            const bool covered = !split && (replaced || !stopped);
             for (const Branch& branch : branches)
                 parted.add(branch.stoppedPaths, covered);
             if (replaced) {

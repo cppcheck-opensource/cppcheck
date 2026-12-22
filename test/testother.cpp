@@ -957,7 +957,7 @@ private:
         ASSERT_EQUALS("[test.cpp:4:11] -> [test.cpp:14:15]: (warning) Either the condition 'a==0' is redundant or there is division by zero at line 14. [zerodivcond]\n",
                       errout_str());
 
-        // TODO #15264: the second call of g() is assumed to return what the first call returned
+        // #15264 - the second call of g() does not have to return what the first call returned
         check("bool g();\n"
               "int f(int a) {\n"
               "    if (a == 0) {\n"
@@ -971,9 +971,8 @@ private:
               "    }\n"
               "    return 10 / a;\n"
               "}\n");
-        TODO_ASSERT_EQUALS("[test.cpp:3:11] -> [test.cpp:12:15]: (warning) Either the condition 'a==0' is redundant or there is division by zero at line 12. [zerodivcond]\n",
-                           "",
-                           errout_str());
+        ASSERT_EQUALS("[test.cpp:3:11] -> [test.cpp:12:15]: (warning) Either the condition 'a==0' is redundant or there is division by zero at line 12. [zerodivcond]\n",
+                      errout_str());
 
         // the path that sets w changes a, the other path keeps it
         check("bool g();\n"
@@ -1091,6 +1090,17 @@ private:
               "    return 10 / a;\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("void log();\n" // a possible value is written after a block that has a condition in it
+              "int f(int x, bool c) {\n"
+              "    if (x <= 0) {\n"
+              "        if (c)\n"
+              "            log();\n"
+              "    }\n"
+              "    return 10 / x;\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:3:11] -> [test.cpp:7:15]: (warning) Either the condition 'x<=0' is redundant or there is division by zero at line 7. [zerodivcond]\n",
+                      errout_str());
     }
 
     void zeroDivErrorPath() {

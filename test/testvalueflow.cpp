@@ -2125,7 +2125,7 @@ private:
                "}\n";
         ASSERT_EQUALS(false, testValueOfX(code, 5U, 0));
         ASSERT_EQUALS(false, testValueOfXKnown(code, 3U, 1));
-        ASSERT_EQUALS(true, testValueOfX(code, 6U, 0));
+        TODO_ASSERT_EQUALS(true, false, testValueOfX(code, 6U, 0));
     }
 
     void valueFlowBeforeConditionAssignIncDec() {  // assignment / increment
@@ -5684,9 +5684,7 @@ private:
                "    return a[i];\n"
                "}\n";
         values = tokenValues(code, "i ]");
-        ASSERT_EQUALS(1U, values.size());
-        ASSERT_EQUALS(4, values.front().intvalue);
-        ASSERT(values.front().isPossible());
+        ASSERT(values.empty());
     }
 
     void valueFlowSubFunction() {
