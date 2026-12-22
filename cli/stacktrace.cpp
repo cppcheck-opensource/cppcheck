@@ -27,6 +27,26 @@
 #include <cstring>
 #include <cxxabi.h>
 #include <execinfo.h>
+#include <memory>
+#include <string>
+
+// Demangles the symbol name of a backtrace_symbols() line like
+// "./test-stacktrace(_Z7my_funcv+0xa1) [0x55cb65e41464]".
+// Returns a string which needs to be free()'d or nullptr if there is no (valid) mangled name.
+static char * demangleSymbol(const char * symbolString)
+{
+    const char * const firstBracketName = strchr(symbolString, '(');
+    if (!firstBracketName)
+        return nullptr;
+    const char * const plus = strchr(firstBracketName, '+');
+    if (!plus || plus <= firstBracketName + 1)
+        return nullptr;
+    const std::string mangledName(firstBracketName + 1, plus);
+    int status = 0;
+    // __cxa_demangle() takes ownership of a provided output buffer - it free()s (libstdc++) or
+    // realloc()s (libc++abi) it when the demangled name does not fit - so it has to allocate it.
+    return abi::__cxa_demangle(mangledName.c_str(), nullptr, nullptr, &status); // non-NULL on success
+}
 
 void print_stacktrace(FILE* output, int start_idx, bool demangling, int maxdepth, bool omit_above_own)
 {
@@ -57,7 +77,6 @@ void print_stacktrace(FILE* output, int start_idx, bool demangling, int maxdepth
 
     fputs("Callstack:\n", output);
     bool own_code = false;
-    char demangle_buffer[2048]= {0};
     bool no_address = false;
     for (int i = offset; i < maxdepth; ++i) {
         const char * const symbolString = symbolStringList[i];
@@ -77,22 +96,8 @@ void print_stacktrace(FILE* output, int start_idx, bool demangling, int maxdepth
             own_code = true;
             offset = i; // make sure the numbering is continuous if we omit frames
         }
-        const char * realnameString = nullptr;
-        if (demangling) {
-            const char * const firstBracketName = strchr(symbolString, '(');
-            if (firstBracketName) {
-                const char * const plus = strchr(firstBracketName, '+');
-                if (plus && (plus>(firstBracketName+1))) {
-                    char input_buffer[1024]= {0};
-                    strncpy(input_buffer, firstBracketName+1, plus-firstBracketName-1);
-                    size_t length = getArrayLength(demangle_buffer);
-                    int status=0;
-                    // We're violating the specification - passing stack address instead of malloc'ed heap.
-                    // Benefit is that no further heap is required, while there is sufficient stack...
-                    realnameString = abi::__cxa_demangle(input_buffer, demangle_buffer, &length, &status); // non-NULL on success
-                }
-            }
-        }
+        const std::unique_ptr<char, decltype(&free)> realname(demangling ? demangleSymbol(symbolString) : nullptr, &free);
+        const char * const realnameString = realname.get();
 
         const char * const firstBracketAddress = strchr(symbolString, '[');
         if (!firstBracketAddress) {
