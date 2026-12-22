@@ -436,6 +436,7 @@ private:
         TEST_CASE(symboldatabase111); // [[fallthrough]]
         TEST_CASE(symboldatabase112); // explicit operator
         TEST_CASE(symboldatabase113);
+        TEST_CASE(symboldatabase114);
 
         TEST_CASE(createSymbolDatabaseFindAllScopes1);
         TEST_CASE(createSymbolDatabaseFindAllScopes2);
@@ -6111,6 +6112,18 @@ private:
         ASSERT_EQUALS_ENUM(ScopeType::eFunction, it->type);
         ASSERT_EQUALS("g", it->className);
         ASSERT_EQUALS(0, it->varlist.size());
+    }
+
+    void symboldatabase114() {
+        GET_SYMBOL_DB("namespace app {\n"
+                      "struct Item {};\n"
+                      "class Store { void add(app::Item item); };\n"
+                      "void Store::add(Item item) {}\n"
+                      "}\n");
+        const Token *add = Token::findsimplematch(tokenizer.tokens(), "add ( Item");
+        ASSERT(add && add->function());
+        ASSERT(add->function()->hasBody());
+        ASSERT_EQUALS(1, add->function()->argCount());
     }
 
     void createSymbolDatabaseFindAllScopes1() {
