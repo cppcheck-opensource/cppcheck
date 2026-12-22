@@ -47,6 +47,21 @@
 #include <vector>
 
 namespace {
+    // What a block of an if or a loop does to a value that holds on the path around the block
+    struct ConditionBlock {
+        enum class Effect : std::uint8_t {
+            // Paths through the block get to the code after the statement: the value is possible there
+            Lowers,
+            // No path through the block gets there with another value: the value holds as it is
+            Keeps,
+            // The block changes the value in a way that is not followed: nothing is known there
+            Drops
+        };
+        Effect effect = Effect::Lowers;
+        // The result of the walk through the block
+        Analyzer::Result result;
+    };
+
     // A traversal walks one path through the code: the tracked value with the state assumed on the
     // way. Where the paths part, another path is walked on a fork().
     struct ForwardTraversal {
@@ -1360,31 +1375,29 @@ Analyzer::Result valueFlowGenericForward(Token* start, const Token* end, const V
     return ft.updateAllPaths(start, end);
 }
 
-ConditionBlock valueFlowGenericForwardConditionBlock(Token* tok,
-                                                     const Token* condTok,
-                                                     bool thenBlock,
-                                                     ValuePtr<Analyzer> a,
-                                                     const TokenList& tokenList,
-                                                     ErrorLogger& errorLogger,
-                                                     const Settings& settings)
+Analyzer::Result valueFlowGenericForwardCondition(Token* condTok,
+                                                  const Token* end,
+                                                  std::vector<ValuePtr<Analyzer>> values,
+                                                  bool inThen,
+                                                  ValuePtr<Analyzer> other,
+                                                  const TokenList& tokenList,
+                                                  ErrorLogger& errorLogger,
+                                                  const Settings& settings)
 {
-    ForwardTraversal ft{std::move(a), tokenList, errorLogger, settings};
-    return ft.updateConditionBlock(tok, condTok, thenBlock);
-}
-
-void valueFlowGenericForwardCondition(Token* tok,
-                                      const Token* end,
-                                      ValuePtr<Analyzer> a,
-                                      bool inThen,
-                                      ConditionBlock::Effect other,
-                                      const TokenList& tokenList,
-                                      ErrorLogger& errorLogger,
-                                      const Settings& settings)
-{
-    if (a->invalid())
-        return;
-    ForwardTraversal ft{std::move(a), tokenList, errorLogger, settings};
-    ft.updateCondition(tok, inThen, other, end);
+    Token* tok = condTok->astTop()->previous();
+    assert(Token::Match(tok, "if|while|for ("));
+    ForwardTraversal otherTraversal{std::move(other), tokenList, errorLogger, settings};
+    const ConditionBlock otherBlock = otherTraversal.updateConditionBlock(tok, condTok, !inThen);
+    Analyzer::Result result = otherBlock.result;
+    for (ValuePtr<Analyzer>& a : values) {
+        if (a->invalid()) {
+            result = Analyzer::Result{Analyzer::Action::None, Analyzer::Terminate::Bail};
+            continue;
+        }
+        ForwardTraversal ft{std::move(a), tokenList, errorLogger, settings};
+        ft.updateCondition(tok, inThen, otherBlock.effect, end);
+    }
+    return result;
 }
 
 Analyzer::Result valueFlowGenericForward(Token* start, const ValuePtr<Analyzer>& a, const TokenList& tokenList, ErrorLogger& errorLogger, const Settings& settings)

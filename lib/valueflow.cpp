@@ -4963,27 +4963,19 @@ struct ConditionHandler {
                     }
                 }
                 const Token* otherStart = startTokens[1 - i];
-                ConditionBlock other;
-                if (otherStart)
-                    other = valueFlowGenericForwardConditionBlock(top->previous(),
-                                                                  condTok,
-                                                                  i == 1,
-                                                                  fact(*sides[1 - i], cond.vartok, settings),
-                                                                  tokenlist,
-                                                                  errorLogger,
-                                                                  settings);
-                bool invalid = false;
-                for (const ValueFlow::Value& v : *sides[i]) {
-                    ValuePtr<Analyzer> a = makeAnalyzer(cond.vartok, v, settings);
-                    if (a->invalid())
-                        invalid = true;
-                    else
-                        valueFlowGenericForwardCondition(top->previous(), end, std::move(a), i == 0, other.effect, tokenlist, errorLogger, settings);
-                }
-                if (!otherStart || !settings.debugwarnings)
-                    continue;
-                const Analyzer::Result r = invalid ? Analyzer::Result{Analyzer::Action::None, Analyzer::Terminate::Bail} : other.result;
-                if (r.terminate == Analyzer::Terminate::Escape)
+                std::vector<ValuePtr<Analyzer>> values;
+                for (const ValueFlow::Value& v : *sides[i])
+                    values.push_back(makeAnalyzer(cond.vartok, v, settings));
+                const Analyzer::Result r =
+                    valueFlowGenericForwardCondition(condTok,
+                                                     end,
+                                                     std::move(values),
+                                                     i == 0,
+                                                     otherStart ? fact(*sides[1 - i], cond.vartok, settings) : ValuePtr<Analyzer>{},
+                                                     tokenlist,
+                                                     errorLogger,
+                                                     settings);
+                if (!otherStart || !settings.debugwarnings || r.terminate == Analyzer::Terminate::Escape)
                     continue;
                 if (r.action.isModified() && !isWhile)
                     bailout(tokenlist,

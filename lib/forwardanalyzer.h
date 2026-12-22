@@ -20,12 +20,14 @@
 #define forwardanalyzerH
 
 #include "analyzer.h"
+#include "valueptr.h"
+
+#include <vector>
 
 class ErrorLogger;
 class Settings;
 class Token;
 class TokenList;
-template<class T> class ValuePtr;
 
 Analyzer::Result valueFlowGenericForward(Token* start,
                                          const Token* end,
@@ -36,51 +38,23 @@ Analyzer::Result valueFlowGenericForward(Token* start,
 
 Analyzer::Result valueFlowGenericForward(Token* start, const ValuePtr<Analyzer>& a, const TokenList& tokenList, ErrorLogger& errorLogger, const Settings& settings);
 
-// What a block of an if or a loop does to a value that holds on the path around the block
-struct ConditionBlock {
-    enum class Effect : std::uint8_t {
-        // Paths through the block get to the code after the statement: the value is possible there
-        Lowers,
-        // No path through the block gets there with another value: the value holds as it is
-        Keeps,
-        // The block changes the value in a way that is not followed: nothing is known there
-        Drops
-    };
-    Effect effect = Effect::Lowers;
-    // The result of the walk through the block
-    Analyzer::Result result;
-};
-
 /**
- * Walk a block of an if, while or for statement without writing values, for what it does to the
- * values of the path around it.
- * @param tok the if, while or for token
- * @param condTok the part of the condition that the values come from
- * @param thenBlock walk the block that is entered when the condition is true. Otherwise the else block.
- * @param a a value that holds in the block, if there is one
- */
-ConditionBlock valueFlowGenericForwardConditionBlock(Token* tok,
-                                                     const Token* condTok,
-                                                     bool thenBlock,
-                                                     ValuePtr<Analyzer> a,
-                                                     const TokenList& tokenList,
-                                                     ErrorLogger& errorLogger,
-                                                     const Settings& settings);
-
-/**
- * Walk from an if, while or for statement with a value that holds in one of its blocks only.
- * @param tok the if, while or for token
- * @param inThen the value holds in the block that is entered when the condition is true.
+ * Walk from an if, while or for statement with the values that hold in one of its blocks only.
+ * The other block is walked first, without writing values, for what it does to them.
+ * @param condTok the part of the condition of the statement that the values come from
+ * @param values the values, each with its own analyzer
+ * @param inThen the values hold in the block that is entered when the condition is true.
  *        Otherwise on the path that does not enter it.
- * @param other what the other block does to the value
+ * @param other a value that holds in the other block, if there is one
+ * @return what the walk of the other block found
  */
-void valueFlowGenericForwardCondition(Token* tok,
-                                      const Token* end,
-                                      ValuePtr<Analyzer> a,
-                                      bool inThen,
-                                      ConditionBlock::Effect other,
-                                      const TokenList& tokenList,
-                                      ErrorLogger& errorLogger,
-                                      const Settings& settings);
+Analyzer::Result valueFlowGenericForwardCondition(Token* condTok,
+                                                  const Token* end,
+                                                  std::vector<ValuePtr<Analyzer>> values,
+                                                  bool inThen,
+                                                  ValuePtr<Analyzer> other,
+                                                  const TokenList& tokenList,
+                                                  ErrorLogger& errorLogger,
+                                                  const Settings& settings);
 
 #endif
