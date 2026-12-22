@@ -3876,15 +3876,16 @@ static bool unknownLeafValuesAreTemplateArgs(const Token *tok)
 }
 
 // A goto label, or a case label of a switch around the if, makes the branch of a plain if reachable.
+// Nothing outside a lambda or a local class can jump to a label in it.
 // Jumping into a branch of an if constexpr is ill-formed.
 static bool hasLabel(const Token *start)
 {
     for (const Token *tok = start; tok != start->link(); tok = tok->next()) {
-        if (Token::Match(tok, "[;{}] %name% :") && !tok->next()->isKeyword())
-            return true;
-        if (Token::Match(tok, "case|default")) {
-            const Scope *scope = tok->scope();
-            while (scope && scope != start->scope() && scope->type != ScopeType::eSwitch)
+        const bool isGotoLabel = Token::Match(tok, "[;{}] %name% :") && !tok->next()->isKeyword();
+        if (isGotoLabel || Token::Match(tok, "case|default")) {
+            const Scope *scope = tok->next()->scope();
+            while (scope && scope != start->scope() && scope->type != ScopeType::eLambda && !scope->isClassOrStructOrUnion() &&
+                   (isGotoLabel || scope->type != ScopeType::eSwitch))
                 scope = scope->nestedIn;
             if (scope == start->scope())
                 return true;

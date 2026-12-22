@@ -2220,6 +2220,32 @@ private:
               "    }\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("void f() {\n"
+              "    int a[5];\n"
+              "    if (0) {\n"
+              "        auto g = []() {\n"
+              "        retry:\n"
+              "            goto retry;\n"
+              "        };\n"
+              "        a[10] = 0;\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f() {\n"
+              "    int a[5];\n"
+              "    if (0) {\n"
+              "        struct S {\n"
+              "            void g() {\n"
+              "            retry:\n"
+              "                goto retry;\n"
+              "            }\n"
+              "        };\n"
+              "        a[10] = 0;\n"
+              "    }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 
     void array_index_multidim() {
