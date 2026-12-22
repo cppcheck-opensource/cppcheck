@@ -47,21 +47,6 @@
 #include <vector>
 
 namespace {
-    // What a block of an if or a loop does to a value that holds on the path around the block
-    struct ConditionBlock {
-        enum class Effect : std::uint8_t {
-            // Paths through the block get to the code after the statement: the value is possible there
-            Lowers,
-            // No path through the block gets there with another value: the value holds as it is
-            Keeps,
-            // The block changes the value in a way that is not followed: nothing is known there
-            Drops
-        };
-        Effect effect = Effect::Lowers;
-        // The result of the walk through the block
-        Analyzer::Result result;
-    };
-
     // A traversal walks one path through the code: the tracked value with the state assumed on the
     // way. Where the paths part, another path is walked on a fork().
     struct ForwardTraversal {
@@ -153,15 +138,22 @@ namespace {
         enum class ValueMode : std::uint8_t {
             // Keeps it up to date and writes it to the tokens
             Write,
-            // Keeps it up to date without writing it. An assignment is followed with the value it gives.
+            // Keeps it up to date without writing it
             Track,
-            // Has given it up at a condition: walks on for what the code does to it, not for how
-            // the path stops
-            Watch,
-            // Walks a block on a fork for what the block does to it and how the path stops
-            Analyze
+            // Walks on for what the code does to it
+            Watch
         };
         ValueMode valueMode = ValueMode::Write;
+        // What the path does where it stops
+        enum class StopMode : std::uint8_t {
+            // How it stops counts for the result of the walk
+            Report,
+            // As Report, but at an assignment it goes on as Track with the value that the assignment gives
+            Follow,
+            // How it stops does not count: the path has given the value up at a condition
+            Ignore
+        };
+        StopMode stopMode = StopMode::Report;
         Analyzer::Terminate terminate = Analyzer::Terminate::None;
         std::vector<Token*> loopEnds;
         int branchCount = 0;
@@ -171,17 +163,24 @@ namespace {
         std::shared_ptr<int> forkBudget = std::make_shared<int>(0);
         // The paths that parted from this one in the range being walked and do not go on with it
         Outcome parted;
-        // The walk started at an if with a value that holds in one of its blocks only. The end of
-        // that block, and what the other block does to the paths after the if.
-        const Token* ownBlockEnd = nullptr;
-        ConditionBlock::Effect otherBlock = ConditionBlock::Effect::Lowers;
+        // The walk starts at an if or a loop with a value that holds on one side of its condition only
+        struct StartCondition {
+            const Token* condTok = nullptr;
+            // The value holds in the block that is entered when the condition is true
+            bool then = false;
+            // What the walk of a value of the other side found in the block of that side
+            Analyzer::Result otherBlock;
+            // What the walk found in the block of the value's side
+            Analyzer::Result block;
+        };
+        StartCondition startCondition;
 
         bool tracksValue() const {
-            return valueMode == ValueMode::Write || valueMode == ValueMode::Track;
+            return valueMode != ValueMode::Watch;
         }
 
         Progress Break(Analyzer::Terminate t = Analyzer::Terminate::None) {
-            if (valueMode != ValueMode::Watch && t != Analyzer::Terminate::None)
+            if (stopMode != StopMode::Ignore && t != Analyzer::Terminate::None)
                 terminate = t;
             return Progress::Break;
         }
@@ -221,9 +220,12 @@ namespace {
             }
         };
 
+        // A path that keeps the value up to date gives it up
         bool stopUpdates() {
-            if (valueMode != ValueMode::Analyze)
+            if (tracksValue()) {
                 valueMode = ValueMode::Watch;
+                stopMode = StopMode::Ignore;
+            }
             return actions.isModified();
         }
 
@@ -239,6 +241,9 @@ namespace {
         std::pair<bool, bool> evalCond(const Token* tok, const Token* ctx = nullptr) const {
             if (!tok)
                 return std::make_pair(false, false);
+            // Where the walk starts, the condition has the outcome that its value holds for
+            if (!ctx && tok == startCondition.condTok)
+                return std::make_pair(startCondition.then, !startCondition.then);
             std::vector<MathLib::bigint> result = analyzer->evaluate(tok, ctx);
             // TODO: We should convert to bool
             const bool checkThen = std::any_of(result.cbegin(), result.cend(), [](MathLib::bigint x) {
@@ -387,9 +392,13 @@ namespace {
                 return Break(Analyzer::Terminate::Inconclusive);
             if (action.isInvalid())
                 return Break(Analyzer::Terminate::Modified);
-            if (action.isWrite() && !action.isRead() && (valueMode != ValueMode::Track || action.isIncremental()))
-                // Analysis of this write will continue separately
-                return Break(Analyzer::Terminate::Modified);
+            if (action.isWrite() && !action.isRead()) {
+                const bool follows = tracksValue() && stopMode == StopMode::Follow;
+                if (!follows || action.isIncremental())
+                    // Analysis of this write will continue separately
+                    return Break(Analyzer::Terminate::Modified);
+                valueMode = ValueMode::Track;
+            }
             return Progress::Continue;
         }
 
@@ -457,8 +466,10 @@ namespace {
 
         ForwardTraversal fork(bool analyze = false) const {
             ForwardTraversal ft = *this;
-            if (analyze)
-                ft.valueMode = ValueMode::Analyze;
+            if (analyze) {
+                ft.valueMode = ValueMode::Watch;
+                ft.stopMode = StopMode::Report;
+            }
             ft.actions = Analyzer::Action::None;
             ft.parted = Outcome{};
             return ft;
@@ -581,9 +592,11 @@ namespace {
         // The condition was evaluated: walk the one block of the if that it selects
         Progress updateSingleIfBranch(Token* endBlock, const Token* skippedBlock, const Token* condTok, int depth)
         {
+            // The walk starts at this if, and the value holds on the selected side only
+            const bool atStart = condTok == startCondition.condTok;
             // The condition is only "known" because of an earlier assumption, so the
             // skipped block could still modify the value -> lower to possible
-            if (!condTok->hasKnownIntValue() && skippedBlock && analyzeScope(skippedBlock).isModified() &&
+            if (!atStart && !condTok->hasKnownIntValue() && skippedBlock && analyzeScope(skippedBlock).isModified() &&
                 !analyzer->lowerToPossible())
                 return Break(Analyzer::Terminate::Bail);
             if (!endBlock) {
@@ -591,18 +604,25 @@ namespace {
                 // not each look for changes in it
                 if (skippedBlock->next())
                     analyzer->updateState(skippedBlock->next());
-                return Progress::Continue;
+                return atStart ? leaveStartCondition(skippedBlock) : Progress::Continue;
             }
             updateScopeState(endBlock);
             const Branch branch = updateBranch(endBlock, depth - 1);
+            if (atStart) {
+                // For the values of the other side, a block that ends with the condition having
+                // their outcome is like a block that does not get to the code after it
+                const bool agrees = branch.reachesEnd && agreesWithOtherSide(endBlock);
+                startCondition.block = agrees ? Analyzer::Result{Analyzer::Action::None, Analyzer::Terminate::Escape}
+                                               : blockResult(endBlock, branch.reachesEnd);
+            }
             if (!branch.reachesEnd)
                 return Progress::Break;
             // The branch was entered because of the tracked value; if it might not
             // return (it ends in a call to an unknown, possibly noreturn function)
             // then the value might not flow past the branch.
-            if (!condTok->hasKnownIntValue() && !branch.escape && branch.escapeUnknown && !analyzer->lowerToInconclusive())
+            if ((atStart || !condTok->hasKnownIntValue()) && !branch.escape && branch.escapeUnknown && !analyzer->lowerToInconclusive())
                 return Break(Analyzer::Terminate::Bail);
-            return Progress::Continue;
+            return atStart ? leaveStartCondition(skippedBlock) : Progress::Continue;
         }
 
         // A path that parted from this one stops
@@ -942,22 +962,27 @@ namespace {
         }
 
         // The path leaves the statement that the walk started at. Its value holds on every path
-        // after the statement only when the other block does not get there and no path that parted
+        // after the statement only when the other side does not get there and no path that parted
         // from this one changed the value or was lost.
-        Progress leaveCondition()
+        Progress leaveStartCondition(const Token* otherEnd)
         {
-            if (otherBlock == ConditionBlock::Effect::Drops)
+            // The assignment that the walk followed is analyzed separately
+            if (valueMode == ValueMode::Track)
+                return Break(Analyzer::Terminate::Modified);
+            const BlockEffect other = otherEnd ? otherBlockEffect(otherEnd) : BlockEffect::Lowers;
+            if (other == BlockEffect::Drops)
                 return Break(Analyzer::Terminate::Bail);
-            bool unknownEscape = false;
-            if (ownBlockEnd && !isEscapeScope(ownBlockEnd, unknownEscape) && unknownEscape && !analyzer->lowerToInconclusive())
-                return Break(Analyzer::Terminate::Bail);
-            const bool onlyPath = otherBlock == ConditionBlock::Effect::Keeps && !actions.isModified() &&
-                                  !parted.action.isModified() && parted.onlyEscapes();
+            const bool onlyPath = other == BlockEffect::Keeps && !actions.isModified() && !parted.action.isModified() &&
+                                  parted.onlyEscapes();
             if (!onlyPath && !analyzer->lowerToPossible())
                 return Break(Analyzer::Terminate::Bail);
-            // A path that stopped writing values at a condition in the block writes them again after it
-            if (valueMode == ValueMode::Watch && !actions.isModified())
+            if (stopMode == StopMode::Follow) {
+                stopMode = StopMode::Report;
+            } else if (stopMode == StopMode::Ignore && !actions.isModified()) {
+                // A path that gave the value up at a condition in the block writes it again after the block
                 valueMode = ValueMode::Write;
+                stopMode = StopMode::Report;
+            }
             return Progress::Continue;
         }
 
@@ -965,72 +990,81 @@ namespace {
             return Token::simpleMatch(thenEnd, "} else {") ? thenEnd->linkAt(2) : nullptr;
         }
 
-        // Walk a block of an if or a loop with the value of this traversal, which holds in the
-        // block, for what the block does to a value that holds on the path around it. No values
-        // are written.
-        ConditionBlock updateConditionBlock(Token* tok, const Token* condTok, bool thenBlock)
+        // What the walk found in the block that it just walked on this traversal
+        Analyzer::Result blockResult(const Token* blockEnd, bool reachesEnd) const {
+            return jointResult(outcome(reachesEnd ? Progress::Continue : Progress::Break), blockEnd);
+        }
+
+        // At the end of the block of the value's side, the start condition has the outcome that it
+        // has on the path around the block
+        bool agreesWithOtherSide(const Token* blockEnd) const
         {
-            const bool isLoop = !Token::simpleMatch(tok, "if");
-            Token* thenEnd = tok->linkAt(1)->linkAt(1);
-            Token* blockEnd = thenBlock ? thenEnd : elseBlockEnd(thenEnd);
-            ConditionBlock block;
-            if (!blockEnd)
-                return block;
-            // At the end of the block the condition has the outcome it has on the path around it:
-            // the values of that path hold on the paths through the block as well
-            bool agrees = false;
-            if (analyzer && analyzer->invalid()) {
-                block.result = Analyzer::Result{Analyzer::Action::None, Analyzer::Terminate::Bail};
-            } else if (analyzer) {
-                valueMode = ValueMode::Track;
-                analyzer->updateState(blockEnd->link()->next());
-                const Progress p = updateRange(blockEnd->link()->next(), blockEnd, false);
-                const Outcome paths = outcome(p);
-                if (!isLoop && p == Progress::Continue && analyzer->isKnown() && paths.onlyEscapes()) {
-                    const std::pair<bool, bool> check = evalCond(condTok, blockEnd->previous());
-                    agrees = check.first != check.second && check.first != thenBlock;
-                }
-                block.result = jointResult(paths, blockEnd);
-            }
-            const bool escapes = block.result.terminate == Analyzer::Terminate::Escape;
-            const bool changes = !escapes && block.result.action.isModified();
-            if (isLoop) {
+            if (!analyzer->isKnown() || !parted.onlyEscapes())
+                return false;
+            const std::pair<bool, bool> check = evalCond(startCondition.condTok, blockEnd->previous());
+            return check.first != check.second && check.first != startCondition.then;
+        }
+
+        // What the block of the other side of the start condition does to the value after the statement
+        enum class BlockEffect : std::uint8_t {
+            // Paths through the block get to the code after the statement: the value is possible there
+            Lowers,
+            // No path through the block gets there with another value: the value holds as it is
+            Keeps,
+            // The block changes the value in a way that is not followed: nothing is known there
+            Drops
+        };
+
+        BlockEffect otherBlockEffect(const Token* blockEnd) const
+        {
+            const Token* tok = startCondition.condTok->astTop()->previous();
+            const Analyzer::Result& r = startCondition.otherBlock;
+            const bool escapes = r.terminate == Analyzer::Terminate::Escape;
+            const bool changes = !escapes && r.action.isModified();
+            if (!Token::simpleMatch(tok, "if")) {
                 // The loop is left where its condition is false, whatever the body does, unless
                 // a jump leaves it
                 const bool jumps = hasJump(blockEnd);
-                const bool bails = !escapes && block.result.terminate != Analyzer::Terminate::None &&
-                                   block.result.terminate != Analyzer::Terminate::Modified;
+                const bool bails = !escapes && r.terminate != Analyzer::Terminate::None && r.terminate != Analyzer::Terminate::Modified;
                 if ((bails && jumps) || (changes && tok->str() == "for"))
-                    block.effect = ConditionBlock::Effect::Drops;
-                else if (!jumps)
-                    block.effect = ConditionBlock::Effect::Keeps;
-            } else if (agrees) {
-                block.effect = ConditionBlock::Effect::Keeps;
-                block.result = Analyzer::Result{};
-            } else if (escapes) {
-                block.effect = ConditionBlock::Effect::Keeps;
-            } else if (changes || block.result.terminate != Analyzer::Terminate::None) {
-                // The walk decides for a block that changes the value
-                block.effect = ConditionBlock::Effect::Drops;
-            } else if (isReturnScope(blockEnd, settings().library)) {
-                block.effect = ConditionBlock::Effect::Keeps;
+                    return BlockEffect::Drops;
+                return jumps ? BlockEffect::Lowers : BlockEffect::Keeps;
             }
-            return block;
+            if (escapes)
+                return BlockEffect::Keeps;
+            // The walk decides for a block that changes the value
+            if (changes || r.terminate != Analyzer::Terminate::None)
+                return BlockEffect::Drops;
+            return isReturnScope(blockEnd, settings().library) ? BlockEffect::Keeps : BlockEffect::Lowers;
         }
 
-        // Walk from an if or a loop with a value that holds in one of its blocks only: in the block
-        // that is entered when the condition is true, or on the path that does not enter it.
-        void updateCondition(Token* tok, bool inThen, ConditionBlock::Effect other, const Token* end)
+        // The walk is going to start at an if or a loop with a value that holds on one side of its
+        // condition only: in the block that is entered when the condition is true, or on the path
+        // that does not enter it. otherBlock: what the walk of a value of the other side found in
+        // the block of that side.
+        void markCondition(const Token* condTok, bool then, const Analyzer::Result& otherBlock)
         {
-            Token* thenEnd = tok->linkAt(1)->linkAt(1);
-            Token* ownEnd = inThen ? thenEnd : elseBlockEnd(thenEnd);
-            ownBlockEnd = ownEnd;
-            otherBlock = other;
-            Token* start = ownEnd ? ownEnd->link()->next() : thenEnd->next();
-            analyzer->updateState(start);
-            if (!ownEnd && leaveCondition() == Progress::Break)
-                return;
-            updateAllPaths(start, end);
+            startCondition.condTok = condTok;
+            startCondition.then = then;
+            startCondition.otherBlock = otherBlock;
+            // Until the value leaves the statement, an assignment is followed for what holds at the
+            // end of the block
+            stopMode = StopMode::Follow;
+        }
+
+        // The walk starts at this loop: the value holds in its body, or where the loop is left
+        Progress updateStartLoop(Token* endBlock, int depth)
+        {
+            if (!startCondition.then) {
+                if (endBlock->next())
+                    analyzer->updateState(endBlock->next());
+                return leaveStartCondition(endBlock);
+            }
+            updateScopeState(endBlock);
+            const Branch branch = updateBranch(endBlock, depth - 1);
+            startCondition.block = blockResult(endBlock, branch.reachesEnd);
+            // The value does not leave the loop at the end of its body
+            return Break();
         }
 
         Analyzer::Result jointResult(const Outcome& paths, const Token* end) const {
@@ -1111,14 +1145,6 @@ namespace {
                 } else if (!tok->variable() && (Token::Match(tok, "%name% :") || tok->str() == "case")) {
                     if (!analyzer->lowerToPossible())
                         return Break(Analyzer::Terminate::Bail);
-                } else if (tok == ownBlockEnd) {
-                    // The value leaves a loop where it jumps out of the body, not at its end
-                    if (tok->scope()->isLoopScope())
-                        return Break();
-                    if (leaveCondition() == Progress::Break)
-                        return Break();
-                    if (Token::simpleMatch(tok, "} else {"))
-                        tok = tok->linkAt(2);
                 } else if (tok->link() && tok->str() == "}" && tok == tok->scope()->bodyEnd) { // might be an init list
                     const Scope* scope = tok->scope();
                     if (contains({ScopeType::eDo, ScopeType::eFor, ScopeType::eWhile, ScopeType::eIf, ScopeType::eElse, ScopeType::eSwitch}, scope->type)) {
@@ -1184,9 +1210,15 @@ namespace {
                     Token* endBlock = endCond->linkAt(1);
                     Token* condTok = getCondTok(tok);
                     Token* initTok = getInitTok(tok);
-                    if (initTok && updateRecursive(initTok) == Progress::Break)
+                    // The value of a walk that starts here holds after the condition, on one side of it
+                    const bool atStart = condTok && condTok == startCondition.condTok;
+                    if (!atStart && initTok && updateRecursive(initTok) == Progress::Break)
                         return Break();
-                    if (Token::Match(tok, "for|while (")) {
+                    if (atStart && Token::Match(tok, "for|while (")) {
+                        if (updateStartLoop(endBlock, depth) == Progress::Break)
+                            return Break();
+                        tok = endBlock;
+                    } else if (Token::Match(tok, "for|while (")) {
                         // For-range loop
                         if (Token::simpleMatch(condTok, ":")) {
                             Token* conTok = condTok->astOperand2();
@@ -1210,7 +1242,7 @@ namespace {
                         tok = endBlock;
                     } else {
                         // Traverse condition
-                        if (updateRecursive(condTok) == Progress::Break)
+                        if (!atStart && updateRecursive(condTok) == Progress::Break)
                             return Break();
                         // Check if condition is true or false
                         bool checkThen, checkElse;
@@ -1375,46 +1407,39 @@ Analyzer::Result valueFlowGenericForward(Token* start, const Token* end, const V
     return ft.updateAllPaths(start, end);
 }
 
-// A value that holds on every path through the block of its side: a known or an impossible one, if
-// there is any
-static ValuePtr<Analyzer> blockValue(const std::vector<ValuePtr<Analyzer>>& values)
-{
-    if (values.empty())
-        return {};
-    auto it = std::find_if(values.cbegin(), values.cend(), [](const ValuePtr<Analyzer>& a) {
-        return a->isKnown();
-    });
-    if (it == values.cend())
-        it = std::find_if(values.cbegin(), values.cend(), [](const ValuePtr<Analyzer>& a) {
-            return a->isImpossible();
-        });
-    return it == values.cend() ? values.front() : *it;
-}
-
-// Walk the values of one side of a condition statement, after the walk of the other block with a
-// value of its side. Returns the result for that block.
+// Walk the values of one side of a condition statement. Returns what the walks found in the block
+// of that side: the walk of a known value, else of an impossible one.
 static Analyzer::Result forwardConditionSide(Token* tok,
-                                             const Token* condTok,
                                              const Token* end,
                                              std::vector<ValuePtr<Analyzer>> values,
                                              bool inThen,
-                                             ValuePtr<Analyzer> other,
+                                             const Analyzer::Result& otherBlock,
                                              const TokenList& tokenList,
                                              ErrorLogger& errorLogger,
                                              const Settings& settings)
 {
-    ForwardTraversal otherTraversal{std::move(other), tokenList, errorLogger, settings};
-    const ConditionBlock otherBlock = otherTraversal.updateConditionBlock(tok, condTok, !inThen);
-    Analyzer::Result result = otherBlock.result;
+    Analyzer::Result block;
+    int best = 0;
+    bool invalid = false;
     for (ValuePtr<Analyzer>& a : values) {
         if (a->invalid()) {
-            result = Analyzer::Result{Analyzer::Action::None, Analyzer::Terminate::Bail};
+            invalid = true;
             continue;
         }
+        // A possible value does not hold on every path through the block: its walk does not show
+        // what the other paths do
+        const int rank = a->isKnown() ? 2 : (a->isImpossible() ? 1 : 0);
         ForwardTraversal ft{std::move(a), tokenList, errorLogger, settings};
-        ft.updateCondition(tok, inThen, otherBlock.effect, end);
+        ft.markCondition(getCondTok(tok), inThen, otherBlock);
+        ft.updateAllPaths(tok, end);
+        if (rank > best) {
+            block = ft.startCondition.block;
+            best = rank;
+        }
     }
-    return result;
+    if (invalid)
+        block = Analyzer::Result{Analyzer::Action::None, Analyzer::Terminate::Bail};
+    return block;
 }
 
 std::array<Analyzer::Result, 2> valueFlowGenericForwardCondition(Token* condTok,
@@ -1427,23 +1452,12 @@ std::array<Analyzer::Result, 2> valueFlowGenericForwardCondition(Token* condTok,
 {
     Token* tok = condTok->astTop()->previous();
     assert(Token::Match(tok, "if|while|for ("));
-    const bool hasElse = Token::simpleMatch(tok->linkAt(1)->linkAt(1), "} else {");
-    std::array<Analyzer::Result, 2> results;
-    // Copied before the walks of the then values use up their analyzers
-    ValuePtr<Analyzer> thenValue = elseValues.empty() ? ValuePtr<Analyzer>{} : blockValue(thenValues);
-    if (!thenValues.empty())
-        results[1] = forwardConditionSide(tok,
-                                          condTok,
-                                          end,
-                                          std::move(thenValues),
-                                          true,
-                                          hasElse ? blockValue(elseValues) : ValuePtr<Analyzer>{},
-                                          tokenList,
-                                          errorLogger,
-                                          settings);
-    if (!elseValues.empty())
-        results[0] = forwardConditionSide(tok, condTok, end, std::move(elseValues), false, std::move(thenValue), tokenList, errorLogger, settings);
-    return results;
+    // The then values are walked first: nothing has walked the else block for them
+    const Analyzer::Result thenBlock =
+        forwardConditionSide(tok, end, std::move(thenValues), true, Analyzer::Result{}, tokenList, errorLogger, settings);
+    const Analyzer::Result elseBlock =
+        forwardConditionSide(tok, end, std::move(elseValues), false, thenBlock, tokenList, errorLogger, settings);
+    return {{thenBlock, elseBlock}};
 }
 
 Analyzer::Result valueFlowGenericForward(Token* start, const ValuePtr<Analyzer>& a, const TokenList& tokenList, ErrorLogger& errorLogger, const Settings& settings)
