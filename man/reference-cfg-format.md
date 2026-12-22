@@ -536,6 +536,20 @@ Example:
 
 In the `unusedvar` checking the `foo` type will be checked. Warnings for `bar` type variables will be suppressed.
 
+The `returnByReference` check also supports type-specific suppression. For example,
+an implicitly shared type can be returned by value without copying its contents:
+
+    <type-checks>
+      <returnByReference>
+        <suppress>MySharedValue</suppress>
+      </returnByReference>
+    </type-checks>
+
+This suppresses `returnByReference` for members of type `MySharedValue` without
+disabling the check for other types. For templates, use the type name without
+template arguments, such as `MySharedContainer`. Use qualified names for types
+declared in a namespace, such as `MyNamespace::MySharedValue`.
+
 # `<define>`
 
 Libraries can be used to define preprocessor macros as well. For example:
