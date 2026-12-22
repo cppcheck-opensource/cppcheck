@@ -20,6 +20,8 @@
 
 #include "path.h"
 
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <iostream>
 #include <limits>
@@ -324,7 +326,31 @@ static unsigned int xmlTextAsBool(const tinyxml2::XMLElement* node, bool& error)
     return retval;
 }
 
+// The *_bit members are std::uint8_t and are computed as char_bit * sizeof, so a
+// product which does not fit is truncated - a width of 0 makes the shifts in
+// min_value()/max_value() undefined. getLimitsDefines() also evaluates
+// max_value(short_bit + 1)/max_value(int_bit + 1), where the parameter is a
+// std::uint8_t, so the maximum width itself has to be rejected as well.
+// The product is computed in 64 bits because size is only limited to UINT_MAX and
+// would overflow a 32 bit std::size_t.
+static bool bitWidthFits(unsigned int charBit, std::size_t size)
+{
+    return size != 0 && static_cast<std::uint64_t>(charBit) * size < std::numeric_limits<std::uint8_t>::max();
+}
+
+// The values are read into a copy of the platform and the copy is only assigned on
+// success, so a rejected file leaves the object untouched - gui/mainwindow.cpp ignores
+// the return value of loadFromFile() and would otherwise analyse with the bogus widths.
 bool Platform::loadFromXmlDocument(const tinyxml2::XMLDocument *doc)
+{
+    Platform platform(*this);
+    if (!platform.parseXmlDocument(doc))
+        return false;
+    *this = platform;
+    return true;
+}
+
+bool Platform::parseXmlDocument(const tinyxml2::XMLDocument *doc)
 {
     const tinyxml2::XMLElement * const rootnode = doc->FirstChildElement();
 
@@ -338,9 +364,15 @@ bool Platform::loadFromXmlDocument(const tinyxml2::XMLDocument *doc)
             const char * const str = xmlText(node, error);
             if (!error)
                 defaultSign = *str;
-        } else if (std::strcmp(name, "char_bit") == 0)
-            char_bit = xmlTextAsUInt(node, error);
-        else if (std::strcmp(name, "sizeof") == 0) {
+        } else if (std::strcmp(name, "char_bit") == 0) {
+            const unsigned int bits = xmlTextAsUInt(node, error);
+            // unsignedCharMax()/getLimitsDefines() pass char_bit + 1 to max_value(std::uint8_t),
+            // so the maximum value itself has to be rejected as well - it would wrap to 0 there.
+            if (bits == 0 || bits >= std::numeric_limits<std::uint8_t>::max())
+                error = true;
+            else
+                char_bit = bits;
+        } else if (std::strcmp(name, "sizeof") == 0) {
             for (const tinyxml2::XMLElement *sz = node->FirstChildElement(); sz; sz = sz->NextSiblingElement()) {
                 const char* szname = sz->Name();
                 if (std::strcmp(szname, "short") == 0)
@@ -371,6 +403,15 @@ bool Platform::loadFromXmlDocument(const tinyxml2::XMLDocument *doc)
             windows = xmlTextAsBool(node, error);
         }
     }
+    // a size of 0 or a bit width which does not fit in the *_bit members would be
+    // used as-is in the analysis, so reject the file instead
+    if (sizeof_bool == 0 || sizeof_pointer == 0 || sizeof_size_t == 0 || sizeof_wchar_t == 0 ||
+        !bitWidthFits(char_bit, sizeof_short) || !bitWidthFits(char_bit, sizeof_int) ||
+        !bitWidthFits(char_bit, sizeof_long) || !bitWidthFits(char_bit, sizeof_long_long) ||
+        !bitWidthFits(char_bit, sizeof_float) || !bitWidthFits(char_bit, sizeof_double) ||
+        !bitWidthFits(char_bit, sizeof_long_double))
+        error = true;
+
     calculateBitMembers();
     type = Type::File;
     return !error;

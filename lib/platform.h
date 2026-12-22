@@ -79,6 +79,9 @@ private:
     /** provides list of defines specified by the limit.h/climits includes */
     std::string getLimitsDefines(bool c99) const;
 
+    /** read platform from xml document into this object - the members are modified even if it fails */
+    bool parseXmlDocument(const tinyxml2::XMLDocument *doc);
+
 protected:
     /** load platform from xml document, primarily for testing */
     bool loadFromXmlDocument(const tinyxml2::XMLDocument *doc);
