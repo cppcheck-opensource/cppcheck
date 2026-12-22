@@ -1407,39 +1407,44 @@ Analyzer::Result valueFlowGenericForward(Token* start, const Token* end, const V
     return ft.updateAllPaths(start, end);
 }
 
-// Walk the values of one side of a condition statement. Returns what the walks found in the block
-// of that side: the walk of a known value, else of an impossible one.
-static Analyzer::Result forwardConditionSide(Token* tok,
-                                             const Token* end,
-                                             std::vector<ValuePtr<Analyzer>> values,
-                                             bool inThen,
-                                             const Analyzer::Result& otherBlock,
-                                             const TokenList& tokenList,
-                                             ErrorLogger& errorLogger,
-                                             const Settings& settings)
+// How much the walk of a value shows of what the block of its side does: a known value the most,
+// then an impossible one. A possible value does not hold on every path through the block.
+static int certainty(const Analyzer& a)
 {
+    if (a.isKnown())
+        return 2;
+    return a.isImpossible() ? 1 : 0;
+}
+
+// Walk the values that hold for one outcome of a condition. Returns what the walk of the most
+// certain value found in the block of that outcome.
+static Analyzer::Result forwardConditionValues(Token* tok,
+                                               const Token* end,
+                                               std::vector<ValuePtr<Analyzer>> values,
+                                               bool inThen,
+                                               const Analyzer::Result& otherBlock,
+                                               const TokenList& tokenList,
+                                               ErrorLogger& errorLogger,
+                                               const Settings& settings)
+{
+    const bool invalid = std::any_of(values.cbegin(), values.cend(), [](const ValuePtr<Analyzer>& a) {
+        return a->invalid();
+    });
+    const int best = std::accumulate(values.cbegin(), values.cend(), 0, [](int best, const ValuePtr<Analyzer>& a) {
+        return std::max(best, certainty(*a));
+    });
     Analyzer::Result block;
-    int best = 0;
-    bool invalid = false;
     for (ValuePtr<Analyzer>& a : values) {
-        if (a->invalid()) {
-            invalid = true;
+        if (a->invalid())
             continue;
-        }
-        // A possible value does not hold on every path through the block: its walk does not show
-        // what the other paths do
-        const int rank = a->isKnown() ? 2 : (a->isImpossible() ? 1 : 0);
+        const bool shows = best > 0 && certainty(*a) == best;
         ForwardTraversal ft{std::move(a), tokenList, errorLogger, settings};
         ft.markCondition(getCondTok(tok), inThen, otherBlock);
         ft.updateAllPaths(tok, end);
-        if (rank > best) {
+        if (shows)
             block = ft.startCondition.block;
-            best = rank;
-        }
     }
-    if (invalid)
-        block = Analyzer::Result{Analyzer::Action::None, Analyzer::Terminate::Bail};
-    return block;
+    return invalid ? Analyzer::Result{Analyzer::Action::None, Analyzer::Terminate::Bail} : block;
 }
 
 std::array<Analyzer::Result, 2> valueFlowGenericForwardCondition(Token* condTok,
@@ -1454,9 +1459,9 @@ std::array<Analyzer::Result, 2> valueFlowGenericForwardCondition(Token* condTok,
     assert(Token::Match(tok, "if|while|for ("));
     // The then values are walked first: nothing has walked the else block for them
     const Analyzer::Result thenBlock =
-        forwardConditionSide(tok, end, std::move(thenValues), true, Analyzer::Result{}, tokenList, errorLogger, settings);
+        forwardConditionValues(tok, end, std::move(thenValues), true, Analyzer::Result{}, tokenList, errorLogger, settings);
     const Analyzer::Result elseBlock =
-        forwardConditionSide(tok, end, std::move(elseValues), false, thenBlock, tokenList, errorLogger, settings);
+        forwardConditionValues(tok, end, std::move(elseValues), false, thenBlock, tokenList, errorLogger, settings);
     return {{thenBlock, elseBlock}};
 }
 
