@@ -4998,13 +4998,13 @@ bool Tokenizer::mapToExistingVarIds(const std::vector<std::pair<Token*, nonneg i
     std::unordered_map<nonneg int, nonneg int> varIds;
     std::unordered_map<nonneg int, nonneg int> newVarIds;
     for (const auto& existing : existingVarIds) {
-        const nonneg int newVarId = existing.first->varId();
+        const nonneg int passVarId = existing.first->varId();
         // no id in the complete pass: SymbolDatabase::fixVarId() gives ids to tokens that
         // setVarId() leaves without one, such a token keeps its id
-        if (newVarId == 0)
+        if (passVarId == 0)
             continue;
-        if (varIds.emplace(newVarId, existing.second).first->second != existing.second ||
-            newVarIds.emplace(existing.second, newVarId).first->second != newVarId)
+        if (varIds.emplace(passVarId, existing.second).first->second != existing.second ||
+            newVarIds.emplace(existing.second, passVarId).first->second != passVarId)
             return false;
     }
 
