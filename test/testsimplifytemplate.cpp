@@ -311,6 +311,7 @@ private:
         TEST_CASE(templateTypeDeduction16);          // template between two blocks of the same namespace
         TEST_CASE(templateTypeDeductionTokenTypes);  // standard types/keywords keep their token type
         TEST_CASE(templateTypeDeductionVarIds);      // several instantiations in one round get separate variable ids
+        TEST_CASE(templateTypeDeductionVarIdsFunctionType); // #15402 names in a function type in a template argument get no id
         TEST_CASE(templateTypeDeductionAccess);      // instantiated member templates get the access specifier in force
         TEST_CASE(templateTypeDeductionRedeclared);  // twice declared template: the surviving declaration stays valid
         TEST_CASE(templateTypeDeductionFullRebuild); // --template-full-rebuild gives the same result
@@ -7228,6 +7229,36 @@ private:
             "S f<S> ( S x@7 ) { S y@8 ; y@8 = x@7 ; return y@8 ; } "
             "int f<int> ( int x@9 ) { int y@10 ; y@10 = x@9 ; return y@10 ; } "
             "double f<double> ( double x@11 ) { double y@12 ; y@12 = x@11 ; return y@12 ; }";
+        ASSERT_EQUALS(expFullRebuild, tokVarId(code, dinit(CheckOptions, $.templateFullRebuild = true)));
+    }
+
+    void templateTypeDeductionVarIdsFunctionType()
+    { // #15402: the incremental setVarId() after the deduction gave the parameter names
+      // in the function type of the member f an id and used it for the parameters of
+      // create, as if they were members
+        const char code[] = "template <class T> T div(T a, T b) { return a / b; }\n"
+                            "int q(int a, int b) { return div(a, b); }\n"
+                            "struct W {\n"
+                            "    std::function<int(int& x, int& bind)> f;\n"
+                            "    int create(int& x, int& bind) const { return f(x, bind); }\n"
+                            "};";
+        const char exp[] =
+            "int div<int> ( int a@8 , int b@9 ) ; "
+            "int q ( int a@3 , int b@4 ) { return div<int> ( a@3 , b@4 ) ; } "
+            "struct W { "
+            "std :: function < int ( int & x , int & bind ) > f@5 ; "
+            "int create ( int & x@6 , int & bind@7 ) const { return f@5 ( x@6 , bind@7 ) ; } "
+            "} ; "
+            "int div<int> ( int a@10 , int b@11 ) { return a@10 / b@11 ; }";
+        ASSERT_EQUALS(exp, tokVarId(code));
+        const char expFullRebuild[] =
+            "int div<int> ( int a@1 , int b@2 ) ; "
+            "int q ( int a@3 , int b@4 ) { return div<int> ( a@3 , b@4 ) ; } "
+            "struct W { "
+            "std :: function < int ( int & x , int & bind ) > f@5 ; "
+            "int create ( int & x@6 , int & bind@7 ) const { return f@5 ( x@6 , bind@7 ) ; } "
+            "} ; "
+            "int div<int> ( int a@8 , int b@9 ) { return a@8 / b@9 ; }";
         ASSERT_EQUALS(expFullRebuild, tokVarId(code, dinit(CheckOptions, $.templateFullRebuild = true)));
     }
 
