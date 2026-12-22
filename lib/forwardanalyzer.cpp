@@ -135,7 +135,7 @@ namespace {
         RefThunk<const Settings> settings;
         Analyzer::Action actions;
         // What the path does with the value
-        enum class Mode : std::uint8_t {
+        enum class ValueMode : std::uint8_t {
             // Keeps it up to date and writes it to the tokens
             Write,
             // Keeps it up to date without writing it. An assignment is followed with the value it gives.
@@ -146,7 +146,7 @@ namespace {
             // Walks a block on a fork for what the block does to it and how the path stops
             Analyze
         };
-        Mode mode = Mode::Write;
+        ValueMode valueMode = ValueMode::Write;
         Analyzer::Terminate terminate = Analyzer::Terminate::None;
         std::vector<Token*> loopEnds;
         int branchCount = 0;
@@ -162,11 +162,11 @@ namespace {
         ConditionBlock::Effect otherBlock = ConditionBlock::Effect::Lowers;
 
         bool tracksValue() const {
-            return mode == Mode::Write || mode == Mode::Track;
+            return valueMode == ValueMode::Write || valueMode == ValueMode::Track;
         }
 
         Progress Break(Analyzer::Terminate t = Analyzer::Terminate::None) {
-            if (mode != Mode::Watch && t != Analyzer::Terminate::None)
+            if (valueMode != ValueMode::Watch && t != Analyzer::Terminate::None)
                 terminate = t;
             return Progress::Break;
         }
@@ -207,8 +207,8 @@ namespace {
         };
 
         bool stopUpdates() {
-            if (mode != Mode::Analyze)
-                mode = Mode::Watch;
+            if (valueMode != ValueMode::Analyze)
+                valueMode = ValueMode::Watch;
             return actions.isModified();
         }
 
@@ -364,7 +364,7 @@ namespace {
             actions |= action;
             if (!action.isNone() && tracksValue()) {
                 Analyzer::Action a = action;
-                if (mode == Mode::Track)
+                if (valueMode == ValueMode::Track)
                     a.set(Analyzer::Action::Read, false);
                 analyzer->update(tok, a, Analyzer::Direction::Forward);
             }
@@ -372,7 +372,7 @@ namespace {
                 return Break(Analyzer::Terminate::Inconclusive);
             if (action.isInvalid())
                 return Break(Analyzer::Terminate::Modified);
-            if (action.isWrite() && !action.isRead() && (mode != Mode::Track || action.isIncremental()))
+            if (action.isWrite() && !action.isRead() && (valueMode != ValueMode::Track || action.isIncremental()))
                 // Analysis of this write will continue separately
                 return Break(Analyzer::Terminate::Modified);
             return Progress::Continue;
@@ -443,7 +443,7 @@ namespace {
         ForwardTraversal fork(bool analyze = false) const {
             ForwardTraversal ft = *this;
             if (analyze)
-                ft.mode = Mode::Analyze;
+                ft.valueMode = ValueMode::Analyze;
             ft.actions = Analyzer::Action::None;
             ft.parted = Outcome{};
             return ft;
@@ -941,8 +941,8 @@ namespace {
             if (!onlyPath && !analyzer->lowerToPossible())
                 return Break(Analyzer::Terminate::Bail);
             // A path that stopped writing values at a condition in the block writes them again after it
-            if (mode == Mode::Watch && !actions.isModified())
-                mode = Mode::Write;
+            if (valueMode == ValueMode::Watch && !actions.isModified())
+                valueMode = ValueMode::Write;
             return Progress::Continue;
         }
 
@@ -967,7 +967,7 @@ namespace {
             if (analyzer && analyzer->invalid()) {
                 block.result = Analyzer::Result{Analyzer::Action::None, Analyzer::Terminate::Bail};
             } else if (analyzer) {
-                mode = Mode::Track;
+                valueMode = ValueMode::Track;
                 analyzer->updateState(blockEnd->link()->next());
                 const Progress p = updateRange(blockEnd->link()->next(), blockEnd, false);
                 const Outcome paths = outcome(p);
