@@ -172,8 +172,9 @@ void CheckSizeofImpl::checkSizeofForPointerSize()
             }
 
             if (tokByteSize) {
-                const Token * const paramsListEndTok = tokFunc->linkAt(1);
-                for (const Token* tok2 = tokByteSize; tok2 != paramsListEndTok; tok2 = tok2->next()) {
+                const Token * const nextArg = tokByteSize->nextArgument();
+                const Token * const argEndTok = nextArg ? nextArg->previous() : tokFunc->linkAt(1);
+                for (const Token* tok2 = tokByteSize; tok2 != argEndTok; tok2 = tok2->next()) {
                     if (Token::simpleMatch(tok2, "/ sizeof")) {
                         // Allow division with sizeof(char)
                         if (Token::simpleMatch(tok2->next(), "sizeof (")) {

@@ -773,6 +773,7 @@ private:
                                "  <memory>\n"
                                "    <alloc init=\"true\">new_strv</alloc>\n"
                                "    <alloc init=\"true\" buffer-size=\"calloc\">malloc_n</alloc>\n"
+                               "    <alloc init=\"true\" buffer-size=\"malloc:2\">pool_alloc</alloc>\n"
                                "    <dealloc>my_free</dealloc>\n"
                                "  </memory>\n"
                                "</def>";
@@ -789,6 +790,12 @@ private:
               "    y = malloc_n(n, 100 / sizeof(int));\n"
               "}\n", &s);
         ASSERT_EQUALS("[test.cpp:2:25]: (warning) Division by result of sizeof(). malloc_n() expects a size in bytes, did you intend to multiply instead? [sizeofDivisionMemfunc]\n", errout_str());
+
+        check("void f(int n) {\n" // only the second argument is a size in bytes
+              "    x = pool_alloc(n / sizeof(int), n, n / sizeof(int));\n"
+              "    y = pool_alloc(pool, n / sizeof(int), n);\n"
+              "}\n", &s);
+        ASSERT_EQUALS("[test.cpp:3:28]: (warning) Division by result of sizeof(). pool_alloc() expects a size in bytes, did you intend to multiply instead? [sizeofDivisionMemfunc]\n", errout_str());
     }
 
     void sizeofDivisionMemset() {
