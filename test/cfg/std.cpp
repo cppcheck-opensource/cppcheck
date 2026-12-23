@@ -106,6 +106,11 @@ void unreachableCode_std_terminate(int &x)
     x=42;
 }
 
+int missingReturn_std_rethrow_exception(const std::exception_ptr& p) // #15411
+{
+    std::rethrow_exception(p);
+}
+
 #ifdef __cpp_lib_unreachable
 void unreachableCode_std_unreachable(int &x)
 {
