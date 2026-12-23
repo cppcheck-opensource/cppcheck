@@ -215,6 +215,15 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
+        check("void f(const char* fmt, ...) {\n" // builtins
+              "    va_list ap;\n"
+              "    __builtin_memset(&ap, 0, sizeof(ap));\n"
+              "    __builtin_va_start(ap, fmt);\n"
+              "    vprintf(fmt, ap);\n"
+              "    __builtin_va_end(ap);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
         check("void f(const char* fmt, ...) {\n" // initialized but not started
               "    va_list ap = {0};\n"
               "    vprintf(fmt, ap);\n"

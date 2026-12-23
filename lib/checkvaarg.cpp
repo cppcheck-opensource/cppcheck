@@ -113,12 +113,12 @@ void CheckVaargImpl::va_list_usage()
             const Token* tok2 = findLambdaEndToken(tok);
             if (tok2)
                 tok = tok2;
-            if (Token::Match(tok, "va_start ( %varid%", var->declarationId())) {
+            if (Token::Match(tok, "va_start|__builtin_va_start ( %varid%", var->declarationId())) {
                 if (open)
                     va_start_subsequentCallsError(tok, var->name());
                 open = true;
                 tok = tok->linkAt(1);
-            } else if (Token::Match(tok, "va_end ( %varid%", var->declarationId())) {
+            } else if (Token::Match(tok, "va_end|__builtin_va_end ( %varid%", var->declarationId())) {
                 if (!open)
                     va_list_usedBeforeStartedError(tok, var->name());
                 open = false;
@@ -139,7 +139,7 @@ void CheckVaargImpl::va_list_usage()
             } else if (Token::Match(tok, "%varid% = {", var->declarationId())) {
                 // initialization before va_start()/va_copy(): va_list ap = {0};
                 tok = tok->linkAt(2);
-            } else if (Token::Match(tok, "memset ( &| %varid% ,", var->declarationId())) {
+            } else if (Token::Match(tok, "memset|__builtin_memset ( &| %varid% ,", var->declarationId())) {
                 // initialization before va_start()/va_copy(): memset(&ap, 0, sizeof(ap));
                 tok = tok->linkAt(1);
             } else if (Token::Match(tok, "throw|return"))
