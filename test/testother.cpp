@@ -322,6 +322,7 @@ private:
         TEST_CASE(shadowVariables);
         TEST_CASE(knownArgument);
         TEST_CASE(knownArgumentHiddenVariableExpression);
+        TEST_CASE(knownArgumentGeneric);
         TEST_CASE(knownArgumentTernaryOperator);
         TEST_CASE(checkComparePointers);
 
@@ -14065,6 +14066,16 @@ private:
                       "[test.cpp:5:18]: (style) Argument 'true||x' to function dostuff is always 1. Constant literal calculation disable/hide variable expression 'x'. [knownArgumentHiddenVariableExpression]\n"
                       "[test.cpp:6:15]: (style) Argument 'x*0' to function dostuff is always 0. Constant literal calculation disable/hide variable expression 'x'. [knownArgumentHiddenVariableExpression]\n"
                       "[test.cpp:7:15]: (style) Argument '0*x' to function dostuff is always 0. Constant literal calculation disable/hide variable expression 'x'. [knownArgumentHiddenVariableExpression]\n", errout_str());
+    }
+
+    void knownArgumentGeneric() { // #15410
+        check("int f(int n) {\n"
+              "    return _Generic(&n, int *: 5, default: 0);\n"
+              "}\n"
+              "int g(int n) {\n"
+              "    return _Generic(0 ? n : 1, int: 1, default: 2);\n"
+              "}\n", dinit(CheckOptions, $.cpp = false));
+        ASSERT_EQUALS("", errout_str());
     }
 
     void knownArgumentTernaryOperator() { // #10374

@@ -4396,7 +4396,7 @@ void CheckOtherImpl::checkKnownArgument()
                 continue;
             if (ftok->isCast())
                 continue;
-            if (Token::Match(ftok, "if|while|switch|sizeof"))
+            if (Token::Match(ftok, "if|while|switch|sizeof|_Generic"))
                 continue;
             if (tok == tok->astParent()->previous())
                 continue;
