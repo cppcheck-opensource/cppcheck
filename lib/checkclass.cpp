@@ -1817,8 +1817,19 @@ void CheckClassImpl::checkReturnPtrThis(const Scope *scope, const Function *func
             else
                 break;
         }
-        if (retExpr && retExpr->isUnaryOp("*") && Token::simpleMatch(retExpr->astOperand1(), "this"))
-            continue;
+        if (retExpr && retExpr->isUnaryOp("*")) {
+            const Token *ptrExpr = retExpr->astOperand1();
+            while (ptrExpr && ptrExpr->isCast()) {
+                if (Token::simpleMatch(ptrExpr->link()->previous(), "* )")) // (T*)x
+                    ptrExpr = ptrExpr->astOperand1();
+                else if (Token::simpleMatch(ptrExpr->tokAt(-2), "* > (")) // static_cast<T*>(x)
+                    ptrExpr = ptrExpr->astOperand2();
+                else
+                    break;
+            }
+            if (Token::simpleMatch(ptrExpr, "this"))
+                continue;
+        }
 
         std::string cast("( " + scope->className + " & )");
         if (Token::simpleMatch(tok->next(), cast.c_str(), cast.size()))

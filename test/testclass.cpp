@@ -1735,8 +1735,19 @@ private:
             "    int n;\n"
             "    V& operator=(const V& o) { n = o.n; return (V&)(*this); }\n"
             "    V& operator=(int i) { n = i; return static_cast<V&>(*this); }\n"
+            "    V& operator=(char c) { n = c; return *(V*)this; }\n"
+            "    V& operator=(long i) { n = i; return *static_cast<V*>(this); }\n"
             "};\n");
         ASSERT_EQUALS("", errout_str());
+
+        checkOpertorEqRetRefThis(
+            "struct V {\n"
+            "    int n;\n"
+            "    V& operator=(char c) { n = c; return *(V*)other; }\n"
+            "    V& operator=(long i) { n = i; return *static_cast<V*>(other); }\n"
+            "};\n");
+        ASSERT_EQUALS("[test.cpp:3:8]: (style) 'operator=' should return reference to 'this' instance. [operatorEqRetRefThis]\n"
+                      "[test.cpp:4:8]: (style) 'operator=' should return reference to 'this' instance. [operatorEqRetRefThis]\n", errout_str());
 
         checkOpertorEqRetRefThis(
             "struct V {\n"
