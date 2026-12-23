@@ -1744,9 +1744,13 @@ private:
             "    V& operator+=(int i) { n += i; return *this; }\n"
             "    V& operator=(V& o) { n = 0; return (o += 1); }\n"
             "    V& operator=(int i) { n = i; return (V&)(other); }\n"
+            "    V& operator=(char c) { n = c; return (V)(*this); }\n" // temporary copy
+            "    V& operator=(long i) { n = i; return static_cast<V>(*this); }\n" // temporary copy
             "};\n");
         ASSERT_EQUALS("[test.cpp:4:8]: (style) 'operator=' should return reference to 'this' instance. [operatorEqRetRefThis]\n"
-                      "[test.cpp:5:8]: (style) 'operator=' should return reference to 'this' instance. [operatorEqRetRefThis]\n", errout_str());
+                      "[test.cpp:5:8]: (style) 'operator=' should return reference to 'this' instance. [operatorEqRetRefThis]\n"
+                      "[test.cpp:6:8]: (style) 'operator=' should return reference to 'this' instance. [operatorEqRetRefThis]\n"
+                      "[test.cpp:7:8]: (style) 'operator=' should return reference to 'this' instance. [operatorEqRetRefThis]\n", errout_str());
     }
 
     // Check that operator Equal checks for assignment to self

@@ -1807,11 +1807,15 @@ void CheckClassImpl::checkReturnPtrThis(const Scope *scope, const Function *func
         foundReturn = true;
 
         const Token *retExpr = tok->astOperand1();
-        while (retExpr && (retExpr->isAssignmentOp() || retExpr->isCast())) {
-            if (retExpr->isCast() && retExpr->astOperand2()) // C++ cast
+        while (retExpr) {
+            if (retExpr->isAssignmentOp())
+                retExpr = retExpr->astOperand1();
+            else if (retExpr->isCast() && Token::simpleMatch(retExpr->link()->previous(), "& )")) // (T&)x
+                retExpr = retExpr->astOperand1();
+            else if (retExpr->isCast() && Token::simpleMatch(retExpr->tokAt(-2), "& > (")) // static_cast<T&>(x)
                 retExpr = retExpr->astOperand2();
             else
-                retExpr = retExpr->astOperand1();
+                break;
         }
         if (retExpr && retExpr->isUnaryOp("*") && Token::simpleMatch(retExpr->astOperand1(), "this"))
             continue;
