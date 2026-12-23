@@ -47,8 +47,8 @@
 #include <vector>
 
 namespace {
-    // A traversal walks one path through the code: the tracked value with the state assumed on the
-    // way. Where the paths part, another path is walked on a fork().
+    // Walks one path through the code. Where the paths part, another path is
+    // walked on a fork().
     struct ForwardTraversal {
         enum class Progress : std::uint8_t { Continue, Break, Skip };
         ForwardTraversal(ValuePtr<Analyzer> analyzer, const TokenList& tokenList, ErrorLogger& errorLogger, const Settings& settings)
@@ -71,8 +71,8 @@ namespace {
                 action |= a;
                 stops.push_back(t);
             }
-            // The paths that stopped in a block of the range stopped in the range. If another path
-            // covers the code they did not walk, only an escape or a changed value counts.
+            // covered: another path walks the code that these paths did not, so
+            // only an escape or a changed value counts
             void add(const Outcome& block, bool covered) {
                 action |= block.action;
                 for (Analyzer::Terminate t : block.stops) {
@@ -89,7 +89,6 @@ namespace {
             bool hasEscape() const {
                 return contains(stops, Analyzer::Terminate::Escape);
             }
-            // Every path that did not reach the end escaped
             bool onlyEscapes() const {
                 return std::all_of(stops.cbegin(), stops.cend(), [](Analyzer::Terminate t) {
                     return t == Analyzer::Terminate::Escape;
@@ -148,9 +147,10 @@ namespace {
         enum class StopMode : std::uint8_t {
             // How it stops counts for the result of the walk
             Report,
-            // As Report, but at an assignment it goes on as Track with the value that the assignment gives
+            // As Report, but at an assignment the path goes on as Track with
+            // the assigned value
             Follow,
-            // How it stops does not count: the path has given the value up at a condition
+            // How it stops does not count: the path has given the value up
             Ignore
         };
         StopMode stopMode = StopMode::Report;
@@ -161,16 +161,17 @@ namespace {
         int forkDepth = 0;
         // Total forks of the traversal (shared via the fork() copy); backstop past the depth bound.
         std::shared_ptr<int> forkBudget = std::make_shared<int>(0);
-        // The paths that parted from this one in the range being walked and do not go on with it
+        // The paths that parted from this one in the range being walked
         Outcome parted;
-        // The walk starts at an if or a loop with a value that holds on one side of its condition only
+        // The walk starts at an if or a loop, with a value that holds on one
+        // side of its condition
         struct StartCondition {
             const Token* condTok = nullptr;
-            // The value holds in the block that is entered when the condition is true
+            // The value holds where the condition is true
             bool then = false;
-            // What the walk of a value of the other side found in the block of that side
+            // What a walk of the other side found in its block
             Analyzer::Result otherBlock;
-            // What the walk found in the block of the value's side
+            // What this walk found in its own block
             Analyzer::Result block;
         };
         StartCondition startCondition;
@@ -194,11 +195,10 @@ namespace {
             bool escapeUnknown = false;
             // The path that walked the block is at its end
             bool reachesEnd = true;
-            // The traversal that walked the block
             ForwardTraversal* traversal = nullptr;
             // The condition that holds on it, if it is a fork
             const Token* condTok = nullptr;
-            // The paths that stopped in the block, if it was walked on a fork
+            // The paths that stopped in the block, if a fork walked it
             Outcome stoppedPaths;
             bool isEscape() const {
                 return escape || escapeUnknown;
@@ -220,7 +220,6 @@ namespace {
             }
         };
 
-        // A path that keeps the value up to date gives it up
         bool stopUpdates() {
             if (tracksValue()) {
                 valueMode = ValueMode::Watch;
@@ -241,7 +240,7 @@ namespace {
         std::pair<bool, bool> evalCond(const Token* tok, const Token* ctx = nullptr) const {
             if (!tok)
                 return std::make_pair(false, false);
-            // Where the walk starts, the condition has the outcome that its value holds for
+            // The start condition has the outcome that its value holds for
             if (!ctx && tok == startCondition.condTok)
                 return std::make_pair(startCondition.then, !startCondition.then);
             std::vector<MathLib::bigint> result = analyzer->evaluate(tok, ctx);
@@ -483,8 +482,8 @@ namespace {
             return (depthLimit < 0 || forkDepth < depthLimit) && (budgetLimit < 0 || *forkBudget < budgetLimit);
         }
 
-        // A value changed in one of the branches is only possible past them, on every path. False
-        // if it cannot be lowered.
+        // A value changed in one of the branches is only possible past them.
+        // False if it cannot be lowered.
         static bool lowerAfterBranches(Analyzer& a, const std::vector<Branch>& branches) {
             if (std::any_of(branches.cbegin(), branches.cend(), std::mem_fn(&Branch::isModified)) && !a.lowerToPossible())
                 return false;
@@ -551,8 +550,8 @@ namespace {
             return paths;
         }
 
-        // Walk a block on this traversal. The paths do not part for good inside it: each one would
-        // have to be followed past the block to the end of the range, which costs too much.
+        // Walk a block on this traversal, without splitting: each path would
+        // have to be followed past the block to the end of the range.
         Branch updateBranch(Token* endBlock, int depth)
         {
             const Analyzer::Action outerActions = actions;
@@ -570,17 +569,17 @@ namespace {
             branch.reachesEnd = paths.reached;
             if (paths.allEscape()) {
                 branch.escape = true;
-                // The paths can miss a way through the block: a call is taken to return what an
-                // earlier call of the same function returned. Unless the block structurally always
-                // escapes, it may fall through and change the value on the way.
+                // The walk can miss a path, e.g. it takes two calls of a
+                // function to return the same. So unless the block escapes by
+                // its structure, it may fall through and change the value.
                 bool structuralUnknown = false;
                 const bool structuralEscape = isEscapeScope(endBlock, structuralUnknown);
                 branch.escapeUnknown = !structuralEscape || structuralUnknown;
                 if (branch.escapeUnknown)
                     branch.action |= analyzeScope(endBlock);
             } else {
-                // Detect an escape the paths did not flag (e.g. an unknown noreturn call);
-                // escapeUnknown reports a possible (unknown) escape.
+                // An escape the paths did not find, e.g. an unknown noreturn
+                // call. escapeUnknown: the block may escape.
                 branch.escape = isEscapeScope(endBlock, branch.escapeUnknown);
                 if (paths.unwalked())
                     branch.action |= analyzeScope(endBlock);
@@ -588,10 +587,10 @@ namespace {
             return branch;
         }
 
-        // The condition was evaluated: walk the one block of the if that it selects
+        // The condition is decided: walk the block that it selects
         Progress updateSingleIfBranch(Token* endBlock, const Token* skippedBlock, const Token* condTok, int depth)
         {
-            // The walk starts at this if, and the value holds on the selected side only
+            // The walk starts at this if: the value holds on this side only
             const bool atStart = condTok == startCondition.condTok;
             // The condition is only "known" because of an earlier assumption, so the
             // skipped block could still modify the value -> lower to possible
@@ -599,8 +598,8 @@ namespace {
                 !analyzer->lowerToPossible())
                 return Break(Analyzer::Terminate::Bail);
             if (!endBlock) {
-                // Record the state past the skipped block, so that the conditions evaluated later do
-                // not each look for changes in it
+                // Record the state past the skipped block, so that later
+                // conditions do not each look for changes in it
                 if (skippedBlock->next())
                     analyzer->updateState(skippedBlock->next());
                 return atStart ? leaveStartCondition(skippedBlock) : Progress::Continue;
@@ -608,8 +607,8 @@ namespace {
             updateScopeState(endBlock);
             const Branch branch = updateBranch(endBlock, depth - 1);
             if (atStart) {
-                // For the values of the other side, a block that ends with the condition having
-                // their outcome is like a block that does not get to the code after it
+                // A block that ends with the condition having the outcome of
+                // the other side is an escape for the values of that side
                 const bool agrees = branch.reachesEnd && agreesWithOtherSide(endBlock);
                 startCondition.block = agrees ? Analyzer::Result{Analyzer::Action::None, Analyzer::Terminate::Escape}
                                                : blockResult(endBlock, branch.reachesEnd);
@@ -624,7 +623,6 @@ namespace {
             return atStart ? leaveStartCondition(skippedBlock) : Progress::Continue;
         }
 
-        // A path that parted from this one stops
         void stopFork(ForwardTraversal& ft, Analyzer::Terminate t = Analyzer::Terminate::None)
         {
             ft.Break(t);
@@ -640,7 +638,7 @@ namespace {
             parted = std::move(paths);
         }
 
-        // Walk a block on a fork of this traversal, on which the condition holds
+        // Walk a block on a fork, on which the condition holds
         Branch updateForkedBranch(ForwardTraversal& ft, const Token* condTok, Token* endBlock, bool split, int depth) const
         {
             ft.actions = actions;
@@ -652,10 +650,10 @@ namespace {
             Branch branch = ft.updateBranch(endBlock, depth);
             branch.traversal = &ft;
             branch.condTok = condTok;
-            // The branch limit counts the branches on the way past the block, as it does for this path
+            // The branches in the block do not count on the way past it
             ft.branchCount = branchCount;
-            // A fork that does not split uses up the fork limit as well. Otherwise the whole limit is
-            // left for the forks that walk to the end of the range, which are the expensive ones.
+            // A fork that does not split counts against the fork limit too,
+            // or the whole limit is left for the costly forks that do
             if (!split && branch.reachesEnd && canFork())
                 ++(*forkBudget);
             branch.stoppedPaths = std::move(ft.parted);
@@ -665,22 +663,21 @@ namespace {
             return branch;
         }
 
-        // Neither outcome of the condition is known: the then block is walked on a fork, the else
-        // block on this traversal.
+        // The condition is undecided: the then block is walked on a fork, the
+        // else block on this traversal
         Progress updateIfBranches(const Token* condTok, Token* thenEnd, Token* elseEnd, const Token* end, bool conditional, bool split, int depth)
         {
             Token* ifEnd = elseEnd ? elseEnd : thenEnd;
-            // The value only flows into the then block when the condition can split it; for an opaque
-            // or correlated condition (e.g. 'if (f(x))') it does not, so the fork is analyze-only: the
-            // block's effect is still tracked but nothing is reported in it.
+            // The value only flows into the then block when the condition can
+            // split it. For an opaque or correlated condition, e.g.
+            // 'if (f(x))', the fork only watches what the block does.
             ForwardTraversal ft = fork(!analyzer->updateScope(thenEnd, false));
             const Branch thenBranch = updateForkedBranch(ft, condTok, thenEnd, split, depth - 1);
 
-            // The condition is an assumption on this path if the then path drops the value. If the
-            // then path goes on past the if, the value is the same with and without it. Otherwise
-            // this path stands for the then path as well and records that the condition is false
-            // only if that holds on both (e.g. 'if (x > 5) x = 5;'). With an else block the state is
-            // recorded after it.
+            // If the then path drops the value, the condition is an assumption
+            // on this path. Otherwise it is only recorded as state: when the
+            // then path goes on by itself, or when the condition is false at
+            // its end as well, e.g. 'if (x > 5) x = 5;'.
             const unsigned int pending = elseEnd ? Analyzer::Assume::Pending : Analyzer::Assume::None;
             bool assumed = true;
             if (thenBranch.isDead())
@@ -697,17 +694,17 @@ namespace {
                 if (elseBranch.reachesEnd)
                     analyzer->updateState(elseEnd->previous());
             } else if (!assumed && ifEnd->next()) {
-                // An assumption records the state where the path goes on. Without one the state stays
-                // at an earlier token, and every condition evaluated later looks for changes from there.
+                // Without an assumption the state stays at an earlier token,
+                // and every later condition looks for changes from there
                 analyzer->updateState(ifEnd->next());
             }
             elseBranch.traversal = this;
             return continueAfterBranches({thenBranch, elseBranch}, conditional, ifEnd->next(), end, split, depth);
         }
 
-        // The blocks of a branching statement were walked, each on a fork or on this traversal.
-        // Decide which of the paths go on past the statement. split: every path goes on to the end
-        // of the range on its own. Otherwise one path goes on for all of them.
+        // The blocks of a branching statement were walked. Decide which paths
+        // go on past it. split: every path goes on by itself to the end of
+        // the range. Otherwise one path goes on for all of them.
         Progress continueAfterBranches(const std::vector<Branch>& branches, bool conditional, Token* next, const Token* end, bool split, int depth)
         {
             const Analyzer::Action action =
@@ -740,9 +737,9 @@ namespace {
                     continue;
                 ForwardTraversal& ft = *branch.traversal;
                 ft.actions |= action;
-                // With a split every fork goes on. Without one this path goes on for the forks,
-                // unless it stopped or has given the value up and the fork keeps it up to date:
-                // then the fork goes on in its place.
+                // Without a split a fork only goes on in place of this path:
+                // if this path stopped, or gave the value up and the fork
+                // still tracks it
                 const bool goesOn = split || stopped || (!tracksValue() && ft.tracksValue());
                 if (jumps) {
                     stopFork(ft, Analyzer::Terminate::Bail);
@@ -751,7 +748,7 @@ namespace {
                 } else if (goesOn && !lowerAfterBranches(*ft.analyzer, branches)) {
                     stopFork(ft);
                 } else if (goesOn) {
-                    // Anchor the state (and the block's assignments) at the block end
+                    // Record the state at the block end, with its assignments
                     ft.analyzer->assume(branch.condTok, true, Analyzer::Assume::Quiet | Analyzer::Assume::Absolute);
                     if (split)
                         parted.join(ft.updatePaths(next, end, depth - 1));
@@ -759,10 +756,11 @@ namespace {
                         successors.push_back(&ft);
                 }
             }
-            // Each fork holds its own condition, so one of several cannot go on for the others
+            // A fork holds its own condition: one of several cannot go on for
+            // the others
             const bool replaced = successors.size() == 1;
-            // A path that stopped in a block is covered only if a path goes on for it past the
-            // statement. Otherwise nothing walks the code that follows on its way.
+            // A path that stopped in a block is covered only if another path
+            // goes on past the statement and walks the code that follows
             const bool covered = !split && (replaced || !stopped);
             for (const Branch& branch : branches)
                 parted.add(branch.stoppedPaths, covered);
@@ -952,7 +950,7 @@ namespace {
             return updateAllPaths(endBlock->link(), endBlock, depth);
         }
 
-        // Walk this path and every path that parts from it to the end of the range
+        // Walk this path and every path that parts from it to the end
         Outcome updatePaths(Token* start, const Token* end, int depth)
         {
             return outcome(updateRange(start, end, true, depth));
@@ -963,9 +961,9 @@ namespace {
             return jointResult(updatePaths(start, end, depth), end);
         }
 
-        // The path leaves the statement that the walk started at. Its value holds on every path
-        // after the statement only when the other side does not get there and no path that parted
-        // from this one changed the value or was lost.
+        // The path leaves the start statement. Its value still holds on every
+        // path only if the other side does not get there and no path that
+        // parted from this one changed the value or was lost.
         Progress leaveStartCondition(const Token* otherEnd)
         {
             // The assignment that the walk followed is analyzed separately
@@ -981,7 +979,7 @@ namespace {
             if (stopMode == StopMode::Follow) {
                 stopMode = StopMode::Report;
             } else if (stopMode == StopMode::Ignore && !actions.isModified()) {
-                // A path that gave the value up at a condition in the block writes it again after the block
+                // A path that gave the value up in the block writes it again
                 valueMode = ValueMode::Write;
                 stopMode = StopMode::Report;
             }
@@ -992,13 +990,13 @@ namespace {
             return Token::simpleMatch(thenEnd, "} else {") ? thenEnd->linkAt(2) : nullptr;
         }
 
-        // What the walk found in the block that it just walked on this traversal
+        // The joint result of the block that was just walked
         Analyzer::Result blockResult(const Token* blockEnd, bool reachesEnd) const {
             return jointResult(outcome(reachesEnd ? Progress::Continue : Progress::Break), blockEnd);
         }
 
-        // At the end of the block of the value's side, the start condition has the outcome that it
-        // has on the path around the block
+        // At the end of its own block, the start condition has the outcome of
+        // the other side
         bool agreesWithOtherSide(const Token* blockEnd) const
         {
             if (!analyzer->isKnown() || !parted.onlyEscapes())
@@ -1007,13 +1005,15 @@ namespace {
             return check.first != check.second && check.first != startCondition.then;
         }
 
-        // What the block of the other side of the start condition does to the value after the statement
+        // What the block of the other side does to the value after the start
+        // statement
         enum class BlockEffect : std::uint8_t {
-            // Paths through the block get to the code after the statement: the value is possible there
+            // Paths through the block get past the statement: the value is
+            // possible there
             Lowers,
-            // No path through the block gets there with another value: the value holds as it is
+            // No path through the block gets there with another value
             Keeps,
-            // The block changes the value in a way that is not followed: nothing is known there
+            // The block changes the value in a way that is not followed
             Drops
         };
 
@@ -1024,8 +1024,8 @@ namespace {
             const bool escapes = r.terminate == Analyzer::Terminate::Escape;
             const bool changes = !escapes && r.action.isModified();
             if (!Token::simpleMatch(tok, "if")) {
-                // The loop is left where its condition is false, whatever the body does, unless
-                // a jump leaves it
+                // The loop is left where its condition is false, unless a
+                // jump leaves it
                 const bool jumps = hasJump(blockEnd);
                 const bool bails = !escapes && r.terminate != Analyzer::Terminate::None && r.terminate != Analyzer::Terminate::Modified;
                 if ((bails && jumps) || (changes && tok->str() == "for"))
@@ -1034,27 +1034,24 @@ namespace {
             }
             if (escapes)
                 return BlockEffect::Keeps;
-            // The walk decides for a block that changes the value
+            // What the walk found comes before the structure of the block
             if (changes || r.terminate != Analyzer::Terminate::None)
                 return BlockEffect::Drops;
             return isReturnScope(blockEnd, settings().library) ? BlockEffect::Keeps : BlockEffect::Lowers;
         }
 
-        // The walk is going to start at an if or a loop with a value that holds on one side of its
-        // condition only: in the block that is entered when the condition is true, or on the path
-        // that does not enter it. otherBlock: what the walk of a value of the other side found in
-        // the block of that side.
+        // The walk is going to start at the statement with this condition
         void markCondition(const Token* condTok, bool then, const Analyzer::Result& otherBlock)
         {
             startCondition.condTok = condTok;
             startCondition.then = then;
             startCondition.otherBlock = otherBlock;
-            // Until the value leaves the statement, an assignment is followed for what holds at the
-            // end of the block
+            // An assignment is followed to see what holds at the block end
             stopMode = StopMode::Follow;
         }
 
-        // The walk starts at this loop: the value holds in its body, or where the loop is left
+        // The walk starts at this loop: the value holds in its body, or where
+        // the loop is left
         Progress updateStartLoop(Token* endBlock, int depth)
         {
             if (!startCondition.then) {
@@ -1070,8 +1067,8 @@ namespace {
         }
 
         Analyzer::Result jointResult(const Outcome& paths, const Token* end) const {
-            // A path that stopped without an escape was not followed to one, but the code can show
-            // that there is no way to the end of the range
+            // A path that stopped was not followed to an escape, but the code
+            // can show that there is no way to the end of the range
             const bool escapes = paths.allEscape() ||
                                  (!paths.reached && paths.hasEscape() && isReturnScope(end, settings().library));
             return Analyzer::Result{paths.action, escapes ? Analyzer::Terminate::Escape : paths.worst()};
@@ -1079,10 +1076,10 @@ namespace {
 
         /**
          * Walk this path from start to end.
-         * @param split the paths may part for good at an undecided if: nothing goes on after the
-         *        range on this traversal. Otherwise one path has to stand for all of them at its end.
-         *        A path that writes no values stands for all of them as well: each path that parts
-         *        from it would be walked to the end of the range for the result alone.
+         * @param split the paths may part for good at an undecided if, as
+         *        nothing goes on after the range on this traversal. Otherwise
+         *        one path stands for all of them at its end, as does a path
+         *        that writes no values.
          * @throws InternalError thrown on cyclic analysis
          */
         Progress updateRange(Token* start, const Token* end, bool split, int depth = 20) {
@@ -1202,8 +1199,8 @@ namespace {
                 } else if (tok->isControlFlowKeyword() && Token::Match(tok, "if|while|for (") &&
                            Token::simpleMatch(tok->linkAt(1), ") {")) {
                     Token* condTok = getCondTok(tok);
-                    // The value of a walk that starts here holds after the condition, on one side of
-                    // it. The statement is where the value comes from, not a branch on its way.
+                    // The value of a walk that starts here holds after the
+                    // condition, and the statement is not a branch on its way
                     const bool atStart = condTok && condTok == startCondition.condTok;
                     if (!atStart && (settings().vfOptions.maxForwardBranches > 0) && (++branchCount > settings().vfOptions.maxForwardBranches)) {
                         // TODO: should be logged on function-level instead of file-level
@@ -1410,8 +1407,8 @@ Analyzer::Result valueFlowGenericForward(Token* start, const Token* end, const V
     return ft.updateAllPaths(start, end);
 }
 
-// How much the walk of a value shows of what the block of its side does: a known value the most,
-// then an impossible one. A possible value does not hold on every path through the block.
+// How much the walk of a value shows about its block. A possible value does
+// not hold on every path through it.
 static int certainty(const Analyzer& a)
 {
     if (a.isKnown())
@@ -1419,8 +1416,8 @@ static int certainty(const Analyzer& a)
     return a.isImpossible() ? 1 : 0;
 }
 
-// Walk the values that hold for one outcome of a condition. Returns what the walk of the most
-// certain value found in the block of that outcome.
+// Walk the values that hold for one outcome of a condition. Returns what the
+// walk of the most certain value found in the block of that outcome.
 static Analyzer::Result forwardConditionValues(Token* tok,
                                                const Token* end,
                                                std::vector<ValuePtr<Analyzer>> values,
@@ -1460,7 +1457,7 @@ std::array<Analyzer::Result, 2> valueFlowGenericForwardCondition(Token* condTok,
 {
     Token* tok = condTok->astTop()->previous();
     assert(Token::Match(tok, "if|while|for ("));
-    // The then values are walked first: nothing has walked the else block for them
+    // The then values go first, so there is no walk of the else block for them
     const Analyzer::Result thenBlock =
         forwardConditionValues(tok, end, std::move(thenValues), true, Analyzer::Result{}, tokenList, errorLogger, settings);
     const Analyzer::Result elseBlock =

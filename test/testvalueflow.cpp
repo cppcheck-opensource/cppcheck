@@ -4153,7 +4153,7 @@ private:
                "}\n";
         ASSERT_EQUALS(false, testValueOfX(code, 9U, 0));
 
-        // w is set in a loop, where the paths do not part: the condition on w is undecided
+        // w is set in a loop without a split: the condition on w is undecided
         code = "bool g();\n"
                "int f(int x, int n) {\n"
                "    if (x == 0) {\n"
@@ -4179,8 +4179,8 @@ private:
                "}\n";
         ASSERT_EQUALS(false, testValueOfX(code, 9U, 0));
 
-        // one path through the loop body stops at the switch: x is still known after the loop,
-        // which is only left when the condition is false
+        // one path through the loop body stops at the switch: x is still known
+        // after the loop, which is only left when the condition is false
         code = "bool g();\n"
                "void use(int);\n"
                "int f(int x, int n) {\n"
@@ -4766,7 +4766,7 @@ private:
         ASSERT_EQUALS(true, testValueOfX(code, 4U, 1));
         ASSERT_EQUALS(false, testValueOfX(code, 5U, 1));
 
-        // inside a block one path goes on past the if: the then path, as the else path stopped
+        // in a block the then path goes on past the if: the else path stopped
         code = "void f(int n, bool d) {\n"
                "    int x = 1;\n"
                "    if (d) {\n"
@@ -4929,7 +4929,7 @@ private:
         ASSERT_EQUALS(true, testValueOfX(code, 5U, 5));
         ASSERT_EQUALS(false, testValueOfX(code, 6U, 5));
 
-        // no fork: the then block makes the condition false, so it is false on both outcomes
+        // no fork: the then block makes the condition false on both outcomes
         /*const*/ Settings s(settings);
         s.vfOptions.maxForwardConditionForkDepth = 0;
         code = "void f(int n) {\n"
@@ -4941,7 +4941,7 @@ private:
         ASSERT_EQUALS(false, testValueOfX(code, 4U, 1, &s));
         ASSERT_EQUALS(true, testValueOfX(code, 5U, 1, &s));
 
-        // no fork: a condition that is false on one outcome only is not recorded
+        // no fork: a condition that is false on one outcome is not recorded
         code = "bool g();\n"
                "void f() {\n"
                "    int x = 1;\n"
@@ -4951,8 +4951,8 @@ private:
                "}\n";
         ASSERT_EQUALS(true, testValueOfX(code, 6U, 1, &s));
 
-        // the path through 'if (c)' stops at the branch limit and the other path returns, so no
-        // path walks 'x = 5'
+        // the path through 'if (c)' stops at the branch limit and the other
+        // path returns, so no path walks 'x = 5'
         const Settings normal = settingsBuilder(settings).checkLevel(Settings::CheckLevel::normal).build();
         code = "void use();\n"
                "void f(bool o, bool c, bool d1, bool d2, bool d3, bool d4) {\n"

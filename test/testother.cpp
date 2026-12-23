@@ -957,7 +957,7 @@ private:
         ASSERT_EQUALS("[test.cpp:4:11] -> [test.cpp:14:15]: (warning) Either the condition 'a==0' is redundant or there is division by zero at line 14. [zerodivcond]\n",
                       errout_str());
 
-        // #15264 - the second call of g() does not have to return what the first call returned
+        // #15264 - the second call of g() can return another value
         check("bool g();\n"
               "int f(int a) {\n"
               "    if (a == 0) {\n"
@@ -1091,7 +1091,7 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
-        check("void log();\n" // a possible value is written after a block that has a condition in it
+        check("void log();\n" // a possible value is written after the block
               "int f(int x, bool c) {\n"
               "    if (x <= 0) {\n"
               "        if (c)\n"

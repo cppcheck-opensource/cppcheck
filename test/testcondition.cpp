@@ -5029,7 +5029,7 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
-        check("bool g();\n" // the path is split inside a block that is always entered
+        check("bool g();\n" // the path splits in a block that is always entered
               "void use();\n"
               "void f(bool a, bool b) {\n"
               "    if (a) {\n"
@@ -5111,7 +5111,7 @@ private:
         ASSERT_EQUALS("[test.cpp:4:11] -> [test.cpp:9:11]: (style) Condition 'x==0' is always false [knownConditionTrueFalse]\n",
                       errout_str());
 
-        check("bool g();\n" // the path that does not return assigns x: the block is not dead
+        check("bool g();\n" // the path that does not return assigns x
               "int h();\n"
               "void use(int);\n"
               "void f(int x) {\n"
@@ -5144,7 +5144,7 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
-        check("bool g();\n" // every path that leaves the block has a value that is not 0
+        check("bool g();\n" // x is not 0 on every path that leaves the block
               "void use(int);\n"
               "void f(int x) {\n"
               "    if (x == 0) {\n"
@@ -5221,7 +5221,7 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
-        check("bool g();\n" // the path that leaves the else block assigns x afterwards
+        check("bool g();\n" // the path out of the else block assigns x later
               "bool c();\n"
               "int h();\n"
               "void use(int);\n"
@@ -5266,7 +5266,7 @@ private:
         ASSERT_EQUALS("[test.cpp:5:11] -> [test.cpp:6:15]: (warning) Identical inner 'if' condition is always true. [identicalInnerCondition]\n",
                       errout_str());
 
-        check("bool g();\n" // #15264 - the split is in the then block of another unknown condition
+        check("bool g();\n" // #15264 - the split is in another then block
               "bool h();\n"
               "void use();\n"
               "void f(bool a, bool b) {\n"
@@ -5303,7 +5303,7 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
-        check("bool g();\n" // the path that leaves the else block assigns x in a later block
+        check("bool g();\n" // the else path assigns x in a later block
               "bool c();\n"
               "void use();\n"
               "void f(int x) {\n"
@@ -5324,7 +5324,7 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
-        check("bool g();\n" // the path that leaves the loop assigns x in a later block
+        check("bool g();\n" // the path out of the loop assigns x in a block
               "void use();\n"
               "void f(int x, bool c) {\n"
               "    if (x == 0) {\n"
@@ -5343,7 +5343,7 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
-        check("bool g();\n" // no values are written past 'if (c)': one path stands for both outcomes
+        check("bool g();\n" // past 'if (c)' one path stands for both outcomes
               "void use();\n"
               "void f(int x, bool c) {\n"
               "    if (x == 0) {\n"
@@ -5365,7 +5365,7 @@ private:
         ASSERT_EQUALS("", errout_str());
 
         {
-            // Without splitting, the path past 'if (g())' stands for both outcomes
+            // No split: the path past 'if (g())' stands for both outcomes
             /*const*/ Settings s = settings0;
             s.vfOptions.maxForwardConditionForkDepth = 0;
             check("bool g();\n"

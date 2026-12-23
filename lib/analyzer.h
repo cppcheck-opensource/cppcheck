@@ -194,11 +194,9 @@ struct Analyzer {
     virtual bool invalid() const {
         return false;
     }
-    /// If the value is known
     virtual bool isKnown() const {
         return false;
     }
-    /// If the value is impossible
     virtual bool isImpossible() const {
         return false;
     }

@@ -4886,8 +4886,8 @@ struct ConditionHandler {
                 if (allowKnown)
                     valueFlowSetConditionToKnown(condTok, elseValues, false);
             } else {
-                // The values on the path that does not enter the block, as far as the condition
-                // decides them. They are lowered after the statement unless the block is dead.
+                // If the whole condition is false, a part of a && is not
+                // decided: its else values are only possible
                 const Token* parent = condTok->astParent();
                 while (Token::simpleMatch(parent, "!"))
                     parent = parent->astParent();
@@ -4912,8 +4912,8 @@ struct ConditionHandler {
             const bool isIf = Token::simpleMatch(top->previous(), "if (");
             const bool isWhile = Token::simpleMatch(top->previous(), "while (");
             Token* thenEnd = startTokens[0]->link();
-            // The block always leaves an enclosing loop or goes on with its next iteration: the
-            // values of the path around it are walked to the end of the loop body first
+            // The block always leaves an enclosing loop or goes on with its
+            // next iteration: the else values are walked to the loop end first
             const Scope* loopScope = nullptr;
             if (!startTokens[1] && isBreakOrContinueScope(thenEnd) && (isIf || !isBreakScope(thenEnd)))
                 loopScope = getLoopScope(cond.vartok);
@@ -4952,8 +4952,8 @@ struct ConditionHandler {
             }
             if (!loopScope)
                 return;
-            // The values hold to the end of the loop body and in the condition of a do while loop.
-            // After that they are possible.
+            // The values hold to the end of the loop body and in the condition
+            // of a do while loop. After that they are possible.
             if (std::any_of(elseValues.cbegin(), elseValues.cend(), [](const ValueFlow::Value& v) {
                 return v.isKnown() || v.isImpossible();
             })) {

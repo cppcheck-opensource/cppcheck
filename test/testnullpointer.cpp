@@ -3389,7 +3389,7 @@ private:
         ASSERT_EQUALS("[test.cpp:2:47]: (warning) Possible null pointer dereference: p [nullPointer]\n", errout_str());
     }
 
-    void nullpointer117() { // #15264 - only the path that skips 'w = true' returns
+    void nullpointer117() { // #15264 - the path that skips 'w = true' returns
         check("bool g();\n"
               "void use(int);\n"
               "void f(const int *p) {\n"
@@ -3423,7 +3423,7 @@ private:
         ASSERT_EQUALS("[test.cpp:4:9] -> [test.cpp:14:10]: (warning) Either the condition '!p' is redundant or there is possible null pointer dereference: p. [nullPointerRedundantCheck]\n",
                       errout_str());
 
-        check("bool g();\n" // the path that sets w assigns p, the other path keeps it
+        check("bool g();\n" // only the path that sets w assigns p
               "void use(int);\n"
               "void f(const int *p, const int *q) {\n"
               "    if (!p) {\n"
@@ -3471,7 +3471,7 @@ private:
         ASSERT_EQUALS("[test.cpp:4:9] -> [test.cpp:13:10]: (warning) Either the condition '!p' is redundant or there is possible null pointer dereference: p. [nullPointerRedundantCheck]\n",
                       errout_str());
 
-        check("bool g();\n" // no values are written past 'if (c)', the paths do not part there
+        check("bool g();\n" // no values are written past 'if (c)' in the block
               "void use(int);\n"
               "void f(const int *p, const int *q, bool c, bool d) {\n"
               "    if (!p) {\n"
@@ -3487,7 +3487,7 @@ private:
         ASSERT_EQUALS("[test.cpp:4:9] -> [test.cpp:12:10]: (warning) Either the condition '!p' is redundant or there is possible null pointer dereference: p. [nullPointerRedundantCheck]\n",
                       errout_str());
 
-        check("void use(int);\n" // p is only possibly null in the block, and w may depend on it
+        check("void use(int);\n" // p is possibly null and w may depend on it
               "void f(const int *p, const int *q, bool b, bool w) {\n"
               "    if (!p || b) {\n"
               "        if (w)\n"

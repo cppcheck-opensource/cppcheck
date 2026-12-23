@@ -40,13 +40,13 @@ Analyzer::Result valueFlowGenericForward(Token* start,
 Analyzer::Result valueFlowGenericForward(Token* start, const ValuePtr<Analyzer>& a, const TokenList& tokenList, ErrorLogger& errorLogger, const Settings& settings);
 
 /**
- * Walk from an if, while or for statement with the values that follow from its condition, each
- * with its own analyzer. For each value the condition has the outcome of its side: the value is
- * walked through the block of that side and on after the statement.
- * @param condTok the part of the condition of the statement that the values come from
- * @param thenValues the values that hold in the block that is entered when the condition is true
- * @param elseValues the values that hold on the path that does not enter it
- * @return what the walks found in the then block [0] and in the else block [1]
+ * Walk from an if, while or for statement with the values that follow from
+ * its condition. Each value is walked through the block of its side and on
+ * after the statement.
+ * @param condTok the part of the condition that the values come from
+ * @param thenValues the values that hold where the condition is true
+ * @param elseValues the values that hold where it is false
+ * @return what the walks found in the then block [0] and the else block [1]
  */
 std::array<Analyzer::Result, 2> valueFlowGenericForwardCondition(Token* condTok,
                                                                  const Token* end,
