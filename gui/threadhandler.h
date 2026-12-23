@@ -165,6 +165,7 @@ public:
      * changed.
      */
     std::list<FileWithDetails> getReCheckFiles(bool all) const;
+    QStringList getModifiedFiles(QStringList& total_list) const;
 
     /**
      * @brief Get start time of last check

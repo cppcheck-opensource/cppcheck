@@ -260,7 +260,13 @@ private:
          * Everything is analyzed. The analyzer information in the build directory is kept,
          * except for the selected files, so the unchanged files are not analyzed again.
          */
-        Cached
+        Cached,
+        Modified
+    };
+
+    struct RecheckData {
+        Recheck type = Recheck::None;
+        QStringList recheck_files;
     };
 
     bool isCppcheckPremium() const;
@@ -280,11 +286,11 @@ private:
     /**
      * @brief Analyze the project.
      * @param projectFile Pointer to the project to analyze.
-     * @param selectedFiles files to recheck, empty => check all files
+     * @param recheckData files and type to recheck, empty => check all files
      * @param checkLib Flag to indicate if the library should be checked.
      * @param checkConfig Flag to indicate if the configuration should be checked.
      */
-    void analyzeProject(const ProjectFile *projectFile, const QStringList& selectedFiles, bool checkLib = false, bool checkConfig = false);
+    void analyzeProject(const ProjectFile *projectFile, const RecheckData& recheckData = {Recheck::None, QStringList()}, bool checkLib = false, bool checkConfig = false);
 
     /**
      * @brief Set current language
@@ -322,10 +328,10 @@ private:
      * @param p imported project
      * @param checkLib Flag to indicate if library should be checked
      * @param checkConfig Flag to indicate if the configuration should be checked.
-     * @param selectedFiles Files selected for a recheck
+     * @param recheckFiles Files for a recheck
      * @param recheck How the selected files are rechecked
      */
-    void doAnalyzeProject(ImportProject p, bool checkLib = false, bool checkConfig = false, const QStringList& selectedFiles = QStringList(), Recheck recheck = Recheck::None);
+    void doAnalyzeProject(ImportProject p, bool checkLib = false, bool checkConfig = false, const QStringList& recheckFiles = QStringList(), Recheck recheck = Recheck::None);
 
     /**
      * @brief Analyze all files specified in parameter files
@@ -333,18 +339,18 @@ private:
      * @param files List of files and/or directories to analyze
      * @param checkLib Flag to indicate if library should be checked
      * @param checkConfig Flag to indicate if the configuration should be checked.
-     * @param selectedFiles Files selected for a recheck
+     * @param recheckFiles Files for a recheck
      * @param recheck How the selected files are rechecked
      */
-    void doAnalyzeFiles(const QStringList &files, bool checkLib = false, bool checkConfig = false, const QStringList& selectedFiles = QStringList(), Recheck recheck = Recheck::None);
+    void doAnalyzeFiles(const QStringList &files, bool checkLib = false, bool checkConfig = false, const QStringList& recheckFiles = QStringList(), Recheck recheck = Recheck::None);
 
     /**
      * @brief Clear the results that a new analysis replaces
      * @param buildDir Build directory of the analysis
-     * @param selectedFiles Files selected for a recheck
+     * @param recheckFiles Files for a recheck
      * @param recheck How the selected files are rechecked
      */
-    void clearResultsForAnalysis(const std::string& buildDir, const QStringList& selectedFiles, Recheck recheck);
+    void clearResultsForAnalysis(const std::string& buildDir, const QStringList& recheckFiles, Recheck recheck);
 
     /**
      * @brief Get our default cppcheck settings and read project file.
