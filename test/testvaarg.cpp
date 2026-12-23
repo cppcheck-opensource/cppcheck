@@ -181,6 +181,37 @@ private:
     }
 
     void va_list_usedBeforeStarted() {
+        check("void f(const char* fmt, va_list ap) {\n" // #15412
+              "    va_list c;\n"
+              "    __va_copy(c, ap);\n"
+              "    vprintf(fmt, c);\n"
+              "    va_end(c);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(const char* fmt, ...) {\n"
+              "    va_list ap = {0};\n"
+              "    va_start(ap, fmt);\n"
+              "    vprintf(fmt, ap);\n"
+              "    va_end(ap);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(const char* fmt, ...) {\n"
+              "    va_list ap;\n"
+              "    memset(&ap, 0, sizeof(ap));\n"
+              "    va_start(ap, fmt);\n"
+              "    vprintf(fmt, ap);\n"
+              "    va_end(ap);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(const char* fmt, ...) {\n" // initialized but not started
+              "    va_list ap = {0};\n"
+              "    vprintf(fmt, ap);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:3:18]: (error) va_list 'ap' used before va_start() was called. [va_list_usedBeforeStarted]\n", errout_str());
+
         check("void Format(char* szFormat, char (*szBuffer)[_Size], ...) {\n"
               "    va_list arg_ptr;\n"
               "    return va_arg(arg_ptr, float);\n"

@@ -123,7 +123,7 @@ void CheckVaargImpl::va_list_usage()
                     va_list_usedBeforeStartedError(tok, var->name());
                 open = false;
                 tok = tok->linkAt(1);
-            } else if (Token::simpleMatch(tok, "va_copy (")) {
+            } else if (Token::Match(tok, "va_copy|__va_copy|__builtin_va_copy (")) {
                 bool nopen = open;
                 if (tok->linkAt(1)->previous()->varId() == var->declarationId()) { // Source
                     if (!open)
@@ -135,6 +135,12 @@ void CheckVaargImpl::va_list_usage()
                     nopen = true;
                 }
                 open = nopen;
+                tok = tok->linkAt(1);
+            } else if (Token::Match(tok, "%varid% = {", var->declarationId())) {
+                // initialization before va_start()/va_copy(): va_list ap = {0};
+                tok = tok->linkAt(2);
+            } else if (Token::Match(tok, "memset ( & %varid% ,", var->declarationId())) {
+                // initialization before va_start()/va_copy(): memset(&ap, 0, sizeof(ap));
                 tok = tok->linkAt(1);
             } else if (Token::Match(tok, "throw|return"))
                 exitOnEndOfStatement = true;
