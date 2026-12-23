@@ -206,6 +206,15 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
+        check("void f(const char* fmt, ...) {\n" // va_list can be an array type
+              "    va_list ap;\n"
+              "    memset(ap, 0, sizeof(ap));\n"
+              "    va_start(ap, fmt);\n"
+              "    vprintf(fmt, ap);\n"
+              "    va_end(ap);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
         check("void f(const char* fmt, ...) {\n" // initialized but not started
               "    va_list ap = {0};\n"
               "    vprintf(fmt, ap);\n"

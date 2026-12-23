@@ -139,7 +139,7 @@ void CheckVaargImpl::va_list_usage()
             } else if (Token::Match(tok, "%varid% = {", var->declarationId())) {
                 // initialization before va_start()/va_copy(): va_list ap = {0};
                 tok = tok->linkAt(2);
-            } else if (Token::Match(tok, "memset ( & %varid% ,", var->declarationId())) {
+            } else if (Token::Match(tok, "memset ( &| %varid% ,", var->declarationId())) {
                 // initialization before va_start()/va_copy(): memset(&ap, 0, sizeof(ap));
                 tok = tok->linkAt(1);
             } else if (Token::Match(tok, "throw|return"))
