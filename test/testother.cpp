@@ -14973,6 +14973,22 @@ private:
         ASSERT_EQUALS("[test.cpp:3:3]: (warning) The loop variable 'i' is not updated in this for-loop, so the loop might never terminate. [missingForLoopIncrement]\n"
                       "[test.cpp:7:3]: (warning) The loop variable 'i' is not updated in this for-loop, so the loop might never terminate. [missingForLoopIncrement]\n",
                       errout_str());
+
+        // Inline asm in the body may update the loop variable — OK
+        check("void f() {\n"
+              "  for (int i = 0; i < 10;) {\n"
+              "    asm(\"\" : \"+r\"(i));\n"
+              "  }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // __builtin_unreachable in the body — OK
+        check("void f() {\n"
+              "  for (int i = 0; i < 10;) {\n"
+              "    __builtin_unreachable();\n"
+              "  }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 };
 

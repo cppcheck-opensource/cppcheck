@@ -4937,9 +4937,11 @@ static bool stepMayUpdateVar(const Token* stepTok, const Token* loopVarTok, cons
     if (findExpressionChanged(loopVarTok, stepStart, stepEnd, settings))
         return true;
 
-    // Opaque call/lambda in the step may update the variable in ways we do not see
+    // Opaque call/lambda/asm in the step may update the variable in ways we do not see
     if (findAstNode(stepTok, [](const Token* tok) {
         if (findLambdaEndToken(tok))
+            return true;
+        if (tok->str() == "asm")
             return true;
         return tok->isName() && Token::simpleMatch(tok->next(), "(") && !tok->isKeyword();
     }))
@@ -4963,8 +4965,14 @@ static bool hasForLoopExit(const Scope& scope, const Library& library)
         }
         if (!tok->isName())
             continue;
+        // Inline asm is opaque and may update the loop variable
+        if (tok->str() == "asm")
+            return true;
         // exit/abort/longjmp/[[noreturn]] and similar
         if (isEscapeFunction(tok, library))
+            return true;
+        // Builtins that never return even when gnu.cfg is not loaded
+        if (Token::Match(tok, "__builtin_unreachable|__builtin_trap ("))
             return true;
         if (!tok->isKeyword())
             continue;
