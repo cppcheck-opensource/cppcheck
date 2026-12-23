@@ -976,6 +976,8 @@ namespace {
                                   parted.onlyEscapes();
             if (!onlyPath && !analyzer->lowerToPossible())
                 return Break(Analyzer::Terminate::Bail);
+            // When a loop brings the walk back, the statement is like any other
+            startCondition.condTok = nullptr;
             if (stopMode == StopMode::Follow) {
                 stopMode = StopMode::Report;
             } else if (stopMode == StopMode::Ignore && !actions.isModified()) {

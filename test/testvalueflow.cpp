@@ -4192,6 +4192,26 @@ private:
                "    return x;\n"
                "}\n";
         ASSERT_EQUALS(true, testValueOfXKnown(code, 9U, 0));
+
+        // the loop brings the walk back to the if: the then block does not
+        // change x
+        bailout("void f(int x, int y) {\n"
+                "    for (int i = 0; i < 3; i++) {\n"
+                "        if (x == 0 && y) {\n"
+                "            a = 1;\n"
+                "        } else {\n"
+                "            x = g();\n"
+                "        }\n"
+                "        b = x;\n"
+                "    }\n"
+                "}\n");
+        ASSERT_EQUALS_WITHOUT_LINENUMBERS(
+            "[test.cpp:4:13]: (debug) valueFlowConditionExpressions bailout: Skipping function due to incomplete variable a [valueFlowBailoutIncompleteVar]\n"
+            "[test.cpp:7:9]: (debug) valueflow.cpp::(valueFlow) bailout: valueFlowAfterCondition: bailing in conditional block [valueFlowBailout]\n"
+            "[test.cpp:5:9]: (debug) valueflow.cpp::(valueFlow) bailout: valueFlowAfterCondition: bailing in conditional block [valueFlowBailout]\n"
+            "[test.cpp:7:9]: (debug) valueflow.cpp::(valueFlow) bailout: valueFlowAfterCondition: bailing in conditional block [valueFlowBailout]\n" // duplicate
+            "[test.cpp:5:9]: (debug) valueflow.cpp::(valueFlow) bailout: valueFlowAfterCondition: bailing in conditional block [valueFlowBailout]\n", // duplicate
+            errout_str());
     }
 
     void valueFlowAfterConditionTernary()
