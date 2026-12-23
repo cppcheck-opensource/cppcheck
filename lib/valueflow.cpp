@@ -4496,33 +4496,6 @@ struct ConditionHandler {
         return valueFlowForwardRecursive(top, exprTok, values, tokenlist, errorLogger, settings, loc);
     }
 
-    // The values on the path past a block that leaves a loop, or goes on with its next iteration,
-    // hold to the end of the loop body and in the condition of a do while loop. After that they
-    // are possible.
-    void forwardPastLoopExit(Token* after,
-                             const Scope* loopScope,
-                             const Token* end,
-                             const Token* exprTok,
-                             std::list<ValueFlow::Value> values,
-                             TokenList& tokenlist,
-                             ErrorLogger& errorLogger,
-                             const Settings& settings) const
-    {
-        if (std::any_of(values.cbegin(), values.cend(), [](const ValueFlow::Value& v) {
-            return v.isKnown() || v.isImpossible();
-        })) {
-            const Analyzer::Result r = forward(after, loopScope->bodyEnd, exprTok, values, tokenlist, errorLogger, settings);
-            if (r.terminate != Analyzer::Terminate::None || r.action.isModified())
-                return;
-            if (Token::simpleMatch(loopScope->bodyEnd, "} while (")) {
-                auto* start = const_cast<Token*>(loopScope->bodyEnd->tokAt(2));
-                forward(start, start->link(), exprTok, values, tokenlist, errorLogger, settings);
-            }
-            lowerToPossible(values);
-        }
-        forward(after, end, exprTok, values, tokenlist, errorLogger, settings);
-    }
-
     virtual void reverse(Token* start,
                          const Token* endToken,
                          const Token* exprTok,
@@ -4959,26 +4932,41 @@ struct ConditionHandler {
                                                                                              tokenlist,
                                                                                              errorLogger,
                                                                                              settings);
-            if (loopScope)
-                forwardPastLoopExit(thenEnd, loopScope, end, cond.vartok, std::move(elseValues), tokenlist, errorLogger, settings);
-            if (!settings.debugwarnings)
-                return;
-            for (int i : {1, 0}) {
-                const Analyzer::Result& r = results[i];
-                if (!startTokens[i] || r.terminate == Analyzer::Terminate::Escape)
-                    continue;
-                if (r.action.isModified() && !isWhile)
-                    bailout(tokenlist,
-                            errorLogger,
-                            startTokens[i]->link(),
-                            "valueFlowAfterCondition: " + cond.vartok->expressionString() +
-                            " is changed in conditional block");
-                else if (!r.action.isModified() && r.terminate != Analyzer::Terminate::None)
-                    bailout(tokenlist,
-                            errorLogger,
-                            startTokens[i]->link(),
-                            "valueFlowAfterCondition: bailing in conditional block");
+            if (settings.debugwarnings) {
+                for (int i : {1, 0}) {
+                    const Analyzer::Result& r = results[i];
+                    if (!startTokens[i] || r.terminate == Analyzer::Terminate::Escape)
+                        continue;
+                    if (r.action.isModified() && !isWhile)
+                        bailout(tokenlist,
+                                errorLogger,
+                                startTokens[i]->link(),
+                                "valueFlowAfterCondition: " + cond.vartok->expressionString() +
+                                " is changed in conditional block");
+                    else if (!r.action.isModified() && r.terminate != Analyzer::Terminate::None)
+                        bailout(tokenlist,
+                                errorLogger,
+                                startTokens[i]->link(),
+                                "valueFlowAfterCondition: bailing in conditional block");
+                }
             }
+            if (!loopScope)
+                return;
+            // The values hold to the end of the loop body and in the condition of a do while loop.
+            // After that they are possible.
+            if (std::any_of(elseValues.cbegin(), elseValues.cend(), [](const ValueFlow::Value& v) {
+                return v.isKnown() || v.isImpossible();
+            })) {
+                const Analyzer::Result r = forward(thenEnd, loopScope->bodyEnd, cond.vartok, elseValues, tokenlist, errorLogger, settings);
+                if (r.terminate != Analyzer::Terminate::None || r.action.isModified())
+                    return;
+                if (Token::simpleMatch(loopScope->bodyEnd, "} while (")) {
+                    auto* start = const_cast<Token*>(loopScope->bodyEnd->tokAt(2));
+                    forward(start, start->link(), cond.vartok, elseValues, tokenlist, errorLogger, settings);
+                }
+                lowerToPossible(elseValues);
+            }
+            forward(thenEnd, end, cond.vartok, elseValues, tokenlist, errorLogger, settings);
         });
     }
     virtual ~ConditionHandler() = default;
