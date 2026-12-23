@@ -3121,6 +3121,20 @@ const std::list<const Token *> & CheckClassImpl::getVirtualFunctionCalls(const F
             !(tok->astParent() && (tok->astParent()->str() == "(" || (tok->astParent()->str() == "::" && Token::simpleMatch(tok->astParent()->astParent(), "(")))))
             continue;
 
+        // function is not called, for instance: wxCommandEventHandler(A::f)
+        const Token* const callee = tok->astParent()->str() == "::" ? tok->astParent() : tok;
+        const Token* const call = callee->astParent();
+        if (call->astOperand1() != callee)
+            continue;
+
+        // void function in argument => it is not called. For instance Qt: connect(x, SIGNAL(clicked()), this, SLOT(f()))
+        if (Function::returnsVoid(callFunction)) {
+            int argnr;
+            const Token* const ftok = getTokenArgumentFunction(call, argnr);
+            if (ftok && !Token::Match(ftok, "if|while|for|switch"))
+                continue;
+        }
+
         if (tok->previous() &&
             tok->strAt(-1) == "(") {
             const Token * prev = tok->previous();

@@ -8639,6 +8639,30 @@ private:
     }
 
     void pureVirtualFunctionCall() {
+        checkVirtualFunctionCall("class A : public QObject {\n" // #15415 - function is not called
+                                 "    A() { connect(b, SIGNAL(clicked()), this, SLOT(pure())); }\n"
+                                 "    virtual void pure() = 0;\n"
+                                 "};\n");
+        ASSERT_EQUALS("", errout_str());
+
+        checkVirtualFunctionCall("class A {\n" // function is not called
+                                 "    A() { Connect(ID, wxCommandEventHandler(A::pure), nullptr, this); }\n"
+                                 "    virtual void pure(wxCommandEvent& event) = 0;\n"
+                                 "};\n");
+        ASSERT_EQUALS("", errout_str());
+
+        checkVirtualFunctionCall("class A : public QObject {\n" // SIGNAL(X) and SLOT(X) replaced with X
+                                 "    A() { connect(b, clicked(), this, pure()); }\n"
+                                 "    virtual void pure() = 0;\n"
+                                 "};\n");
+        ASSERT_EQUALS("", errout_str());
+
+        checkVirtualFunctionCall("class A {\n"
+                                 "    A() { x = g(pure()); }\n"
+                                 "    virtual int pure() = 0;\n"
+                                 "};\n");
+        ASSERT_EQUALS("[test.cpp:2:17] -> [test.cpp:3:17]: (warning) Call of pure virtual function 'pure' in constructor. [pureVirtualCall]\n", errout_str());
+
         checkVirtualFunctionCall("class A\n"
                                  "{\n"
                                  "    virtual void pure()=0;\n"
