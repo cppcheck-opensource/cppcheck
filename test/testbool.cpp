@@ -1092,6 +1092,23 @@ private:
               "    handle(result <= false);\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("bool b();\n" // builtin operator, the object is converted to bool
+              "struct S { operator bool() const; };\n"
+              "struct T { bool operator<(bool) const; };\n"
+              "void f1(S s) { if (s < true) {} }\n"
+              "void f2(S s) { if (s < b()) {} }\n"
+              "void f3(T t) { if (t < b()) {} }\n");
+        ASSERT_EQUALS("[test.cpp:4:24]: (warning) Comparison of a boolean value using relational operator (<, >, <= or >=). [comparisonOfBoolWithInvalidComparator]\n"
+                      "[test.cpp:5:22]: (style) Comparison of a function returning boolean value using relational (<, >, <= or >=) operator. [comparisonOfFuncReturningBoolError]\n",
+                      errout_str());
+
+        check("bool b();\n"
+              "struct S { operator bool() const; };\n"
+              "bool operator<(const S& s, bool x);\n"
+              "void f1(S s) { if (s < true) {} }\n"
+              "void f2(S s) { if (s < b()) {} }\n");
+        ASSERT_EQUALS("", errout_str());
     }
 
     void comparisonOfBoolWithInt3() {

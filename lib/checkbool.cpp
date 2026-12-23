@@ -28,7 +28,9 @@
 #include "tokenize.h"
 #include "vfvalue.h"
 
+#include <algorithm>
 #include <list>
+#include <string>
 #include <vector>
 //---------------------------------------------------------------------------
 
@@ -144,15 +146,43 @@ void CheckBoolImpl::bitwiseOnBooleanError(const Token* tok, const std::string& e
 //    if (!x==3) <- Probably meant to be "x!=3"
 //---------------------------------------------------------------------------
 
-// Is the operand a class object? Then the comparison operator is overloaded.
-static bool isClassObject(const Token* tok)
+static bool hasFunction(const Scope& scope, const std::string& name)
+{
+    return std::any_of(scope.functionList.cbegin(), scope.functionList.cend(), [&](const Function& f) {
+        return f.name() == name;
+    });
+}
+
+// Is the operand a class object so the comparison operator might be overloaded?
+static bool isClassOperand(const Token* tok, const std::string& op, const SymbolDatabase& symbolDatabase)
 {
     if (!tok)
         return false;
-    if (const ValueType* vt = tok->valueType())
-        return vt->pointer == 0 && vt->type == ValueType::Type::RECORD;
-    const Variable* var = tok->variable();
-    return var && var->isClass() && !var->isPointer() && !var->isArray();
+    const ValueType* const vt = tok->valueType();
+    if (!vt) {
+        const Variable* const var = tok->variable();
+        return var && var->isClass() && !var->isPointer() && !var->isArray();
+    }
+    if (vt->pointer != 0 || vt->type != ValueType::Type::RECORD)
+        return false;
+    const Scope* const classScope = vt->typeScope;
+    if (!classScope || !hasFunction(*classScope, "operatorbool"))
+        return true;
+    if (classScope->definedType && !classScope->definedType->derivedFrom.empty())
+        return true; // operator might be declared in base class
+    // the object can be converted to bool => the operator is only overloaded if there is a declaration of it
+    return std::any_of(symbolDatabase.scopeList.cbegin(), symbolDatabase.scopeList.cend(), [&](const Scope& scope) {
+        if (scope.isClassOrStructOrUnion() && &scope != classScope)
+            return false;
+        return hasFunction(scope, "operator" + op) || hasFunction(scope, "operator<=>");
+    });
+}
+
+// Is any operand of the comparison a class object so the operator might be overloaded?
+static bool isOverloadedComparison(const Token* tok, const SymbolDatabase& symbolDatabase)
+{
+    return isClassOperand(tok->astOperand1(), tok->str(), symbolDatabase) ||
+           isClassOperand(tok->astOperand2(), tok->str(), symbolDatabase);
 }
 
 void CheckBoolImpl::checkComparisonOfBoolWithInt()
@@ -169,7 +199,7 @@ void CheckBoolImpl::checkComparisonOfBoolWithInt()
                 continue;
             const Token* const left = tok->astOperand1();
             const Token* const right = tok->astOperand2();
-            if (isClassObject(left) || isClassObject(right))
+            if (isOverloadedComparison(tok, *symbolDatabase))
                 continue;
             if (left->isBoolean() && right->varId()) { // Comparing boolean constant with variable
                 if (tok->str() != "==" && tok->str() != "!=") {
@@ -234,7 +264,7 @@ void CheckBoolImpl::checkComparisonOfFuncReturningBool()
             if (!tok->isComparisonOp() || tok->str() == "==" || tok->str() == "!=")
                 continue;
 
-            if (isClassObject(tok->astOperand1()) || isClassObject(tok->astOperand2()))
+            if (isOverloadedComparison(tok, *symbolDatabase))
                 continue;
 
             const Token* firstToken = getFunctionTok(tok->astOperand1());
