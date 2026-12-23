@@ -3086,6 +3086,25 @@ void CheckClassImpl::checkVirtualFunctionCallInConstructor()
     }
 }
 
+// Is the function call a whole argument in another function call? g(f()) but not g((f(), 1))
+static bool isWholeArgument(const Token* call)
+{
+    int argnr;
+    const Token* const ftok = getTokenArgumentFunction(call, argnr);
+    if (!ftok || Token::Match(ftok, "if|while|for|switch"))
+        return false;
+    const Token* start = call->previous();
+    while (Token::Match(start->previous(), "%name%|::"))
+        start = start->previous();
+    if (!Token::Match(start->previous(), "[(,{]") || !Token::Match(call->link(), ") [,)}]"))
+        return false;
+    // the enclosing parentheses must belong to the function
+    const Token* end = call->link()->next();
+    while (end && !Token::Match(end, "[)};]"))
+        end = Token::Match(end, "[({[]") ? end->link()->next() : end->next();
+    return end && end->link() && end->link()->previous() == ftok;
+}
+
 const std::list<const Token *> & CheckClassImpl::getVirtualFunctionCalls(const Function & function,
                                                                          std::map<const Function *, std::list<const Token *>> & virtualFunctionCallsMap)
 {
@@ -3128,12 +3147,8 @@ const std::list<const Token *> & CheckClassImpl::getVirtualFunctionCalls(const F
             continue;
 
         // void function in argument => it is not called. For instance Qt: connect(x, SIGNAL(clicked()), this, SLOT(f()))
-        if (Function::returnsVoid(callFunction)) {
-            int argnr;
-            const Token* const ftok = getTokenArgumentFunction(call, argnr);
-            if (ftok && !Token::Match(ftok, "if|while|for|switch"))
-                continue;
-        }
+        if (Function::returnsVoid(callFunction) && isWholeArgument(call))
+            continue;
 
         if (tok->previous() &&
             tok->strAt(-1) == "(") {
