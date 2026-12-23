@@ -1807,8 +1807,12 @@ void CheckClassImpl::checkReturnPtrThis(const Scope *scope, const Function *func
         foundReturn = true;
 
         const Token *retExpr = tok->astOperand1();
-        if (retExpr && retExpr->str() == "=")
-            retExpr = retExpr->astOperand1();
+        while (retExpr && (retExpr->isAssignmentOp() || retExpr->isCast())) {
+            if (retExpr->isCast() && retExpr->astOperand2()) // C++ cast
+                retExpr = retExpr->astOperand2();
+            else
+                retExpr = retExpr->astOperand1();
+        }
         if (retExpr && retExpr->isUnaryOp("*") && Token::simpleMatch(retExpr->astOperand1(), "this"))
             continue;
 
