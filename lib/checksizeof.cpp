@@ -158,9 +158,22 @@ void CheckSizeofImpl::checkSizeofForPointerSize()
             if (tokSize && tokFunc->str() == "calloc")
                 tokSize = tokSize->nextArgument();
 
-            if (tokSize) {
+            // Allocation functions: only check the argument that is a size in bytes, not a number of elements
+            const Token* tokByteSize = tokSize;
+            if (const Library::AllocFunc* allocFunc = mSettings.library.getAllocFuncInfo(tokFunc)) {
+                int argnr = 0;
+                if (allocFunc->bufferSize == Library::AllocFunc::BufferSize::malloc)
+                    argnr = allocFunc->bufferSizeArg1;
+                else if (allocFunc->bufferSize == Library::AllocFunc::BufferSize::calloc)
+                    argnr = allocFunc->bufferSizeArg2;
+                tokByteSize = (argnr > 0) ? tokFunc->tokAt(2) : nullptr;
+                for (int i = 1; tokByteSize && i < argnr; ++i)
+                    tokByteSize = tokByteSize->nextArgument();
+            }
+
+            if (tokByteSize) {
                 const Token * const paramsListEndTok = tokFunc->linkAt(1);
-                for (const Token* tok2 = tokSize; tok2 != paramsListEndTok; tok2 = tok2->next()) {
+                for (const Token* tok2 = tokByteSize; tok2 != paramsListEndTok; tok2 = tok2->next()) {
                     if (Token::simpleMatch(tok2, "/ sizeof")) {
                         // Allow division with sizeof(char)
                         if (Token::simpleMatch(tok2->next(), "sizeof (")) {
