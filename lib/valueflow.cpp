@@ -4405,6 +4405,17 @@ static void insertNegateKnown(std::list<ValueFlow::Value>& values, const std::li
     }
 }
 
+static std::vector<ValuePtr<Analyzer>> makeAnalyzers(const Token* exprTok,
+                                                     const std::list<ValueFlow::Value>& values,
+                                                     const Settings& settings)
+{
+    std::vector<ValuePtr<Analyzer>> analyzers;
+    std::transform(values.cbegin(), values.cend(), std::back_inserter(analyzers), [&](const ValueFlow::Value& v) {
+        return makeAnalyzer(exprTok, v, settings);
+    });
+    return analyzers;
+}
+
 struct ConditionHandler {
     struct Condition {
         const Token* vartok{};
@@ -4917,17 +4928,12 @@ struct ConditionHandler {
             const Scope* loopScope = nullptr;
             if (!startTokens[1] && isBreakOrContinueScope(thenEnd) && (isIf || !isBreakScope(thenEnd)))
                 loopScope = getLoopScope(cond.vartok);
-            std::vector<ValuePtr<Analyzer>> thenAnalyzers;
-            for (const ValueFlow::Value& v : thenValues)
-                thenAnalyzers.push_back(makeAnalyzer(cond.vartok, v, settings));
             std::vector<ValuePtr<Analyzer>> elseAnalyzers;
-            if (!loopScope) {
-                for (const ValueFlow::Value& v : elseValues)
-                    elseAnalyzers.push_back(makeAnalyzer(cond.vartok, v, settings));
-            }
+            if (!loopScope)
+                elseAnalyzers = makeAnalyzers(cond.vartok, elseValues, settings);
             const std::array<Analyzer::Result, 2> results = valueFlowGenericForwardCondition(condTok,
                                                                                              end,
-                                                                                             std::move(thenAnalyzers),
+                                                                                             makeAnalyzers(cond.vartok, thenValues, settings),
                                                                                              std::move(elseAnalyzers),
                                                                                              tokenlist,
                                                                                              errorLogger,
