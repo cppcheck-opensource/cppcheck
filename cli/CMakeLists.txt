@@ -6,6 +6,12 @@ list(REMOVE_ITEM srcs ${mainfile})
 add_library(cli ${hdrs} ${srcs})
 target_include_directories(cli PUBLIC .)
 target_link_libraries(cli PRIVATE cppcheck-core frontend tinyxml2 simplecpp picojson)
+
+if (BSD)
+  # required for backtrace function
+  target_link_libraries(cli PRIVATE execinfo)
+endif()
+
 if (NOT CMAKE_DISABLE_PRECOMPILE_HEADERS)
     target_precompile_headers(cli PRIVATE precompiled.h)
 endif()
