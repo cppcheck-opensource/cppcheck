@@ -21,6 +21,9 @@
 
 #include "analyzer.h"
 
+#include <array>
+#include <vector>
+
 class ErrorLogger;
 class Settings;
 class Token;
@@ -35,5 +38,22 @@ Analyzer::Result valueFlowGenericForward(Token* start,
                                          const Settings& settings);
 
 Analyzer::Result valueFlowGenericForward(Token* start, const ValuePtr<Analyzer>& a, const TokenList& tokenList, ErrorLogger& errorLogger, const Settings& settings);
+
+/**
+ * Walk from an if, while or for statement with the values that follow from
+ * its condition. Each value is walked through the block of its side and on
+ * after the statement.
+ * @param condTok the part of the condition that the values come from
+ * @param thenValues the values that hold where the condition is true
+ * @param elseValues the values that hold where it is false
+ * @return what the walks found in the then block [0] and the else block [1]
+ */
+std::array<Analyzer::Result, 2> valueFlowGenericForwardCondition(Token* condTok,
+                                                                 const Token* end,
+                                                                 std::vector<ValuePtr<Analyzer>> thenValues,
+                                                                 std::vector<ValuePtr<Analyzer>> elseValues,
+                                                                 const TokenList& tokenList,
+                                                                 ErrorLogger& errorLogger,
+                                                                 const Settings& settings);
 
 #endif
