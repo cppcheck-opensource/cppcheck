@@ -144,6 +144,17 @@ void CheckBoolImpl::bitwiseOnBooleanError(const Token* tok, const std::string& e
 //    if (!x==3) <- Probably meant to be "x!=3"
 //---------------------------------------------------------------------------
 
+// Is the operand a class object? Then the comparison operator is overloaded.
+static bool isClassObject(const Token* tok)
+{
+    if (!tok)
+        return false;
+    if (const ValueType* vt = tok->valueType())
+        return vt->pointer == 0 && vt->type == ValueType::Type::RECORD;
+    const Variable* var = tok->variable();
+    return var && var->isClass() && !var->isPointer() && !var->isArray();
+}
+
 void CheckBoolImpl::checkComparisonOfBoolWithInt()
 {
     if (!mSettings.severity.isEnabled(Severity::warning) || !mTokenizer->isCPP())
@@ -158,6 +169,8 @@ void CheckBoolImpl::checkComparisonOfBoolWithInt()
                 continue;
             const Token* const left = tok->astOperand1();
             const Token* const right = tok->astOperand2();
+            if (isClassObject(left) || isClassObject(right))
+                continue;
             if (left->isBoolean() && right->varId()) { // Comparing boolean constant with variable
                 if (tok->str() != "==" && tok->str() != "!=") {
                     comparisonOfBoolWithInvalidComparator(right, left->str());
@@ -219,6 +232,9 @@ void CheckBoolImpl::checkComparisonOfFuncReturningBool()
     for (const Scope * scope : symbolDatabase->functionScopes) {
         for (const Token* tok = scope->bodyStart->next(); tok != scope->bodyEnd; tok = tok->next()) {
             if (!tok->isComparisonOp() || tok->str() == "==" || tok->str() == "!=")
+                continue;
+
+            if (isClassObject(tok->astOperand1()) || isClassObject(tok->astOperand2()))
                 continue;
 
             const Token* firstToken = getFunctionTok(tok->astOperand1());

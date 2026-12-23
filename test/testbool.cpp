@@ -45,6 +45,7 @@ private:
 
         TEST_CASE(comparisonOfBoolWithInt1);
         TEST_CASE(comparisonOfBoolWithInt2);
+        TEST_CASE(comparisonOfBoolWithClass);
         TEST_CASE(comparisonOfBoolWithInt3);
         TEST_CASE(comparisonOfBoolWithInt4);
         TEST_CASE(comparisonOfBoolWithInt5);
@@ -1073,6 +1074,22 @@ private:
               "    if (x == y) {\n"
               "        printf(\"foo\");\n"
               "    }\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void comparisonOfBoolWithClass() { // #15416 - overloaded operator
+        check("namespace Catch {\n"
+              "    struct Expr {};\n"
+              "    struct Decomposer { template<class T> Expr operator<=(const T& t); };\n"
+              "    struct ResultBuilder { template<class T> Expr operator<=(const T& t); };\n"
+              "}\n"
+              "bool b();\n"
+              "void f() {\n"
+              "    handle(Catch::Decomposer() <= b());\n"
+              "    Catch::ResultBuilder result;\n"
+              "    handle(result <= b());\n"
+              "    handle(result <= false);\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
     }
