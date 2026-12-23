@@ -3091,7 +3091,7 @@ static bool isWholeArgument(const Token* call)
 {
     int argnr;
     const Token* const ftok = getTokenArgumentFunction(call, argnr);
-    if (!ftok || Token::Match(ftok, "if|while|for|switch"))
+    if (!ftok || Token::Match(ftok, "if|while|for|switch") || ftok->isStandardType()) // void(f()) is a cast
         return false;
     const Token* start = call->previous();
     while (Token::Match(start->previous(), "%name%|::"))

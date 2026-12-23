@@ -8671,6 +8671,12 @@ private:
         ASSERT_EQUALS("[test.cpp:3:14] -> [test.cpp:4:18]: (warning) Call of pure virtual function 'pure' in constructor. [pureVirtualCall]\n", errout_str());
 
         checkVirtualFunctionCall("class A {\n"
+                                 "    A() { void(pure()); }\n" // cast, function is called
+                                 "    virtual void pure() = 0;\n"
+                                 "};\n");
+        ASSERT_EQUALS("[test.cpp:2:16] -> [test.cpp:3:18]: (warning) Call of pure virtual function 'pure' in constructor. [pureVirtualCall]\n", errout_str());
+
+        checkVirtualFunctionCall("class A {\n"
                                  "    A() { x = g(pure()); }\n"
                                  "    virtual int pure() = 0;\n"
                                  "};\n");
