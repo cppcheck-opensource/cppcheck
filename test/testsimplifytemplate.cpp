@@ -5082,6 +5082,44 @@ private:
                 "I<X,(sizeof(X)>8)> :: I<X,(sizeof(X)>8)> ( A < X , ( sizeof ( X ) > 8 ) > * a ) : p ( a ) { }",
                 tok(code));
         }
+        {
+            // #15399 don't crash
+            const char code[] = "template <typename T, typename = void>\n"
+                                "struct S {\n"
+                                "    template <typename U>\n"
+                                "    static void c(const U &) {\n"
+                                "    }\n"
+                                "};\n"
+                                "template <typename T>\n"
+                                "struct E {\n"
+                                "    void f() const {\n"
+                                "        s(T());\n"
+                                "    }\n"
+                                "    template <typename U>\n"
+                                "    void s(const U &u) {\n"
+                                "        S<T>::c(u);\n"
+                                "    }\n"
+                                "};\n"
+                                "E<bool> e;\n";
+            ASSERT_EQUALS(
+                "struct S<bool,void> ; "
+                "struct E<bool> ; "
+                "E<bool> e ; "
+                "struct E<bool> { "
+                "void f ( ) const { "
+                "s<bool> ( bool ( ) ) ; "
+                "} "
+                "void s<bool> ( const bool & u ) ; "
+                "} ; "
+                "void E<bool> :: s<bool> ( const bool & u ) { "
+                "S<bool,void> :: c<bool> ( u ) ; "
+                "} "
+                "struct S<bool,void> { "
+                "static void c<bool> ( const bool & ) ; "
+                "} ; "
+                "void S<bool,void> :: c<bool> ( const bool & ) { }",
+                tok(code));
+        }
     }
 
     void template_forward_declared_default_parameter() {

@@ -1984,8 +1984,7 @@ void TemplateSimplifier::useDefaultArgumentValues(TokenAndName &declaration)
         if (ti2 == mTemplateInstantiations.end())
             continue;
 
-        eraseTokens(eqtok, tok2);
-        eqtok->deleteThis();
+        eraseTokens(eqtok->previous(), tok2);
 
         // update parameter end pointer
         declaration.paramEnd(declaration.token()->next()->findClosingBracket());
