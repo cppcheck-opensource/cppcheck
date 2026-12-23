@@ -3527,22 +3527,22 @@ static void valueFlowConditionExpressions(const TokenList& tokenlist,
                         continue;
                 }
                 for (const Token* condTok2 : conds) {
+                    // The expression does not occur after the scope of its
+                    // variables
+                    const Token* end = ValueFlow::getEndOfExprScope(condTok2, scope2);
+                    if (!precedes(end, scope2->bodyEnd))
+                        end = scope2->bodyEnd;
                     auto a1 = makeSameExpressionAnalyzer(condTok2,
                                                          makeConditionValue(0, condTok2, false, false, settings),
                                                          settings);
-                    valueFlowGenericForward(startTok->link()->next(), scope2->bodyEnd, a1, tokenlist, errorLogger, settings);
+                    valueFlowGenericForward(startTok->link()->next(), end, a1, tokenlist, errorLogger, settings);
 
                     if (is1) {
                         auto a2 = makeOppositeExpressionAnalyzer(true,
                                                                  condTok2,
                                                                  makeConditionValue(1, condTok2, false, false, settings),
                                                                  settings);
-                        valueFlowGenericForward(startTok->link()->next(),
-                                                scope2->bodyEnd,
-                                                a2,
-                                                tokenlist,
-                                                errorLogger,
-                                                settings);
+                        valueFlowGenericForward(startTok->link()->next(), end, a2, tokenlist, errorLogger, settings);
                     }
                 }
             }

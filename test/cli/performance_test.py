@@ -501,3 +501,19 @@ def test_slow_ctu_header_included_by_many_files(tmpdir):
     assert ret == 0, stdout
     assert stdout == ''
     assert stderr == ''
+
+
+@pytest.mark.timeout(10)
+def test_slow_condition_expression_scope(tmpdir):
+    # The value of each escaping condition is only walked to the end of the
+    # scope of its variable, not to the end of the function
+    filename = os.path.join(tmpdir, 'hang.c')
+    with open(filename, 'wt') as f:
+        f.write('int g(void);\n'
+                'void use(int);\n'
+                'int f(void) {\n')
+        for i in range(300):
+            f.write(f'    {{ int w{i} = g(); if (!w{i}) return 0; use(w{i}); }}\n')
+        f.write('    return 1;\n'
+                '}\n')
+    cppcheck([filename, '--check-level=exhaustive']) # should not take more than ~1 second
