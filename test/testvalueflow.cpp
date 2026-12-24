@@ -1129,6 +1129,18 @@ private:
                "    g(std::move(x)).f(1);\n"
                "}\n";
         ASSERT_EQUALS(false, testValueOfX(code, 5U, ValueFlow::Value::MoveKind::MovedVariable));
+
+        code = "struct S {\n" // #15433
+               "    std::string s;\n"
+               "};\n"
+               "S f(std::string x, bool b) {\n"
+               "    if (b) {\n"
+               "        return {.s = std::move(x)};\n"
+               "    }\n"
+               "    if (x.empty()) {}\n"
+               "    return {};\n"
+               "}\n";
+        ASSERT_EQUALS(false, testValueOfX(code, 8U, ValueFlow::Value::MoveKind::MovedVariable));
     }
 
     void valueFlowCalculations() {

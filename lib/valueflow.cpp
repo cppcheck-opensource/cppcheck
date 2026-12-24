@@ -3316,7 +3316,7 @@ static void valueFlowAfterMove(const TokenList& tokenlist, const SymbolDatabase&
             if (bail)
                 continue;
             if (parent &&
-                (parent->str() == "return" || // MOVED in return statement
+                (parent->astTop()->str() == "return" || // MOVED in return statement
                  parent->str() == "(")) // MOVED in self assignment, isOpenParenthesisMemberFunctionCallOfVarId == true
                 continue;
             if (parent && parent->astOperand1() && parent->astOperand1()->varId() == varId)
