@@ -1704,6 +1704,40 @@ namespace {
             return !values.empty() && values.front().isImpossible();
         }
 
+        // Is the value of the pointer the address of an object, so that it is not null? It is when the
+        // pointer was made with &, or when its value refers to a string literal or to an expression
+        // that cannot be 0, such as &x or an array
+        static bool isObjectAddress(const Token* expr, const Values& values, const Settings& settings)
+        {
+            if (!expr->valueType() || expr->valueType()->pointer == 0 || values.size() != 1)
+                return false;
+            const ValueFlow::Value& value = values.front();
+            // A possible address can also be null, as the result of a dynamic_cast. The values passed
+            // to a function are made possible as well, since the function can have other callers. They
+            // only hold while the function has not changed the pointer. A change through its address
+            // is not seen, so the address must not be taken in the function.
+            if (value.isLifetimeValue() && value.lifetimeKind == ValueFlow::Value::LifetimeKind::Address) {
+                if (value.isKnown())
+                    return true;
+                if (value.lifetimeScope != ValueFlow::Value::LifetimeScope::SubFunction)
+                    return false;
+                const Variable* var = expr->variable();
+                return var && var->scope() &&
+                       !Token::findmatch(var->scope()->bodyStart, "& %varid%", var->scope()->bodyEnd, var->declarationId()) &&
+                       !isVariableChanged(var->scope()->bodyStart, expr, expr->exprId(), false, settings);
+            }
+            if (!value.isLifetimeValue() && !value.isTokValue() && !(value.isSymbolicValue() && value.intvalue == 0))
+                return false;
+            const Token* tok = value.tokvalue;
+            if (!tok)
+                return false;
+            if (tok->tokType() == Token::eString)
+                return true;
+            return std::any_of(tok->values().cbegin(), tok->values().cend(), [](const ValueFlow::Value& v) {
+                return v.isImpossible() && v.isIntValue() && v.intvalue == 0;
+            });
+        }
+
         // The value of a condition: constraints that exclude zero are true, a value stands for itself
         static ValueFlow::Value conditionValue(Values values)
         {
@@ -2131,20 +2165,27 @@ namespace {
             }
             // Return the tracked values and write them back when they differ, so later reads see the
             // same values (as fillProgramMemoryFromAssignments used to do).
-            if (const Values* tracked = getTrackedValues(expr)) {
+            const Values* values = getTrackedValues(expr);
+            const bool isTracked = values != nullptr;
+            if (isTracked) {
                 const Values* stored = pm->getValues(expr->exprId());
-                if (!stored || *stored != *tracked)
-                    pm->setValues(expr, *tracked);
-                return *tracked;
+                if (!stored || *stored != *values)
+                    pm->setValues(expr, *values);
+            } else {
+                values = getStoredValues(expr);
             }
-            if (const Values* stored = getStoredValues(expr)) {
-                // Int constraints that exclude zero make the expression true as a bool
-                if (isConstraints(*stored) && stored->front().isIntValue() && isTrue(*stored) && isUsedAsBool(expr, settings)) {
-                    ValueFlow::Value result{1};
-                    result.setKnown();
-                    return single(std::move(result));
+            if (values) {
+                if (isUsedAsBool(expr, settings)) {
+                    // The address of an object makes the expression true as a bool, and so do the int constraints
+                    // of a stored value that exclude zero
+                    if ((!isTracked && isConstraints(*values) && values->front().isIntValue() && isTrue(*values)) ||
+                        isObjectAddress(expr, *values, settings)) {
+                        ValueFlow::Value result{1};
+                        result.setKnown();
+                        return single(std::move(result));
+                    }
                 }
-                return *stored;
+                return *values;
             }
 
             if (Token::Match(expr->previous(), ">|%name% {|(")) {

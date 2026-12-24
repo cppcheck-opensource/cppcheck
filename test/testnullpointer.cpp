@@ -155,6 +155,7 @@ private:
         TEST_CASE(nullpointer114); // the else block changes the value
         TEST_CASE(nullpointer115); // a range condition overlapping the assumed one
         TEST_CASE(nullpointer116); // member template of a base class template instantiation
+        TEST_CASE(nullpointer117); // #14747
         TEST_CASE(nullpointer_addressOf); // address of
         TEST_CASE(nullpointerSwitch); // #2626
         TEST_CASE(nullpointer_cast); // #4692
@@ -3386,6 +3387,99 @@ private:
               "    void h() const { long* p = nullptr; put(p); }\n"
               "};\n");
         ASSERT_EQUALS("[test.cpp:2:47]: (warning) Possible null pointer dereference: p [nullPointer]\n", errout_str());
+    }
+
+    void nullpointer117() { // #14747
+        check("void f(double *d1, double *d2) {\n"
+              "    if (!d1 && !d2)\n"
+              "        return;\n"
+              "    double d3 = d1 ? *d1 : *d2;\n"
+              "    (void)d3;\n"
+              "}\n"
+              "void g() {\n"
+              "    double d = 0;\n"
+              "    f(&d, nullptr);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(const char *s1, const char *s2) {\n"
+              "    if (!s1 && !s2)\n"
+              "        return;\n"
+              "    char c = s1 ? *s1 : *s2;\n"
+              "    (void)c;\n"
+              "}\n"
+              "void g1() {\n"
+              "    char c = 0;\n"
+              "    char *p = &c;\n"
+              "    f(p, nullptr);\n"
+              "}\n"
+              "void g2() {\n"
+              "    char a[2] = {0};\n"
+              "    char *p = a;\n"
+              "    f(p, nullptr);\n"
+              "}\n"
+              "void g3() {\n"
+              "    f(\"x\", nullptr);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(double *d1, double *d2) {\n"
+              "    if (!d1 && !d2)\n"
+              "        return;\n"
+              "    double d3 = d1 ? *d2 : 0;\n"
+              "    (void)d3;\n"
+              "}\n"
+              "void g() {\n"
+              "    double d = 0;\n"
+              "    f(&d, nullptr);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:23]: (warning) Possible null pointer dereference: d2 [nullPointer]\n", errout_str());
+
+        check("int f(int *d1, int *d2, int x) {\n"
+              "    if (x)\n"
+              "        d1 = nullptr;\n"
+              "    return d1 ? *d1 : *d2;\n"
+              "}\n"
+              "void g(int x) {\n"
+              "    int a = 0;\n"
+              "    f(&a, nullptr, x);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:24]: (warning) Possible null pointer dereference: d2 [nullPointer]\n", errout_str());
+
+        check("int f(int *d1, int *d2, int x) {\n"
+              "    int **pp = &d1;\n"
+              "    if (x)\n"
+              "        *pp = nullptr;\n"
+              "    return d1 ? *d1 : *d2;\n"
+              "}\n"
+              "void g(int x) {\n"
+              "    int a = 0;\n"
+              "    f(&a, nullptr, x);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:5:24]: (warning) Possible null pointer dereference: d2 [nullPointer]\n", errout_str());
+
+        check("struct B { virtual ~B(); };\n"
+              "struct D : B { int x; };\n"
+              "int f(const D *d1, const D *d2) {\n"
+              "    return d1 ? d1->x : d2->x;\n"
+              "}\n"
+              "int g(const B &b) {\n"
+              "    return f(dynamic_cast<const D *>(&b), nullptr);\n"
+              "}\n");
+        TODO_ASSERT_EQUALS("[test.cpp:4:25]: (warning) Possible null pointer dereference: d2 [nullPointer]\n", "", errout_str());
+
+        check("void f(int *d1, int *d2) {\n"
+              "    while (1) {\n"
+              "        int x = d1 ? *d1 : *d2;\n"
+              "        (void)x;\n"
+              "        d1 = nullptr;\n"
+              "    }\n"
+              "}\n"
+              "void g() {\n"
+              "    int a = 0;\n"
+              "    f(&a, nullptr);\n"
+              "}\n");
+        TODO_ASSERT_EQUALS("[test.cpp:3:29]: (warning) Possible null pointer dereference: d2 [nullPointer]\n", "", errout_str());
     }
 
     void nullpointer_addressOf() { // address of
