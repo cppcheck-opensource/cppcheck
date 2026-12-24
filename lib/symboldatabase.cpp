@@ -1936,6 +1936,62 @@ void SymbolDatabase::createSymbolDatabaseExprIds()
     }
 }
 
+static void clearRemovedTypeScope(const ValueType* valueType, const std::unordered_set<const Scope*>& removedScopes)
+{
+    if (valueType && valueType->typeScope && removedScopes.count(valueType->typeScope) != 0)
+        const_cast<ValueType*>(valueType)->typeScope = nullptr;
+}
+
+void SymbolDatabase::clearReferencesToRemovedSymbols(const std::unordered_set<const Token*>& removedTokens,
+                                                     const std::unordered_set<const Scope*>& removedScopes,
+                                                     const std::unordered_set<const Function*>& removedFunctions,
+                                                     const std::unordered_set<const Type*>& removedTypes)
+{
+    const auto clearVariable = [&](Variable& var) {
+        if (var.type() && removedTypes.count(var.type()) != 0)
+            var.type(nullptr);
+        clearRemovedTypeScope(var.valueType(), removedScopes);
+    };
+
+    for (Scope& scope : scopeList) {
+        if (removedScopes.count(&scope) != 0)
+            continue;
+        if (scope.function && removedFunctions.count(scope.function) != 0)
+            scope.function = nullptr;
+        if (scope.functionOf && removedScopes.count(scope.functionOf) != 0)
+            scope.functionOf = nullptr;
+        if (scope.definedType && removedTypes.count(scope.definedType) != 0)
+            scope.definedType = nullptr;
+        for (Variable& var : scope.varlist)
+            clearVariable(var);
+        for (Function& function : scope.functionList) {
+            if (function.retType && removedTypes.count(function.retType) != 0)
+                function.retType = nullptr;
+            for (Variable& var : function.argumentList)
+                clearVariable(var);
+        }
+    }
+
+    for (Type& type : typeList) {
+        if (removedTypes.count(&type) != 0)
+            continue;
+        type.derivedFrom.erase(std::remove_if(type.derivedFrom.begin(), type.derivedFrom.end(), [&](const Type::BaseInfo& base) {
+            return removedTokens.count(base.nameTok) != 0;
+        }), type.derivedFrom.end());
+        for (Type::BaseInfo& base : type.derivedFrom) {
+            if (removedTypes.count(base.type) != 0)
+                base.type = nullptr;
+        }
+        type.friendList.erase(std::remove_if(type.friendList.begin(), type.friendList.end(), [&](const Type::FriendInfo& friendInfo) {
+            return removedTokens.count(friendInfo.nameStart) != 0;
+        }), type.friendList.end());
+        for (Type::FriendInfo& friendInfo : type.friendList) {
+            if (removedTypes.count(friendInfo.type) != 0)
+                friendInfo.type = nullptr;
+        }
+    }
+}
+
 void SymbolDatabase::removeSymbolsForTokens(const std::unordered_set<const Token*>& removedTokens)
 {
     if (removedTokens.empty())
@@ -1958,12 +2014,31 @@ void SymbolDatabase::removeSymbolsForTokens(const std::unordered_set<const Token
     // the scope they are declared in. Their argument variables were created from the
     // definition - they are recreated from the declaration when the removal is done.
     std::vector<std::pair<Function*, Scope*>> functionsWithoutDefinition;
+    // the functions whose declaration is removed while their definition remains
+    std::vector<std::pair<Function*, Scope*>> functionsWithoutDeclaration;
     for (Scope& scope : scopeList) {
         for (Function& function : scope.functionList) {
             const bool declarationRemoved = function.tokenDef && removedTokens.count(function.tokenDef) != 0;
             const bool definitionRemoved = function.token && removedTokens.count(function.token) != 0;
             if (!declarationRemoved && !definitionRemoved)
                 continue;
+            if (declarationRemoved && !definitionRemoved && function.token && function.arg &&
+                removedScopes.count(&scope) == 0) {
+                // only the function declaration is removed - the definition remains, like a
+                // definition that never had a separate declaration. The argument variables
+                // were created from the definition - they are kept.
+                Function definition(function.token, &scope, function.token, function.arg);
+                definition.token = function.token;
+                definition.arg = function.arg;
+                definition.hasBody(true);
+                definition.isVariadic(function.isVariadic());
+                definition.functionScope = function.functionScope;
+                definition.access = function.access;
+                definition.argumentList.swap(function.argumentList);
+                function = std::move(definition);
+                functionsWithoutDeclaration.emplace_back(&function, &scope);
+                continue;
+            }
             insertPointers(function.argumentList, removedVariables);
             if (declarationRemoved)
                 removedFunctions.insert(&function);
@@ -1979,10 +2054,25 @@ void SymbolDatabase::removeSymbolsForTokens(const std::unordered_set<const Token
         }
     }
     std::unordered_set<const Type*> removedTypes;
-    for (const Type& type : typeList) {
-        if (type.classDef && removedTokens.count(type.classDef) != 0)
+    for (Type& type : typeList) {
+        const bool declarationRemoved = type.classDef && removedTokens.count(type.classDef) != 0;
+        if (!declarationRemoved && removedScopes.count(type.classScope) == 0)
+            continue;
+        // a class template and its partial specializations share the same type: when only
+        // some of them are removed the type belongs to the last one that remains
+        const auto it = std::find_if(scopeList.crbegin(), scopeList.crend(), [&](const Scope& scope) {
+            return scope.definedType == &type && removedScopes.count(&scope) == 0;
+        });
+        type.classScope = (it == scopeList.crend()) ? nullptr : &*it;
+        if (!declarationRemoved)
+            continue;
+        if (type.classScope && type.classScope->classDef)
+            type.classDef = type.classScope->classDef;
+        else
             removedTypes.insert(&type);
     }
+
+    clearReferencesToRemovedSymbols(removedTokens, removedScopes, removedFunctions, removedTypes);
 
     // clear the references from the surviving tokens
     for (Token* tok = mTokenizer.list.front(); tok; tok = tok->next()) {
@@ -1998,6 +2088,7 @@ void SymbolDatabase::removeSymbolsForTokens(const std::unordered_set<const Token
             tok->enumerator(nullptr);
         if (tok->scope() && removedScopes.count(tok->scope()) != 0)
             tok->scope(nullptr);
+        clearRemovedTypeScope(tok->valueType(), removedScopes);
     }
 
     // remove from the indexes
@@ -2050,6 +2141,8 @@ void SymbolDatabase::removeSymbolsForTokens(const std::unordered_set<const Token
         f.first->addArguments(f.second);
         addArgumentsToSymbolTable(*f.first, *f.second);
     }
+    for (const auto& f : functionsWithoutDeclaration)
+        setFunctionReturnType(*f.first, *f.second);
 }
 
 // The access control that is in force at tok in the body of the given class, struct or
