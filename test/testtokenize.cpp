@@ -7705,6 +7705,8 @@ private:
         ASSERT_EQUALS("crequires{ac::||= a{b{||",
                       testAst("template <class a, class b> concept c = requires { a{} || b{}; } || a::c;\n"));
         ASSERT_EQUALS("ifrequires{(", testAst("if (requires { true; }) {}\n")); // #13308
+        ASSERT_EQUALS("Crequires{= requirestrue(", testAst("template<class T> concept C = requires { requires (true); };\n"));
+        ASSERT_EQUALS("Crequirest({= tt+ requiressizeofT(0>(", testAst("template<class T> concept C = requires(T t) { { t + t }; requires (sizeof(T) > 0); };\n"));
         ASSERT_EQUALS("Crequires({requires({||= sizeofT(4== sizeofT(8==", testAst("concept C = requires() { sizeof(T) == 4; } || requires() { sizeof(T) == 8; };\n"));
     }
 
