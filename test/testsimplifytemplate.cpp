@@ -240,6 +240,8 @@ private:
         TEST_CASE(template182); // #13770
         TEST_CASE(template183);
         TEST_CASE(template184);
+        TEST_CASE(template185); // braces with a comma in a template argument
+        TEST_CASE(template186); // comparisons and ?: that look like template arguments
         TEST_CASE(template_specialization_1);  // #7868 - template specialization template <typename T> struct S<C<T>> {..};
         TEST_CASE(template_specialization_2);  // #7868 - template specialization template <typename T> struct S<C<T>> {..};
         TEST_CASE(template_specialization_3);
@@ -4823,6 +4825,27 @@ private:
                            "} "
                            "int g<int> ( int x ) { return x ; }";
         ASSERT_EQUALS(exp, tok(code));
+    }
+
+    void template185() {
+        const char code[] = "struct S { int a; int b; };\n"
+                            "template <S s> struct V { int i = s.b; using T = int; T t; };\n"
+                            "V<S{1, 2}> v;\n";
+        const char exp[] = "struct S { int a ; int b ; } ; "
+                           "struct V<S{1,2}> ; "
+                           "V<S{1,2}> v ; "
+                           "struct V<S{1,2}> { int i ; i = S { 1 , 2 } . b ; int t ; } ;";
+        ASSERT_EQUALS(exp, tok(code));
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void template186() {
+        const char code[] = "template <class T> void g() {}\n"
+                            "int f(int d, int v) { return d < 1 ? 3 : v / 2 < 1 && d > (v); }\n";
+        const char exp[] = "template < class T > void g ( ) { } "
+                           "int f ( int d , int v ) { return d < 1 ? 3 : v / 2 < 1 && d > ( v ) ; }";
+        ASSERT_EQUALS(exp, tok(code));
+        ASSERT_EQUALS("", errout_str());
     }
 
     void template_specialization_1() {  // #7868 - template specialization template <typename T> struct S<C<T>> {..};
