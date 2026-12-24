@@ -3447,6 +3447,18 @@ private:
         ASSERT_EQUALS("[test.cpp:4:24]: (warning) Possible null pointer dereference: d2 [nullPointer]\n", errout_str());
 
         check("int f(int *d1, int *d2, int x) {\n"
+              "    if (x)\n"
+              "        d1 = nullptr;\n"
+              "    return d1 ? *d1 : *d2;\n"
+              "}\n"
+              "void g(int x) {\n"
+              "    int a[3] = {0};\n"
+              "    int *p = a;\n"
+              "    f(p, nullptr, x);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:24]: (warning) Possible null pointer dereference: d2 [nullPointer]\n", errout_str());
+
+        check("int f(int *d1, int *d2, int x) {\n"
               "    int **pp = &d1;\n"
               "    if (x)\n"
               "        *pp = nullptr;\n"
