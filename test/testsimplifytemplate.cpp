@@ -242,6 +242,7 @@ private:
         TEST_CASE(template184);
         TEST_CASE(template185); // braces with a comma in a template argument
         TEST_CASE(template186); // comparisons and ?: that look like template arguments
+        TEST_CASE(template187); // '>' and ',' inside braces in a template argument
         TEST_CASE(template_specialization_1);  // #7868 - template specialization template <typename T> struct S<C<T>> {..};
         TEST_CASE(template_specialization_2);  // #7868 - template specialization template <typename T> struct S<C<T>> {..};
         TEST_CASE(template_specialization_3);
@@ -4846,6 +4847,46 @@ private:
                            "int f ( int d , int v ) { return d < 1 ? 3 : v / 2 < 1 && d > ( v ) ; }";
         ASSERT_EQUALS(exp, tok(code));
         ASSERT_EQUALS("", errout_str());
+    }
+
+    void template187() {
+        {
+            const char code[] = "struct S { int a; int b; };\n"
+                                "template <S s> int get(int k = s.b) { return k; }\n"
+                                "int y = get<S{1>0, 2}>();\n";
+            const char exp[] = "struct S { int a ; int b ; } ; "
+                                "int get<S{1>0,2}> ( int k = S { 1 > 0 , 2 } . b ) ; "
+                                "int y ; y = get<S{1>0,2}> ( ) ; "
+                                "int get<S{1>0,2}> ( int k = S { 1 > 0 , 2 } . b ) { return k ; }";
+            ASSERT_EQUALS(exp, tok(code));
+            ASSERT_EQUALS("", errout_str());
+        }
+        {
+            const char code[] = "struct S { int a; int b; };\n"
+                                "template <S s> struct V { int x[s.b]; };\n"
+                                "V<S{1>0, 2}> v;\n"
+                                "V<S{1>0, 9}> w;\n";
+            const char exp[] = "struct S { int a ; int b ; } ; "
+                                "struct V<S{1>0,2}> ; "
+                                "struct V<S{1>0,9}> ; "
+                                "V<S{1>0,2}> v ; "
+                                "V<S{1>0,9}> w ; "
+                                "struct V<S{1>0,2}> { int x [ S { 1 > 0 , 2 } . b ] ; } ; "
+                                "struct V<S{1>0,9}> { int x [ S { 1 > 0 , 9 } . b ] ; } ;";
+            ASSERT_EQUALS(exp, tok(code));
+            ASSERT_EQUALS("", errout_str());
+        }
+        {
+            const char code[] = "struct S { int a; int b; };\n"
+                                "template <S s, class T> struct V { T t; int x[s.b]; };\n"
+                                "V<S{1, 2}, char> v;\n";
+            const char exp[] = "struct S { int a ; int b ; } ; "
+                                "struct V<S{1,2},char> ; "
+                                "V<S{1,2},char> v ; "
+                                "struct V<S{1,2},char> { char t ; int x [ S { 1 , 2 } . b ] ; } ;";
+            ASSERT_EQUALS(exp, tok(code));
+            ASSERT_EQUALS("", errout_str());
+        }
     }
 
     void template_specialization_1() {  // #7868 - template specialization template <typename T> struct S<C<T>> {..};

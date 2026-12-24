@@ -2520,25 +2520,27 @@ void TemplateSimplifier::expandTemplate(
             if (itype < typeParametersInDeclaration.size() && itype < mTypesUsedInTemplateInstantiation.size() &&
                 (!isVariable || !Token::Match(typeParametersInDeclaration[itype]->previous(), "<|, %type% >|,"))) {
                 typeindentlevel = 0;
-                std::stack<Token *> brackets1; // holds "(" and "{" tokens
+                std::stack<Token *> brackets1; // holds "(", "[", "{" and "<" tokens
                 bool pointerType = false;
                 Token * const dst1 = dst->previous();
                 const bool isVariadicTemplateArg = templateDeclaration.isVariadic() && itype + 1 == typeParametersInDeclaration.size();
                 if (isVariadicTemplateArg && Token::Match(start, "%name% ... %name%"))
                     start = start->tokAt(2);
                 const std::string endStr(isVariadicTemplateArg ? ">" : ",>");
-                for (const Token *typetok = mTypesUsedInTemplateInstantiation[itype].token();
+                for (Token *typetok = mTypesUsedInTemplateInstantiation[itype].token();
                      typetok && (typeindentlevel > 0 || endStr.find(typetok->str()[0]) == std::string::npos);
                      typetok = typetok->next()) {
                     if (typeindentlevel == 0 && typetok->str() == "*")
                         pointerType = true;
                     if (Token::simpleMatch(typetok, "..."))
                         continue;
-                    if (Token::Match(typetok, "%name% <") && (typetok->strAt(2) == ">" || templateParameters(typetok->next())))
+                    if (Token::Match(typetok, "%name% <") && (typetok->strAt(2) == ">" || templateParameters(typetok->next()))) {
+                        brackets1.push(typetok->next());
                         ++typeindentlevel;
-                    else if (typeindentlevel > 0 && typetok->str() == ">")
+                    } else if (typeindentlevel > 0 && typetok->str() == ">" && brackets1.top()->str() == "<") {
                         --typeindentlevel;
-                    else if (Token::Match(typetok, "(|[|{"))
+                        brackets1.pop();
+                    } else if (Token::Match(typetok, "(|[|{"))
                         ++typeindentlevel;
                     else if (typeindentlevel > 0 && Token::Match(typetok, ")|]|}"))
                         --typeindentlevel;
@@ -3900,9 +3902,9 @@ std::string TemplateSimplifier::getNewName(
         else if (indentlevel == 0 && Token::Match(tok3->previous(), "[<,]")) {
             mTypesUsedInTemplateInstantiation.emplace_back(tok3, "");
         }
-        if (Token::Match(tok3, "(|["))
+        if (Token::Match(tok3, "(|[|{"))
             ++indentlevel;
-        else if (Token::Match(tok3, ")|]"))
+        else if (Token::Match(tok3, ")|]|}"))
             --indentlevel;
         const bool constconst = tok3->str() == "const" && tok3->strAt(1) == "const";
         if (!constconst) {
