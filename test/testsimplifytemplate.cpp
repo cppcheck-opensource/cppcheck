@@ -4855,9 +4855,9 @@ private:
                                 "template <S s> int get(int k = s.b) { return k; }\n"
                                 "int y = get<S{1>0, 2}>();\n";
             const char exp[] = "struct S { int a ; int b ; } ; "
-                                "int get<S{1>0,2}> ( int k = S { 1 > 0 , 2 } . b ) ; "
-                                "int y ; y = get<S{1>0,2}> ( ) ; "
-                                "int get<S{1>0,2}> ( int k = S { 1 > 0 , 2 } . b ) { return k ; }";
+                               "int get<S{1>0,2}> ( int k = S { 1 > 0 , 2 } . b ) ; "
+                               "int y ; y = get<S{1>0,2}> ( ) ; "
+                               "int get<S{1>0,2}> ( int k = S { 1 > 0 , 2 } . b ) { return k ; }";
             ASSERT_EQUALS(exp, tok(code));
             ASSERT_EQUALS("", errout_str());
         }
@@ -4867,12 +4867,12 @@ private:
                                 "V<S{1>0, 2}> v;\n"
                                 "V<S{1>0, 9}> w;\n";
             const char exp[] = "struct S { int a ; int b ; } ; "
-                                "struct V<S{1>0,2}> ; "
-                                "struct V<S{1>0,9}> ; "
-                                "V<S{1>0,2}> v ; "
-                                "V<S{1>0,9}> w ; "
-                                "struct V<S{1>0,2}> { int x [ S { 1 > 0 , 2 } . b ] ; } ; "
-                                "struct V<S{1>0,9}> { int x [ S { 1 > 0 , 9 } . b ] ; } ;";
+                               "struct V<S{1>0,2}> ; "
+                               "struct V<S{1>0,9}> ; "
+                               "V<S{1>0,2}> v ; "
+                               "V<S{1>0,9}> w ; "
+                               "struct V<S{1>0,2}> { int x [ S { 1 > 0 , 2 } . b ] ; } ; "
+                               "struct V<S{1>0,9}> { int x [ S { 1 > 0 , 9 } . b ] ; } ;";
             ASSERT_EQUALS(exp, tok(code));
             ASSERT_EQUALS("", errout_str());
         }
@@ -4881,9 +4881,9 @@ private:
                                 "template <S s, class T> struct V { T t; int x[s.b]; };\n"
                                 "V<S{1, 2}, char> v;\n";
             const char exp[] = "struct S { int a ; int b ; } ; "
-                                "struct V<S{1,2},char> ; "
-                                "V<S{1,2},char> v ; "
-                                "struct V<S{1,2},char> { char t ; int x [ S { 1 , 2 } . b ] ; } ;";
+                               "struct V<S{1,2},char> ; "
+                               "V<S{1,2},char> v ; "
+                               "struct V<S{1,2},char> { char t ; int x [ S { 1 , 2 } . b ] ; } ;";
             ASSERT_EQUALS(exp, tok(code));
             ASSERT_EQUALS("", errout_str());
         }
