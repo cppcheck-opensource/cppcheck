@@ -2520,27 +2520,29 @@ void TemplateSimplifier::expandTemplate(
             if (itype < typeParametersInDeclaration.size() && itype < mTypesUsedInTemplateInstantiation.size() &&
                 (!isVariable || !Token::Match(typeParametersInDeclaration[itype]->previous(), "<|, %type% >|,"))) {
                 typeindentlevel = 0;
-                std::stack<Token *> brackets1; // holds "(" and "{" tokens
+                std::stack<Token *> brackets1; // holds "(", "[", "{" and "<" tokens
                 bool pointerType = false;
                 Token * const dst1 = dst->previous();
                 const bool isVariadicTemplateArg = templateDeclaration.isVariadic() && itype + 1 == typeParametersInDeclaration.size();
                 if (isVariadicTemplateArg && Token::Match(start, "%name% ... %name%"))
                     start = start->tokAt(2);
                 const std::string endStr(isVariadicTemplateArg ? ">" : ",>");
-                for (const Token *typetok = mTypesUsedInTemplateInstantiation[itype].token();
+                for (Token *typetok = mTypesUsedInTemplateInstantiation[itype].token();
                      typetok && (typeindentlevel > 0 || endStr.find(typetok->str()[0]) == std::string::npos);
                      typetok = typetok->next()) {
                     if (typeindentlevel == 0 && typetok->str() == "*")
                         pointerType = true;
                     if (Token::simpleMatch(typetok, "..."))
                         continue;
-                    if (Token::Match(typetok, "%name% <") && (typetok->strAt(2) == ">" || templateParameters(typetok->next())))
+                    if (Token::Match(typetok, "%name% <") && (typetok->strAt(2) == ">" || templateParameters(typetok->next()))) {
+                        brackets1.push(typetok->next());
                         ++typeindentlevel;
-                    else if (typeindentlevel > 0 && typetok->str() == ">")
+                    } else if (typeindentlevel > 0 && typetok->str() == ">" && brackets1.top()->str() == "<") {
                         --typeindentlevel;
-                    else if (typetok->str() == "(")
+                        brackets1.pop();
+                    } else if (Token::Match(typetok, "(|[|{"))
                         ++typeindentlevel;
-                    else if (typeindentlevel > 0 && typetok->str() == ")")
+                    else if (typeindentlevel > 0 && Token::Match(typetok, ")|]|}"))
                         --typeindentlevel;
                     dst->insertTokenBefore(typetok->str(), typetok->originalName(), typetok->getMacroName());
                     dst->previous()->linenr(start->linenr());
@@ -2929,9 +2931,9 @@ void TemplateSimplifier::expandTemplate(
                         } else if (Token::Match(typetok, "const_cast|dynamic_cast|reinterpret_cast|static_cast <")) {
                             brackets1.push(typetok->next());
                             ++typeindentlevel;
-                        } else if (typetok->str() == "(")
+                        } else if (Token::Match(typetok, "(|[|{"))
                             ++typeindentlevel;
-                        else if (typeindentlevel > 0 && typetok->str() == ")")
+                        else if (typeindentlevel > 0 && Token::Match(typetok, ")|]|}"))
                             --typeindentlevel;
                         Token *back;
                         if (copy) {
@@ -3442,16 +3444,16 @@ void TemplateSimplifier::simplifyTemplateArgs(Token *start, const Token *end, st
 
                 // The condition is true. Delete the operator after the ":"..
                 else {
-                    // delete the condition token and the "?"
-                    tok->deleteNext(2);
-
+                    bool simplified = false;
                     unsigned int ternaryOplevel = 0;
                     for (const Token *endTok = colon; endTok; endTok = endTok->next()) {
                         if (Token::Match(endTok, "(|[|{"))
                             endTok = endTok->link();
-                        else if (endTok->str() == "<" && (endTok->strAt(1) == ">" || templateParameters(endTok)))
+                        else if (endTok->str() == "<" && (endTok->strAt(1) == ">" || templateParameters(endTok))) {
                             endTok = endTok->findClosingBracket();
-                        else if (endTok->str() == "?")
+                            if (!endTok)
+                                break;
+                        } else if (endTok->str() == "?")
                             ++ternaryOplevel;
                         else if (Token::Match(endTok, ")|}|]|;|,|:|>")) {
                             if (endTok->str() == ":" && ternaryOplevel)
@@ -3461,11 +3463,17 @@ void TemplateSimplifier::simplifyTemplateArgs(Token *start, const Token *end, st
                             else {
                                 invalidateInst(colon->tokAt(-1), endTok, newInst);
                                 Token::eraseTokens(colon->tokAt(-2), endTok);
+                                // delete the condition token and the "?"
+                                tok->deleteNext(2);
                                 again = true;
+                                simplified = true;
                                 break;
                             }
                         }
                     }
+                    // no end found => skip this ?: (a comparison whose '>' is taken as the end is still simplified)
+                    if (!simplified)
+                        tok = colon->previous();
                 }
             }
         }
@@ -3894,9 +3902,9 @@ std::string TemplateSimplifier::getNewName(
         else if (indentlevel == 0 && Token::Match(tok3->previous(), "[<,]")) {
             mTypesUsedInTemplateInstantiation.emplace_back(tok3, "");
         }
-        if (Token::Match(tok3, "(|["))
+        if (Token::Match(tok3, "(|[|{"))
             ++indentlevel;
-        else if (Token::Match(tok3, ")|]"))
+        else if (Token::Match(tok3, ")|]|}"))
             --indentlevel;
         const bool constconst = tok3->str() == "const" && tok3->strAt(1) == "const";
         if (!constconst) {
