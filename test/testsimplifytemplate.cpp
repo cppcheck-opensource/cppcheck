@@ -322,6 +322,7 @@ private:
         TEST_CASE(templateTypeDeductionRecursiveInstantiation); // #15372
         TEST_CASE(templateTypeDeductionMutualRecursion); // #15372
         TEST_CASE(templateTypeDeductionRemainingCalls); // the generic definition stays while undeduced calls remain
+        TEST_CASE(templateTypeDeductionDebugMessage); // #15431
         TEST_CASE(templateTypeDeductionClassMembers);  // out of line members of a class template are not kept for pending deductions
         TEST_CASE(templateTypeDeductionEnum);        // enum arguments deduce the enum, not its underlying type
         TEST_CASE(templateTypeDeductionArray);       // array arguments: only the decayed dimension is a pointer
@@ -7943,6 +7944,22 @@ private:
             ASSERT_EQUALS("", errout_str());
             ASSERT_EQUALS(exp, tok(code, dinit(CheckOptions, $.templateFullRebuild = true)));
         }
+    }
+
+    void templateTypeDeductionDebugMessage()
+    { // #15431 - a debug message is reported when there are new tokens without scope in the function body
+        const char code[] = "template<class T> void g(T t) {}\n"
+                            "template<class T, class U> U m(U u) { return u; }\n"
+                            "int ext(int);\n"
+                            "int h(bool b, int x) {\n"
+                            "    g(b);\n"
+                            "    return m<int>(ext(x));\n"
+                            "}";
+        (void)tok(code, dinit(CheckOptions, $.debugwarnings = true)); // don't crash
+        ASSERT_EQUALS("[test.cpp:6]: (debug) Failed to instantiate template \"m\". The checking continues anyway.\n"
+                      "[test.cpp:6]: (debug) Failed to instantiate template \"m\". The checking continues anyway.\n"
+                      "[test.cpp:6]: (debug) Failed to instantiate template \"m\". The checking continues anyway.\n",
+                      errout_str());
     }
 
     void templateTypeDeductionRemainingCalls()

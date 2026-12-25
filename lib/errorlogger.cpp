@@ -286,13 +286,15 @@ void ErrorMessage::calculateWarningHash(const std::list<const Token*>& callstack
         if (tok->scope()->isExecutable()) {
             // Executable scope => include all tokens in the function => if the
             // function is changed the hash is changed
+            // Tokens that are added by the template simplifier don't have a scope until the
+            // symbol database is updated
             for (const Token* t = tok; t; t = t->previous()) {
-                if (!t->scope()->isExecutable())
+                if (t->scope() && !t->scope()->isExecutable())
                     break;
                 hashString += " " + t->str();
             }
             for (const Token* t = tok->next(); t; t = t->next()) {
-                if (!t->scope()->isExecutable())
+                if (t->scope() && !t->scope()->isExecutable())
                     break;
                 hashString += " " + t->str();
             }
