@@ -321,6 +321,7 @@ private:
         TEST_CASE(templateTypeDeductionRecursion);   // recursive calls are deduced, not renamed to the current instantiation
         TEST_CASE(templateTypeDeductionRecursiveInstantiation); // #15372
         TEST_CASE(templateTypeDeductionMutualRecursion); // #15372
+        TEST_CASE(templateTypeDeductionRemovedSymbols); // #15432
         TEST_CASE(templateTypeDeductionRemainingCalls); // the generic definition stays while undeduced calls remain
         TEST_CASE(templateTypeDeductionClassMembers);  // out of line members of a class template are not kept for pending deductions
         TEST_CASE(templateTypeDeductionEnum);        // enum arguments deduce the enum, not its underlying type
@@ -7943,6 +7944,82 @@ private:
             ASSERT_EQUALS("", errout_str());
             ASSERT_EQUALS(exp, tok(code, dinit(CheckOptions, $.templateFullRebuild = true)));
         }
+    }
+
+    // the remaining symbols must not refer to symbols and tokens that have been removed
+    void checkSymbolReferences(const char* file, int line, const char* code)
+    {
+        for (const Settings* s : {&settings1, &settings1_fr}) {
+            SimpleTokenizer tokenizer(*s, *this);
+            ASSERT_LOC(tokenizer.tokenize(code), file, line);
+            const SymbolDatabase* symbolDatabase = tokenizer.getSymbolDatabase();
+
+            std::set<const Scope*> scopes{nullptr};
+            std::set<const Function*> functions{nullptr};
+            std::set<const Type*> types{nullptr};
+            for (const Scope& scope : symbolDatabase->scopeList) {
+                scopes.insert(&scope);
+                std::transform(scope.functionList.cbegin(), scope.functionList.cend(), std::inserter(functions, functions.end()), [](const Function& function) {
+                    return &function;
+                });
+            }
+            std::transform(symbolDatabase->typeList.cbegin(), symbolDatabase->typeList.cend(), std::inserter(types, types.end()), [](const Type& type) {
+                return &type;
+            });
+
+            for (const Scope& scope : symbolDatabase->scopeList) {
+                ASSERT_LOC(functions.count(scope.function) != 0, file, line);
+                ASSERT_LOC(scopes.count(scope.functionOf) != 0, file, line);
+                ASSERT_LOC(types.count(scope.definedType) != 0, file, line);
+                // every function body has a function
+                if (scope.type == ScopeType::eFunction)
+                    ASSERT_LOC(scope.function != nullptr, file, line);
+                for (const Function& function : scope.functionList) {
+                    ASSERT_LOC(isLiveToken(tokenizer, function.tokenDef), file, line);
+                    ASSERT_LOC(isLiveToken(tokenizer, function.argDef), file, line);
+                    ASSERT_LOC(types.count(function.retType) != 0, file, line);
+                    ASSERT_LOC(scopes.count(function.functionScope) != 0, file, line);
+                }
+            }
+            for (const Type& type : symbolDatabase->typeList) {
+                ASSERT_LOC(isLiveToken(tokenizer, type.classDef), file, line);
+                ASSERT_LOC(scopes.count(type.classScope) != 0, file, line);
+                for (const Type::BaseInfo& base : type.derivedFrom) {
+                    ASSERT_LOC(types.count(base.type) != 0, file, line);
+                    ASSERT_LOC(isLiveToken(tokenizer, base.nameTok), file, line);
+                }
+            }
+            for (const Variable* var : symbolDatabase->variableList()) {
+                if (var)
+                    ASSERT_LOC(types.count(var->type()) != 0, file, line);
+            }
+        }
+    }
+
+    void templateTypeDeductionRemovedSymbols()
+    { // #15432 - use after free
+        // the declaration of an overload is removed but its definition remains
+        checkSymbolReferences(__FILE__, __LINE__,
+                              "template<class T> void f(T t);\n"
+                              "template<class T> void f(T t, int i);\n"
+                              "template<class T> void f(T t, int i) {}\n"
+                              "template<class T> void f(T t) {}\n"
+                              "void h(bool b) { f(b); }");
+        // the primary template is removed but the partial specialization remains
+        checkSymbolReferences(__FILE__, __LINE__,
+                              "struct Base { static int size() { return 2; } };\n"
+                              "template<class T> struct A : Base { static int f() { return 1; } };\n"
+                              "template<class T> struct A<T*> : Base { static int f() { return size(); } };\n"
+                              "template<class T> int g(T t) { return A<T>::f(); }\n"
+                              "template<class T> int k(T t) { return g(t) + A<T>::f(); }\n"
+                              "int h(bool b, int i) { return k(b) + g(i); }");
+        // the template is removed but a class template that uses it remains
+        checkSymbolReferences(__FILE__, __LINE__,
+                              "template<class T> struct A { int n; static int f() { return 1; } };\n"
+                              "template<class T> struct D : A<T> { A<T>* p; int k() { A<T>* q = p; return q->n + p->n; } };\n"
+                              "template<class T> int g(T t) { A<T> a; a.n = 1; return a.n + A<T>::f(); }\n"
+                              "template<class T> int k(T t) { return g(t) + A<T>::f(); }\n"
+                              "int h(bool b, int i) { return k(b) + g(i); }");
     }
 
     void templateTypeDeductionRemainingCalls()
