@@ -75,6 +75,7 @@ private:
         TEST_CASE(operatorEqRetRefThis5); // ticket #1550
         TEST_CASE(operatorEqRetRefThis6); // ticket #2479
         TEST_CASE(operatorEqRetRefThis7); // ticket #5782 endless recursion
+        TEST_CASE(operatorEqRetRefThis8);
         TEST_CASE(operatorEqToSelf1);   // single class
         TEST_CASE(operatorEqToSelf2);   // nested class
         TEST_CASE(operatorEqToSelf3);   // multiple inheritance
@@ -1718,6 +1719,49 @@ private:
             "  }\n"
             "};\n");
         ASSERT_EQUALS("", errout_str());
+    }
+
+    void operatorEqRetRefThis8() { // #15414
+        checkOpertorEqRetRefThis(
+            "struct V {\n"
+            "    int n;\n"
+            "    V& operator+=(int i) { n += i; return *this; }\n"
+            "    V& operator=(const V& o) { n = 0; return (*this += o.n); }\n"
+            "};\n");
+        ASSERT_EQUALS("", errout_str());
+
+        checkOpertorEqRetRefThis(
+            "struct V {\n"
+            "    int n;\n"
+            "    V& operator=(const V& o) { n = o.n; return (V&)(*this); }\n"
+            "    V& operator=(int i) { n = i; return static_cast<V&>(*this); }\n"
+            "    V& operator=(char c) { n = c; return *(V*)this; }\n"
+            "    V& operator=(long i) { n = i; return *static_cast<V*>(this); }\n"
+            "};\n");
+        ASSERT_EQUALS("", errout_str());
+
+        checkOpertorEqRetRefThis(
+            "struct V {\n"
+            "    int n;\n"
+            "    V& operator=(char c) { n = c; return *(V*)other; }\n"
+            "    V& operator=(long i) { n = i; return *static_cast<V*>(other); }\n"
+            "};\n");
+        ASSERT_EQUALS("[test.cpp:3:8]: (style) 'operator=' should return reference to 'this' instance. [operatorEqRetRefThis]\n"
+                      "[test.cpp:4:8]: (style) 'operator=' should return reference to 'this' instance. [operatorEqRetRefThis]\n", errout_str());
+
+        checkOpertorEqRetRefThis(
+            "struct V {\n"
+            "    int n;\n"
+            "    V& operator+=(int i) { n += i; return *this; }\n"
+            "    V& operator=(V& o) { n = 0; return (o += 1); }\n"
+            "    V& operator=(int i) { n = i; return (V&)(other); }\n"
+            "    V& operator=(char c) { n = c; return (V)(*this); }\n" // temporary copy
+            "    V& operator=(long i) { n = i; return static_cast<V>(*this); }\n" // temporary copy
+            "};\n");
+        ASSERT_EQUALS("[test.cpp:4:8]: (style) 'operator=' should return reference to 'this' instance. [operatorEqRetRefThis]\n"
+                      "[test.cpp:5:8]: (style) 'operator=' should return reference to 'this' instance. [operatorEqRetRefThis]\n"
+                      "[test.cpp:6:8]: (style) 'operator=' should return reference to 'this' instance. [operatorEqRetRefThis]\n"
+                      "[test.cpp:7:8]: (style) 'operator=' should return reference to 'this' instance. [operatorEqRetRefThis]\n", errout_str());
     }
 
     // Check that operator Equal checks for assignment to self
