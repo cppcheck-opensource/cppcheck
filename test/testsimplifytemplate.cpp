@@ -7959,11 +7959,13 @@ private:
             std::set<const Type*> types{nullptr};
             for (const Scope& scope : symbolDatabase->scopeList) {
                 scopes.insert(&scope);
-                for (const Function& function : scope.functionList)
-                    functions.insert(&function);
+                std::transform(scope.functionList.cbegin(), scope.functionList.cend(), std::inserter(functions, functions.end()), [](const Function& function) {
+                    return &function;
+                });
             }
-            for (const Type& type : symbolDatabase->typeList)
-                types.insert(&type);
+            std::transform(symbolDatabase->typeList.cbegin(), symbolDatabase->typeList.cend(), std::inserter(types, types.end()), [](const Type& type) {
+                return &type;
+            });
 
             for (const Scope& scope : symbolDatabase->scopeList) {
                 ASSERT_LOC(functions.count(scope.function) != 0, file, line);
