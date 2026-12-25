@@ -3471,7 +3471,7 @@ void TemplateSimplifier::simplifyTemplateArgs(Token *start, const Token *end, st
                             }
                         }
                     }
-                    // no end found => this is not a template argument, leave the code unchanged
+                    // no end found => skip this ?: (a comparison whose '>' is taken as the end is still simplified)
                     if (!simplified)
                         tok = colon->previous();
                 }
