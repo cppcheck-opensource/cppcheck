@@ -5153,6 +5153,15 @@ private:
                       "[test.cpp:17:14]: (style) Parameter 'p' can be declared as pointer to const [constParameterPointer]\n"
                       "[test.cpp:17:22]: (style) Parameter 'q' can be declared as pointer to const [constParameterPointer]\n",
                       errout_str());
+
+        check("int* f(int* s) {\n" // #15219
+              "    int* q = s - 1;\n"
+              "    return q;\n"
+              "}\n"
+              "int g(int* p) {\n"
+              "    return *(p - 1);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:5:12]: (style) Parameter 'p' can be declared as pointer to const [constParameterPointer]\n", errout_str());
     }
 
     void constArray() {
