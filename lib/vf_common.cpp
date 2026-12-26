@@ -32,6 +32,7 @@
 
 #include "vf_settokenvalue.h"
 
+#include <algorithm>
 #include <climits>
 #include <cstddef>
 #include <cstdint>
@@ -46,6 +47,20 @@ namespace ValueFlow
     {
         if (!vt || !vt->isIntegral() || vt->pointer)
             return false;
+
+        ValueType::Sign sign = vt->sign;
+        if (sign == ValueType::Sign::UNKNOWN_SIGN && vt->type != ValueType::Type::BOOL) {
+            // A plain 'char' has the signedness of the platform, any other integral type without a
+            // known signedness has no bounds we can reason about.
+            if (vt->type != ValueType::Type::CHAR)
+                return false;
+            if (platform.defaultSign == 's' || platform.defaultSign == 'S')
+                sign = ValueType::Sign::SIGNED;
+            else if (platform.defaultSign == 'u' || platform.defaultSign == 'U')
+                sign = ValueType::Sign::UNSIGNED;
+            else
+                return false;
+        }
 
         std::uint8_t bits;
         switch (vt->type) {
@@ -71,30 +86,219 @@ namespace ValueFlow
             return false;
         }
 
+        if (bits == 0)
+            return false;
+
         if (bits == 1) {
             minValue = 0;
             maxValue = 1;
         } else if (bits < 62) {
-            if (vt->sign == ValueType::Sign::UNSIGNED) {
+            if (sign == ValueType::Sign::UNSIGNED) {
                 minValue = 0;
                 maxValue = (1LL << bits) - 1;
-            } else {
+            } else if (sign == ValueType::Sign::SIGNED) {
                 minValue = -(1LL << (bits - 1));
                 maxValue = (1LL << (bits - 1)) - 1;
+            } else {
+                return false;
             }
         } else if (bits == 64) {
-            if (vt->sign == ValueType::Sign::UNSIGNED) {
+            if (sign == ValueType::Sign::UNSIGNED) {
                 minValue = 0;
                 maxValue = LLONG_MAX; // todo max unsigned value
-            } else {
+            } else if (sign == ValueType::Sign::SIGNED) {
                 minValue = LLONG_MIN;
                 maxValue = LLONG_MAX;
+            } else {
+                return false;
             }
         } else {
             return false;
         }
 
         return true;
+    }
+
+    static ValueType::Sign resolvedIntegralSign(const ValueType* vt, const Platform& platform)
+    {
+        if (!vt)
+            return ValueType::Sign::UNKNOWN_SIGN;
+        if (vt->type == ValueType::Type::BOOL)
+            return ValueType::Sign::UNSIGNED;
+        if (vt->type == ValueType::Type::CHAR && vt->sign == ValueType::Sign::UNKNOWN_SIGN) {
+            if (platform.defaultSign == 's' || platform.defaultSign == 'S')
+                return ValueType::Sign::SIGNED;
+            if (platform.defaultSign == 'u' || platform.defaultSign == 'U')
+                return ValueType::Sign::UNSIGNED;
+        }
+        return vt->sign;
+    }
+
+    // 'getMinMaxValues' cannot represent the maximum of a 64-bit unsigned type.
+    static bool isUnsigned64(const ValueType* vt, ValueType::Sign sign, const Platform& platform)
+    {
+        return sign == ValueType::Sign::UNSIGNED &&
+               ((vt->type == ValueType::Type::LONGLONG && platform.long_long_bit == 64) ||
+                (vt->type == ValueType::Type::LONG && platform.long_bit == 64));
+    }
+
+    bool isValueRangePreservingIntegralConversion(const ValueType* src, const ValueType* dst, const Platform& platform)
+    {
+        if (!src || !dst)
+            return false;
+        if (!src->isIntegral() || !dst->isIntegral() || src->pointer || dst->pointer)
+            return false;
+
+        const ValueType::Sign srcSign = resolvedIntegralSign(src, platform);
+        const ValueType::Sign dstSign = resolvedIntegralSign(dst, platform);
+        if (srcSign == ValueType::Sign::UNKNOWN_SIGN || dstSign == ValueType::Sign::UNKNOWN_SIGN)
+            return false;
+
+        MathLib::bigint srcMin{};
+        MathLib::bigint srcMax{};
+        MathLib::bigint dstMin{};
+        MathLib::bigint dstMax{};
+        if (!getMinMaxValues(src, platform, srcMin, srcMax))
+            return false;
+        if (!getMinMaxValues(dst, platform, dstMin, dstMax))
+            return false;
+
+        if (isUnsigned64(src, srcSign, platform) && !isUnsigned64(dst, dstSign, platform))
+            return false;
+        if (isUnsigned64(dst, dstSign, platform))
+            return srcMin >= 0;
+
+        return dstMin <= srcMin && srcMax <= dstMax;
+    }
+
+    bool isValueRangePreservingIntegralConversion(const ValueType* src,
+                                                  const ValueType* dst,
+                                                  const std::list<Value>& srcValues,
+                                                  const Platform& platform)
+    {
+        if (isValueRangePreservingIntegralConversion(src, dst, platform))
+            return true;
+        if (!src || !dst)
+            return false;
+        if (!src->isIntegral() || !dst->isIntegral() || src->pointer || dst->pointer)
+            return false;
+
+        const ValueType::Sign dstSign = resolvedIntegralSign(dst, platform);
+        if (dstSign == ValueType::Sign::UNKNOWN_SIGN)
+            return false;
+
+        MathLib::bigint dstMin{};
+        MathLib::bigint dstMax{};
+        if (!getMinMaxValues(dst, platform, dstMin, dstMax))
+            return false;
+
+        // The interval the values prove for the source: the range of its type, narrowed by the
+        // impossible bounds. An impossible upper bound '!>v' makes every value '<= v' impossible and
+        // an impossible lower bound '!<v' makes every value '>= v' impossible.
+        bool hasLower = false;
+        bool hasUpper = false;
+        MathLib::bigint provenMin = std::numeric_limits<MathLib::bigint>::min();
+        MathLib::bigint provenMax = std::numeric_limits<MathLib::bigint>::max();
+
+        const ValueType::Sign srcSign = resolvedIntegralSign(src, platform);
+        MathLib::bigint srcMin{};
+        MathLib::bigint srcMax{};
+        if (srcSign != ValueType::Sign::UNKNOWN_SIGN && getMinMaxValues(src, platform, srcMin, srcMax)) {
+            hasLower = true;
+            provenMin = srcMin;
+            // The maximum of a 64-bit unsigned type has no representable bound.
+            if (!isUnsigned64(src, srcSign, platform)) {
+                hasUpper = true;
+                provenMax = srcMax;
+            }
+        }
+
+        for (const Value& value : srcValues) {
+            if (!value.isIntValue() || !value.isImpossible() || value.isInconclusive())
+                continue;
+            if (value.bound == Value::Bound::Upper && value.intvalue < std::numeric_limits<MathLib::bigint>::max()) {
+                provenMin = std::max(provenMin, value.intvalue + 1);
+                hasLower = true;
+            } else if (value.bound == Value::Bound::Lower && value.intvalue > std::numeric_limits<MathLib::bigint>::min()) {
+                provenMax = std::min(provenMax, value.intvalue - 1);
+                hasUpper = true;
+            }
+        }
+
+        if (!hasLower || provenMin < dstMin)
+            return false;
+        if (isUnsigned64(dst, dstSign, platform))
+            return true;
+        return hasUpper && provenMax <= dstMax;
+    }
+
+    bool isUnsignedArithmeticResult(const Token* tok)
+    {
+        if (!Token::Match(tok, "+|-|*"))
+            return false;
+        const ValueType* const vt = tok->valueType();
+        return vt && vt->isIntegral() && !vt->pointer && vt->type != ValueType::Type::BOOL &&
+               vt->sign == ValueType::Sign::UNSIGNED;
+    }
+
+    static bool canWrapInPlaceDirection(const ValueType* vt,
+                                        const std::list<Value>& values,
+                                        bool increase,
+                                        MathLib::bigint step,
+                                        const Platform& platform)
+    {
+        MathLib::bigint minValue = 0;
+        MathLib::bigint maxValue = 0;
+        if (!getMinMaxValues(vt, platform, minValue, maxValue))
+            return false;
+        // 'Bound::Upper' V means the value is above V and 'Bound::Lower' V that it is below V.
+        MathLib::bigint extreme = increase ? maxValue : minValue;
+        bool found = false;
+        for (const Value& v : values) {
+            if (!v.isIntValue() || !v.isImpossible() || v.isInconclusive())
+                continue;
+            if (v.bound != (increase ? Value::Bound::Lower : Value::Bound::Upper))
+                continue;
+            if (increase) {
+                if (v.intvalue == std::numeric_limits<MathLib::bigint>::min())
+                    continue;
+                extreme = found ? std::min(extreme, v.intvalue - 1) : v.intvalue - 1;
+            } else {
+                if (v.intvalue == std::numeric_limits<MathLib::bigint>::max())
+                    continue;
+                extreme = found ? std::max(extreme, v.intvalue + 1) : v.intvalue + 1;
+            }
+            found = true;
+        }
+        // Without a proven end, or with one that a 'step' update still reaches the limit of, the update may wrap.
+        if (!found)
+            return true;
+        return increase ? extreme > maxValue - step : extreme < minValue + step;
+    }
+
+    bool canWrapInPlaceArithmetic(const ValueType* vt,
+                                  const std::list<Value>& values,
+                                  ArithmeticDirection dir,
+                                  const Settings& settings,
+                                  MathLib::bigint step)
+    {
+        if (!vt || !vt->isIntegral() || vt->pointer)
+            return false;
+        // Only a type that can wrap at all is affected. Signed 'int' and wider cannot: overflowing them
+        // is undefined behaviour, so it carries no imposed wrap around.
+        if (vt->type != ValueType::Type::BOOL && vt->sign == ValueType::Sign::SIGNED) {
+            const size_t sz = vt->getSizeOf(settings, ValueType::Accuracy::ExactOrZero, ValueType::SizeOf::Pointer);
+            if ((vt->bits <= 0 || vt->bits >= settings.platform.int_bit) &&
+                (sz == 0 || sz >= settings.platform.sizeof_int))
+                return false;
+        }
+        // An unknown rhs, or a magnitude that cannot be negated, cannot be proven wrap free.
+        if (dir == ArithmeticDirection::Either || step < 0)
+            return true;
+        // Adding or subtracting 0 never wraps.
+        if (step == 0)
+            return false;
+        return canWrapInPlaceDirection(vt, values, dir == ArithmeticDirection::Increase, step, settings.platform);
     }
 
     MathLib::bigint truncateIntValue(MathLib::bigint value, size_t value_size, const ValueType* dst, const Platform& platform)

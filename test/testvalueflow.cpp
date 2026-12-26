@@ -10144,6 +10144,84 @@ private:
                "}\n";
         ASSERT_EQUALS(true, testValueOfXImpossible(code, 3U, "a", -1));
         ASSERT_EQUALS(true, testValueOfXImpossible(code, 3U, -1));
+
+        const Settings settingsUnix64 = settingsBuilder().platform(Platform::Type::Unix64).build();
+
+        const auto isImpossibleRangeBound = [](const ValueFlow::Value& value) {
+            return value.isImpossible() && value.isIntValue() && value.bound != ValueFlow::Value::Bound::Point;
+        };
+
+        // An integral cast carries the bounds of its type
+        code = "void f(unsigned int x) {\n"
+               "    return (unsigned int)x;\n"
+               "}\n";
+        SimpleTokenizer tokenizer(settingsUnix64, *this);
+        ASSERT(tokenizer.tokenize(code));
+        const Token* castTok = Token::findmatch(tokenizer.tokens(), "return (");
+        ASSERT(castTok && castTok->next() && castTok->next()->isCast());
+        castTok = castTok->next();
+        ASSERT(std::any_of(castTok->values().cbegin(), castTok->values().cend(), [](const ValueFlow::Value& value) {
+            return value.isImpossible() && value.bound == ValueFlow::Value::Bound::Upper && value.intvalue == -1;
+        }));
+        ASSERT(std::any_of(castTok->values().cbegin(), castTok->values().cend(), [](const ValueFlow::Value& value) {
+            return value.isImpossible() && value.bound == ValueFlow::Value::Bound::Lower && value.intvalue == 4294967296LL;
+        }));
+
+        // A widening cast preserves them, and arithmetic on the result moves them
+        code = "void f(unsigned int x) {\n"
+               "    return ((long long)((unsigned int)x)) - 1LL;\n"
+               "}\n";
+        SimpleTokenizer tokenizerWiden(settingsUnix64, *this);
+        ASSERT(tokenizerWiden.tokenize(code));
+        const Token* minusTokWiden = Token::findsimplematch(tokenizerWiden.tokens(), "-");
+        ASSERT(minusTokWiden);
+        ASSERT(std::any_of(minusTokWiden->values().cbegin(), minusTokWiden->values().cend(), [](const ValueFlow::Value& value) {
+            return value.isImpossible() && value.bound == ValueFlow::Value::Bound::Upper && value.intvalue == -2;
+        }));
+        ASSERT(std::any_of(minusTokWiden->values().cbegin(), minusTokWiden->values().cend(), [](const ValueFlow::Value& value) {
+            return value.isImpossible() && value.bound == ValueFlow::Value::Bound::Lower && value.intvalue == 4294967295LL;
+        }));
+
+        // An impossible range bound does not propagate through unsigned arithmetic, which wraps
+        code = "void f(unsigned int x) {\n"
+               "    return (unsigned int)x - 1u;\n"
+               "}\n";
+        SimpleTokenizer tokenizerWrap(settingsUnix64, *this);
+        ASSERT(tokenizerWrap.tokenize(code));
+        const Token* minusTokWrap = Token::findsimplematch(tokenizerWrap.tokens(), "-");
+        ASSERT(minusTokWrap);
+        ASSERT(std::none_of(minusTokWrap->values().cbegin(), minusTokWrap->values().cend(), [&](const ValueFlow::Value& value) {
+            return isImpossibleRangeBound(value) && value.intvalue == 4294967295LL;
+        }));
+
+        // ... but a subtraction that cannot wrap keeps the bounds of its operands
+        code = "void f(unsigned int l) {\n"
+               "    if (l >= 64) return;\n"
+               "    return 64u - l;\n"
+               "}\n";
+        SimpleTokenizer tokenizerNoWrap(settingsUnix64, *this);
+        ASSERT(tokenizerNoWrap.tokenize(code));
+        const Token* minusTokNoWrap = Token::findsimplematch(tokenizerNoWrap.tokens(), "-");
+        ASSERT(minusTokNoWrap);
+        ASSERT(std::any_of(minusTokNoWrap->values().cbegin(), minusTokNoWrap->values().cend(), [](const ValueFlow::Value& value) {
+            return value.isImpossible() && value.bound == ValueFlow::Value::Bound::Upper && value.intvalue == 0;
+        }));
+        ASSERT(std::any_of(minusTokNoWrap->values().cbegin(), minusTokNoWrap->values().cend(), [](const ValueFlow::Value& value) {
+            return value.isImpossible() && value.bound == ValueFlow::Value::Bound::Lower && value.intvalue == 65;
+        }));
+
+        // ... nor across a narrowing or sign changing cast
+        code = "void f(unsigned int x) {\n"
+               "    return (signed char)((unsigned int)x);\n"
+               "}\n";
+        SimpleTokenizer tokenizerNarrow(settingsUnix64, *this);
+        ASSERT(tokenizerNarrow.tokenize(code));
+        const Token* outerTok = Token::findmatch(tokenizerNarrow.tokens(), "return (");
+        ASSERT(outerTok && outerTok->next() && outerTok->next()->isCast());
+        // The bounds of the inner cast must not survive the narrowing outer cast
+        ASSERT(std::none_of(outerTok->next()->values().cbegin(), outerTok->next()->values().cend(), [&](const ValueFlow::Value& value) {
+            return isImpossibleRangeBound(value) && (value.intvalue == -1 || value.intvalue == 4294967296LL);
+        }));
     }
 
     void valueFlowImpossibleIncDec()
