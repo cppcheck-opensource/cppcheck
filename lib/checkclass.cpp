@@ -2654,9 +2654,7 @@ bool CheckClassImpl::checkConstFunc(const Scope *scope, const Function *func, Me
         if (Token::simpleMatch(lpar, "( ) ("))
             lpar = lpar->tokAt(2);
         for (const Token* tok = lpar->next(); tok && tok != funcTok->linkAt(1); tok = tok->next()) {
-            if (tok->str() == "(")
-                tok = tok->link();
-            else if ((tok->isName() && isMemberVar(scope, tok)) || (tok->isUnaryOp("&") && (tok = tok->astOperand1()) && isMemberVar(scope, tok))) {
+            if (tok->isName() && isMemberVar(scope, tok)) {
                 const Variable* var = tok->variable();
                 if (!var || (!var->isMutable() && !var->isConst()))
                     return false;
