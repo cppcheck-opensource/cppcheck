@@ -202,6 +202,7 @@ private:
         TEST_CASE(const102);
         TEST_CASE(const103);
         TEST_CASE(const104); // #15104
+        TEST_CASE(const105);
 
         TEST_CASE(const_handleDefaultParameters);
         TEST_CASE(const_passThisToMemberOfOtherClass);
@@ -7151,6 +7152,14 @@ private:
                    "    template <typename Callback>\n"
                    "    int select(DS *ds, Callback cb) { return select(*ds, cb); }\n"
                    "    int select(DS &ds) { return select(ds, [](int) {}); }\n"
+                   "};\n");
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void const105() {
+        checkConst("struct S {\n" // #15381
+                   "    char a[4];\n"
+                   "    void f(int i) { new (a) int(i); }\n"
                    "};\n");
         ASSERT_EQUALS("", errout_str());
     }
