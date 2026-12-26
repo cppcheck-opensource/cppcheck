@@ -1541,6 +1541,11 @@ private:
     void addArgumentsToSymbolTable(Function& function, const Scope& scope);
     /** fill in the missing member variables in one function scope */
     void fillMissingVariables(const Scope& functionScope);
+    // clear the references from the remaining scopes, functions, variables and types
+    void clearReferencesToRemovedSymbols(const std::unordered_set<const Token*>& removedTokens,
+                                         const std::unordered_set<const Scope*>& removedScopes,
+                                         const std::unordered_set<const Function*>& removedFunctions,
+                                         const std::unordered_set<const Type*>& removedTypes);
     void createSymbolDatabaseNeedInitialization();
     void createSymbolDatabaseVariableSymbolTable();
     void createSymbolDatabaseSetScopePointers();
