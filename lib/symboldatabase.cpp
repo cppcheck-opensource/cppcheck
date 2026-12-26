@@ -7106,7 +7106,7 @@ const Type* SymbolDatabase::findType(const Token *startTok, const Scope *startSc
                 type = scope1->definedType;
                 if (type)
                     return type;
-            } else if (lookOutside && scope->type == ScopeType::eNamespace) {
+            } else if (lookOutside && (scope->type == ScopeType::eNamespace || scope->isClassOrStruct())) {
                 scope = scope->nestedIn;
                 continue;
             } else
