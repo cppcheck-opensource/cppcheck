@@ -206,6 +206,26 @@ def test_ctu_unused_declaration(checker, tmp_path, summary, rule, used_first):
     assert 'a.c-1-13-%d' % rule in checker.existing_violations
     assert 'b.c-1-13-%d' % rule not in checker.existing_violations
 
+@pytest.mark.parametrize('summary,rule_unique,rule_unused', [
+    ('MisraTypedefInfo', 506, 203),
+    ('MisraTagName', 507, 204)
+])
+def test_ctu_declaration_location(checker, tmp_path, summary, rule_unique, rule_unused):
+    # The same name declared at a.h:1 and b.h:1 (both included by two files) and at b.h:2
+    ctu_info = tmp_path / 'test.ctu-info'
+    with open(ctu_info, 'wt') as f:
+        for declaration in [{'name': 'X', 'file': 'a.h', 'line': 1, 'column': 13, 'used': False},
+                            {'name': 'X', 'file': 'a.h', 'line': 1, 'column': 13, 'used': True},
+                            {'name': 'X', 'file': 'b.h', 'line': 1, 'column': 13, 'used': True},
+                            {'name': 'X', 'file': 'b.h', 'line': 1, 'column': 13, 'used': False},
+                            {'name': 'X', 'file': 'b.h', 'line': 2, 'column': 13, 'used': False}]:
+            f.write(json.dumps({'summary': summary, 'data': [declaration]}) + '\n')
+    checker.analyse_ctu_info([str(ctu_info)])
+    assert checker.existing_violations == {'a.h-1-13-%d' % rule_unique,
+                                           'b.h-1-13-%d' % rule_unique,
+                                           'b.h-2-13-%d' % rule_unique,
+                                           'b.h-2-13-%d' % rule_unused}
+
 def test_platform(checker):
     test_file = os.path.join('addons','test','misra','misra-test.c')
     dump_create(test_file, "--language=c++")
