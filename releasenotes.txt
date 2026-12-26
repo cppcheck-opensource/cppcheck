@@ -14,6 +14,9 @@ C/C++ support:
   and the symbol database now run in a loop until no more calls can be deduced. The instantiated functions
   are checked like any other function. The new option --template-full-rebuild recreates the symbol
   database after each deduction round instead of updating it incrementally (for debugging).
+- The lifetime analysis now uses the lifetimebound attribute ([[clang::lifetimebound]], [[msvc::lifetimebound]]
+  and __attribute__((lifetimebound))) on function parameters, constructor parameters and member functions.
+  This finds dangling references and pointers when the body of the called function is not available.
 
 GUI:
 -

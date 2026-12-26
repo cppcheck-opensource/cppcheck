@@ -317,6 +317,7 @@ private:
         TEST_CASE(ctu_arithmetic);
 
         TEST_CASE(objectIndex);
+        TEST_CASE(objectIndexLifetimeBound);
 
         TEST_CASE(checkPipeParameterSize); // ticket #3521
     }
@@ -6338,6 +6339,139 @@ private:
               "    return p[1][0];\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:3:27] -> [test.cpp:4:13]: (error) The address of variable 'v' is accessed at non-zero index. [objectIndex]\n", errout_str());
+
+        check("struct W {\n"
+              "    const int* p;\n"
+              "    int operator[](int i) const;\n"
+              "};\n"
+              "W wrap(const int& x) { return W{&x}; }\n"
+              "int f() {\n"
+              "    int x = 0;\n"
+              "    W w = wrap(x);\n"
+              "    return w[1];\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // The indexed object stores the pointer
+        check("struct H { int x; };\n"
+              "struct Canon { H hdr; H flow; };\n"
+              "struct Rec { H* dsrs[4]; };\n"
+              "extern Canon buf;\n"
+              "H* f(Rec* ns) {\n"
+              "    Canon* canon = &buf;\n"
+              "    ns->dsrs[2] = &canon->flow;\n"
+              "    return ns->dsrs[2];\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct H { int x; };\n"
+              "struct Canon { H hdr; H flow; };\n"
+              "struct Rec { H* dsrs[4]; };\n"
+              "extern Canon buf;\n"
+              "H* f(Rec* ns) {\n"
+              "    ns->dsrs[2] = &buf.flow;\n"
+              "    return ns->dsrs[2];\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct H { int x; };\n"
+              "struct Canon { H hdr; H flow; };\n"
+              "H* f() {\n"
+              "    static Canon c;\n"
+              "    H* a[4];\n"
+              "    a[2] = &c.flow;\n"
+              "    return a[2];\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct H { int x; };\n"
+              "struct Canon { H hdr; H flow; };\n"
+              "struct Rec { H* p; int n; };\n"
+              "int f(Canon& c) {\n"
+              "    Rec recs[4] = {};\n"
+              "    recs[1].p = &c.flow;\n"
+              "    return recs[2].n;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct H { int x; };\n"
+              "struct Canon { H hdr; H flow; };\n"
+              "int f(Canon c) {\n"
+              "    H* p = &c.flow;\n"
+              "    return p[1].x;\n"
+              "}\n");
+        ASSERT_EQUALS(
+            "[test.cpp:4:12] -> [test.cpp:5:13]: (error) The address of variable 'c.flow' is accessed at non-zero index. [objectIndex]\n",
+            errout_str());
+    }
+
+    void objectIndexLifetimeBound() {
+        // A result that has the type of the bound object can point to another object
+        check("struct Node { int x; int y; };\n"
+              "Node* get_children(Node& n [[clang::lifetimebound]]);\n"
+              "int f(Node n) {\n"
+              "    return get_children(n)[1].x;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct Node { int x; int y; };\n"
+              "Node nodes[4];\n"
+              "Node* get_children(Node& n [[clang::lifetimebound]]) { return nodes + n.y; }\n"
+              "int f(Node n) {\n"
+              "    Node* p = get_children(n);\n"
+              "    return p[1].x;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct Node { int x; int y; };\n"
+              "Node* get_children(Node* n [[clang::lifetimebound]]);\n"
+              "int f(Node n) {\n"
+              "    return get_children(&n)[1].x;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("int* get(int& i [[clang::lifetimebound]]);\n"
+              "int f(int i) {\n"
+              "    return get(i)[1];\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("struct Node { int x; int y; };\n"
+              "Node* get_children(Node* n [[clang::lifetimebound]]);\n"
+              "Node* wrap(Node* n) { return get_children(n); }\n"
+              "int f(Node n) {\n"
+              "    return wrap(&n)[1].x;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // The function body returns the address of the bound object
+        check("struct Node { int x; int y; };\n"
+              "Node* self(Node& n [[clang::lifetimebound]]) { return &n; }\n"
+              "int f(Node n) {\n"
+              "    return self(n)[1].x;\n"
+              "}\n");
+        ASSERT_EQUALS(
+            "[test.cpp:2:55] -> [test.cpp:2:44] -> [test.cpp:2:55] -> [test.cpp:4:17] -> [test.cpp:4:19]: (error) The address of variable 'n' is accessed at non-zero index. [objectIndex]\n",
+            errout_str());
+
+        check("struct Node { int x; int y; };\n"
+              "Node* self(Node* n [[clang::lifetimebound]]) { return n; }\n"
+              "int f(Node n) {\n"
+              "    return self(&n)[1].x;\n"
+              "}\n");
+        ASSERT_EQUALS(
+            "[test.cpp:4:17] -> [test.cpp:4:17] -> [test.cpp:4:20]: (error) The address of variable 'n' is accessed at non-zero index. [objectIndex]\n",
+            errout_str());
+
+        check("struct Node { int x; int y; };\n"
+              "Node* self(Node* n [[clang::lifetimebound]]) { return n; }\n"
+              "Node* wrap(Node* n) { return self(n); }\n"
+              "int f(Node n) {\n"
+              "    return wrap(&n)[1].x;\n"
+              "}\n");
+        ASSERT_EQUALS(
+            "[test.cpp:5:17] -> [test.cpp:5:17] -> [test.cpp:3:34] -> [test.cpp:3:35] -> [test.cpp:5:20]: (error) The address of variable 'n' is accessed at non-zero index. [objectIndex]\n",
+            errout_str());
     }
 
     void checkPipeParameterSize() { // #3521

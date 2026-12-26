@@ -480,6 +480,23 @@ def test_large_number_of_violations_and_suppressions(tmpdir):
     cppcheck([filename_main] + ['--addon=misra.py', '--check-level=exhaustive', '--enable=all', f'--suppressions-list={suppressions_file}'])
 
 
+@pytest.mark.timeout(5)
+def test_slow_lifetimebound_nested_calls(tmpdir):
+    # The argument was followed for the lifetimebound attribute and again for the function body
+    filename = os.path.join(tmpdir, 'hang.cpp')
+    expr = 'a'
+    for _ in range(18):
+        expr = 'pass({})'.format(expr)
+    with open(filename, 'wt') as f:
+        f.write("const int& pass(const int& x [[clang::lifetimebound]]) { return x; }\n")
+        f.write("int f() {\n")
+        f.write("    int a = 0;\n")
+        f.write("    const int& r = {};\n".format(expr))
+        f.write("    return r;\n")
+        f.write("}\n")
+    cppcheck([filename]) # should not take more than ~1 second
+
+
 @pytest.mark.timeout(20)
 def test_slow_ctu_header_included_by_many_files(tmpdir):
     # 15292: whole program analysis was very slow when a header with nested calls is included by many files
