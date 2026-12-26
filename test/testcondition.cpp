@@ -5014,6 +5014,393 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
+        check("bool g();\n" // only the path that skips 'w = true' returns
+              "void use();\n"
+              "void f(bool a, bool b) {\n"
+              "    if (a) {\n"
+              "        bool w = false;\n"
+              "        if (g())\n"
+              "            w = true;\n"
+              "        if (!w || !b)\n"
+              "            return;\n"
+              "    }\n"
+              "    if (b && a)\n"
+              "        use();\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("bool g();\n" // the path splits in a block that is always entered
+              "void use();\n"
+              "void f(bool a, bool b) {\n"
+              "    if (a) {\n"
+              "        bool w = false;\n"
+              "        if (a) {\n"
+              "            if (g())\n"
+              "                w = true;\n"
+              "        }\n"
+              "        if (!w)\n"
+              "            return;\n"
+              "    }\n"
+              "    if (b && a)\n"
+              "        use();\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:9] -> [test.cpp:6:13]: (warning) Identical inner 'if' condition is always true. [identicalInnerCondition]\n",
+                      errout_str());
+
+        check("bool g();\n" // x is assigned on the path that sets w
+              "void use();\n"
+              "void f(int x) {\n"
+              "    if (x == 0) {\n"
+              "        bool w = false;\n"
+              "        if (g())\n"
+              "            w = true;\n"
+              "        if (w)\n"
+              "            x = 1;\n"
+              "    } else {\n"
+              "        return;\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use();\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("bool g();\n"
+              "void use();\n"
+              "void f(bool c) {\n"
+              "    int x = 0;\n"
+              "    if (c) {\n"
+              "        bool w = false;\n"
+              "        if (g())\n"
+              "            w = true;\n"
+              "        if (w)\n"
+              "            x = 1;\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use();\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("bool g();\n" // every path returns
+              "void use();\n"
+              "void f(bool a, bool b) {\n"
+              "    if (a) {\n"
+              "        bool w = false;\n"
+              "        if (g())\n"
+              "            w = true;\n"
+              "        if (!w)\n"
+              "            return;\n"
+              "        return;\n"
+              "    }\n"
+              "    if (b && a)\n"
+              "        use();\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:9] -> [test.cpp:12:14]: (style) Condition 'a' is always false [knownConditionTrueFalse]\n",
+                      errout_str());
+
+        check("bool g();\n"
+              "void use();\n"
+              "void f(int x) {\n"
+              "    if (x == 0) {\n"
+              "        if (g())\n"
+              "            x = 1;\n"
+              "        return;\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use();\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:11] -> [test.cpp:9:11]: (style) Condition 'x==0' is always false [knownConditionTrueFalse]\n",
+                      errout_str());
+
+        check("bool g();\n" // the path that does not return assigns x
+              "int h();\n"
+              "void use(int);\n"
+              "void f(int x) {\n"
+              "    if (x == 0) {\n"
+              "        bool w = false;\n"
+              "        if (g())\n"
+              "            w = true;\n"
+              "        if (!w)\n"
+              "            return;\n"
+              "        x = h();\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use(x);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("bool g();\n"
+              "void use(const int*);\n"
+              "void f(const int* p, const int* q) {\n"
+              "    if (!p) {\n"
+              "        bool w = false;\n"
+              "        if (g())\n"
+              "            w = true;\n"
+              "        if (!w)\n"
+              "            return;\n"
+              "        p = q;\n"
+              "    }\n"
+              "    if (p)\n"
+              "        use(p);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("bool g();\n" // x is not 0 on every path that leaves the block
+              "void use(int);\n"
+              "void f(int x) {\n"
+              "    if (x == 0) {\n"
+              "        bool w = false;\n"
+              "        if (g())\n"
+              "            w = true;\n"
+              "        if (!w)\n"
+              "            return;\n"
+              "        x = 3;\n"
+              "        use(x);\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use(x);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:13:11]: (style) Condition 'x==0' is always false [knownConditionTrueFalse]\n",
+                      errout_str());
+
+        check("void use(int);\n" // the same with an else block
+              "void f(int x) {\n"
+              "    if (x == 0) {\n"
+              "        x = 3;\n"
+              "    } else {\n"
+              "        use(x);\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use(x);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:8:11]: (style) Condition 'x==0' is always false [knownConditionTrueFalse]\n",
+                      errout_str());
+
+        check("void use(int);\n" // the value is changed again through a pointer
+              "void f(int x) {\n"
+              "    if (x == 0) {\n"
+              "        int* p = &x;\n"
+              "        x = 3;\n"
+              "        *p = 0;\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use(x);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("bool g();\n" // one path leaves the block with 0
+              "void use(int);\n"
+              "void f(int x) {\n"
+              "    if (x == 0) {\n"
+              "        x = 3;\n"
+              "        if (g())\n"
+              "            x = 0;\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use(x);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("bool g();\n"
+              "void use(int);\n"
+              "void f(int x) {\n"
+              "    if (x == 0) {\n"
+              "        if (g())\n"
+              "            x = 3;\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use(x);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void use(int);\n" // the block is also skipped when c is false
+              "void f(int x, bool c) {\n"
+              "    if (c && x == 0)\n"
+              "        x = 3;\n"
+              "    if (x == 0)\n"
+              "        use(x);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("bool g();\n" // the path out of the else block assigns x later
+              "bool c();\n"
+              "int h();\n"
+              "void use(int);\n"
+              "void f(int x) {\n"
+              "    if (x == 0) {\n"
+              "        if (c()) {\n"
+              "        } else {\n"
+              "            bool w = false;\n"
+              "            if (g())\n"
+              "                w = true;\n"
+              "            if (!w)\n"
+              "                return;\n"
+              "        }\n"
+              "        x = h();\n"
+              "    } else {\n"
+              "        return;\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use(x);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("bool g();\n" // the same in a block that is always entered
+              "int h();\n"
+              "void use(int);\n"
+              "void f(int x) {\n"
+              "    if (x == 0) {\n"
+              "        if (x == 0) {\n"
+              "            bool w = false;\n"
+              "            if (g())\n"
+              "                w = true;\n"
+              "            if (!w)\n"
+              "                return;\n"
+              "        }\n"
+              "        x = h();\n"
+              "    } else {\n"
+              "        return;\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use(x);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:5:11] -> [test.cpp:6:15]: (warning) Identical inner 'if' condition is always true. [identicalInnerCondition]\n",
+                      errout_str());
+
+        check("bool g();\n" // #15264 - the split is in another then block
+              "bool h();\n"
+              "void use();\n"
+              "void f(bool a, bool b) {\n"
+              "    if (a) {\n"
+              "        if (h()) {\n"
+              "            bool w = false;\n"
+              "            if (g())\n"
+              "                w = true;\n"
+              "            if (!w)\n"
+              "                return;\n"
+              "        } else {\n"
+              "            return;\n"
+              "        }\n"
+              "    }\n"
+              "    if (b && a)\n"
+              "        use();\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("bool g();\n" // #15264 - the split is in a loop
+              "void use();\n"
+              "void f(bool a, bool b, bool c) {\n"
+              "    if (a) {\n"
+              "        bool w = false;\n"
+              "        while (g()) {\n"
+              "            if (c)\n"
+              "                w = true;\n"
+              "        }\n"
+              "        if (!w)\n"
+              "            return;\n"
+              "    }\n"
+              "    if (b && a)\n"
+              "        use();\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("bool g();\n" // the else path assigns x in a later block
+              "bool c();\n"
+              "void use();\n"
+              "void f(int x) {\n"
+              "    if (x == 0) {\n"
+              "        bool w = false;\n"
+              "        if (c()) {\n"
+              "        } else {\n"
+              "            if (g())\n"
+              "                w = true;\n"
+              "        }\n"
+              "        if (w)\n"
+              "            x = 1;\n"
+              "    } else {\n"
+              "        return;\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use();\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("bool g();\n" // the path out of the loop assigns x in a block
+              "void use();\n"
+              "void f(int x, bool c) {\n"
+              "    if (x == 0) {\n"
+              "        bool w = false;\n"
+              "        while (g()) {\n"
+              "            if (c)\n"
+              "                w = true;\n"
+              "        }\n"
+              "        if (w)\n"
+              "            x = 1;\n"
+              "    } else {\n"
+              "        return;\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use();\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("bool g();\n" // past 'if (c)' one path stands for both outcomes
+              "void use();\n"
+              "void f(int x, bool c) {\n"
+              "    if (x == 0) {\n"
+              "        if (g())\n"
+              "            return;\n"
+              "        if (g())\n"
+              "            x = 2;\n"
+              "        bool w = false;\n"
+              "        if (c)\n"
+              "            w = true;\n"
+              "        if (w)\n"
+              "            x = 1;\n"
+              "    } else {\n"
+              "        return;\n"
+              "    }\n"
+              "    if (x == 0)\n"
+              "        use();\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        {
+            // No split: the path past 'if (g())' stands for both outcomes
+            /*const*/ Settings s = settings0;
+            s.vfOptions.maxForwardConditionForkDepth = 0;
+            check("bool g();\n"
+                  "void use();\n"
+                  "void f(int x) {\n"
+                  "    if (x == 0) {\n"
+                  "        bool w = false;\n"
+                  "        if (g())\n"
+                  "            w = true;\n"
+                  "        if (w)\n"
+                  "            x = 1;\n"
+                  "    } else {\n"
+                  "        return;\n"
+                  "    }\n"
+                  "    if (x == 0)\n"
+                  "        use();\n"
+                  "}\n", s);
+            ASSERT_EQUALS("", errout_str());
+
+            check("bool g();\n" // #15264
+                  "void use();\n"
+                  "void f(bool a, bool b) {\n"
+                  "    if (a) {\n"
+                  "        bool w = false;\n"
+                  "        if (g())\n"
+                  "            w = true;\n"
+                  "        if (!w || !b)\n"
+                  "            return;\n"
+                  "    }\n"
+                  "    if (b && a)\n"
+                  "        use();\n"
+                  "}\n", s);
+            ASSERT_EQUALS("", errout_str());
+        }
+
         check("template <typename Char>\n" // deduced template parameter type is integral
               "void f0(Char c)\n"
               "{\n"
@@ -6041,7 +6428,7 @@ private:
               "    if(x == 1) { x++; }\n"
               "    if(x == 1) {}\n"
               "}\n");
-        ASSERT_EQUALS("", errout_str());
+        ASSERT_EQUALS("[test.cpp:3:10]: (style) Condition 'x==1' is always false [knownConditionTrueFalse]\n", errout_str());
 
         // #8996
         check("void g(int** v);\n"
@@ -6515,7 +6902,11 @@ private:
                       "[test.cpp:6:13]: note: Condition '!b' is redundant\n"
                       "[test.cpp:7:13]: style: The statement 'if (!b) b=false' is redundant. [duplicateConditionalAssign]\n"
                       "[test.cpp:7:19]: note: Assignment 'b=false'\n"
-                      "[test.cpp:7:13]: note: Condition '!b' is redundant\n",
+                      "[test.cpp:7:13]: note: Condition '!b' is redundant\n"
+                      "[test.cpp:6:13]: style: Condition '!b' is always true [knownConditionTrueFalse]\n"
+                      "[test.cpp:5:13]: note: condition 'b'\n"
+                      "[test.cpp:6:13]: note: Condition '!b' is always true\n"
+                      "[test.cpp:7:13]: style: Condition '!b' is always false [knownConditionTrueFalse]\n",
                       errout_str());
 
         check("void f(bool& b) {\n" // #14915

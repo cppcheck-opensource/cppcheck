@@ -3527,22 +3527,22 @@ static void valueFlowConditionExpressions(const TokenList& tokenlist,
                         continue;
                 }
                 for (const Token* condTok2 : conds) {
+                    // The expression does not occur after the scope of its
+                    // variables
+                    const Token* end = ValueFlow::getEndOfExprScope(condTok2, scope2);
+                    if (!precedes(end, scope2->bodyEnd))
+                        end = scope2->bodyEnd;
                     auto a1 = makeSameExpressionAnalyzer(condTok2,
                                                          makeConditionValue(0, condTok2, false, false, settings),
                                                          settings);
-                    valueFlowGenericForward(startTok->link()->next(), scope2->bodyEnd, a1, tokenlist, errorLogger, settings);
+                    valueFlowGenericForward(startTok->link()->next(), end, a1, tokenlist, errorLogger, settings);
 
                     if (is1) {
                         auto a2 = makeOppositeExpressionAnalyzer(true,
                                                                  condTok2,
                                                                  makeConditionValue(1, condTok2, false, false, settings),
                                                                  settings);
-                        valueFlowGenericForward(startTok->link()->next(),
-                                                scope2->bodyEnd,
-                                                a2,
-                                                tokenlist,
-                                                errorLogger,
-                                                settings);
+                        valueFlowGenericForward(startTok->link()->next(), end, a2, tokenlist, errorLogger, settings);
                     }
                 }
             }
@@ -4405,6 +4405,17 @@ static void insertNegateKnown(std::list<ValueFlow::Value>& values, const std::li
     }
 }
 
+static std::vector<ValuePtr<Analyzer>> makeAnalyzers(const Token* exprTok,
+                                                     const std::list<ValueFlow::Value>& values,
+                                                     const Settings& settings)
+{
+    std::vector<ValuePtr<Analyzer>> analyzers;
+    std::transform(values.cbegin(), values.cend(), std::back_inserter(analyzers), [&](const ValueFlow::Value& v) {
+        return makeAnalyzer(exprTok, v, settings);
+    });
+    return analyzers;
+}
+
 struct ConditionHandler {
     struct Condition {
         const Token* vartok{};
@@ -4695,14 +4706,6 @@ struct ConditionHandler {
         });
     }
 
-    static void lowerToInconclusive(std::list<ValueFlow::Value>& values)
-    {
-        for (ValueFlow::Value& v : values) {
-            if (!v.isImpossible())
-                v.setInconclusive();
-        }
-    }
-
     void afterCondition(TokenList& tokenlist,
                         const SymbolDatabase& symboldatabase,
                         ErrorLogger& errorLogger,
@@ -4877,7 +4880,6 @@ struct ConditionHandler {
                 }
             }
 
-            bool deadBranch[] = {false, false};
             // start token of conditional code
             Token* startTokens[] = {nullptr, nullptr};
             // determine startToken(s)
@@ -4886,150 +4888,91 @@ struct ConditionHandler {
             if (Token::simpleMatch(top->link()->linkAt(1), "} else {"))
                 startTokens[1] = top->link()->linkAt(1)->tokAt(2);
 
-            int changeBlock = -1;
-            int bailBlock = -1;
+            if (!startTokens[0])
+                return;
 
-            for (int i = 0; i < 2; i++) {
-                const Token* const startToken = startTokens[i];
-                if (!startToken)
-                    continue;
-                std::list<ValueFlow::Value>& values = (i == 0 ? thenValues : elseValues);
+            if (allowKnown)
+                valueFlowSetConditionToKnown(condTok, thenValues, true);
+            if (startTokens[1]) {
                 if (allowKnown)
-                    valueFlowSetConditionToKnown(condTok, values, i == 0);
-
-                Analyzer::Result r = forward(startTokens[i], startTokens[i]->link(), cond.vartok, values, tokenlist, errorLogger, settings);
-                deadBranch[i] = r.terminate == Analyzer::Terminate::Escape;
-                if (r.action.isModified() && !deadBranch[i])
-                    changeBlock = i;
-                if (r.terminate != Analyzer::Terminate::None && r.terminate != Analyzer::Terminate::Escape &&
-                    r.terminate != Analyzer::Terminate::Modified)
-                    bailBlock = i;
-                changeKnownToPossible(values);
-            }
-            if (changeBlock >= 0 && !Token::simpleMatch(top->previous(), "while (")) {
-                if (settings.debugwarnings)
-                    bailout(tokenlist,
-                            errorLogger,
-                            startTokens[changeBlock]->link(),
-                            "valueFlowAfterCondition: " + cond.vartok->expressionString() +
-                            " is changed in conditional block");
-                return;
-            }
-            if (bailBlock >= 0) {
-                if (settings.debugwarnings)
-                    bailout(tokenlist,
-                            errorLogger,
-                            startTokens[bailBlock]->link(),
-                            "valueFlowAfterCondition: bailing in conditional block");
-                return;
-            }
-
-            // After conditional code..
-            if (Token::simpleMatch(top->link(), ") {")) {
-                Token* after = top->link()->linkAt(1);
-                bool dead_if = deadBranch[0];
-                bool dead_else = deadBranch[1];
-                const Token* unknownFunction = nullptr;
-                if (condTok->astParent() && Token::Match(top->previous(), "while|for ("))
-                    dead_if = !isBreakScope(after);
-                else if (!dead_if)
-                    dead_if = isReturnScope(after, settings.library, &unknownFunction);
-
-                // If the taken branch might not return (it ends in a call to an unknown,
-                // possibly noreturn function) then its values might not flow past the
-                // conditional code -> lower them to inconclusive.
-                if (!dead_if && unknownFunction) {
-                    if (settings.debugwarnings)
-                        bailout(tokenlist, errorLogger, unknownFunction, "possible noreturn scope");
-                    lowerToInconclusive(thenValues);
-                }
-
-                if (Token::simpleMatch(after, "} else {")) {
-                    after = after->linkAt(2);
-                    unknownFunction = nullptr;
-                    if (!dead_else)
-                        dead_else = isReturnScope(after, settings.library, &unknownFunction);
-                    if (!dead_else && unknownFunction) {
-                        if (settings.debugwarnings)
-                            bailout(tokenlist, errorLogger, unknownFunction, "possible noreturn scope");
-                        lowerToInconclusive(elseValues);
-                    }
-                }
-
-                if (dead_if && dead_else)
-                    return;
-
-                std::list<ValueFlow::Value> values;
-                if (dead_if) {
-                    values = std::move(elseValues);
-                } else if (dead_else) {
-                    values = std::move(thenValues);
-                } else {
-                    std::copy_if(thenValues.cbegin(),
-                                 thenValues.cend(),
-                                 std::back_inserter(values),
-                                 [](const ValueFlow::Value& v) {
-                        return v.isPossible() || v.isInconclusive();
-                    });
-                    std::copy_if(elseValues.cbegin(),
-                                 elseValues.cend(),
-                                 std::back_inserter(values),
-                                 [](const ValueFlow::Value& v) {
-                        return v.isPossible() || v.isInconclusive();
-                    });
-                }
-
-                if (values.empty())
-                    return;
-
-                if (dead_if || dead_else) {
-                    const Token* parent = condTok->astParent();
-                    // Skip the not operator
-                    while (Token::simpleMatch(parent, "!"))
+                    valueFlowSetConditionToKnown(condTok, elseValues, false);
+            } else {
+                // If the whole condition is false, a part of a && is not
+                // decided: its else values are only possible
+                const Token* parent = condTok->astParent();
+                while (Token::simpleMatch(parent, "!"))
+                    parent = parent->astParent();
+                bool possible = false;
+                if (Token::Match(parent, "&&|%oror%")) {
+                    const std::string& op(parent->str());
+                    while (parent && parent->str() == op)
                         parent = parent->astParent();
-                    bool possible = false;
-                    if (Token::Match(parent, "&&|%oror%")) {
-                        const std::string& op(parent->str());
-                        while (parent && parent->str() == op)
-                            parent = parent->astParent();
-                        if (Token::simpleMatch(parent, "!") || Token::simpleMatch(parent, "== false"))
-                            possible = op == "||";
-                        else
-                            possible = op == "&&";
-                    }
-                    if (possible) {
-                        values.remove_if(std::mem_fn(&ValueFlow::Value::isImpossible));
-                        changeKnownToPossible(values);
-                    } else if (allowKnown) {
-                        valueFlowSetConditionToKnown(condTok, values, true);
-                        valueFlowSetConditionToKnown(condTok, values, false);
-                    }
+                    if (Token::simpleMatch(parent, "!") || Token::simpleMatch(parent, "== false"))
+                        possible = op == "||";
+                    else
+                        possible = op == "&&";
                 }
-                if (values.empty())
-                    return;
-                const bool isKnown = std::any_of(values.cbegin(), values.cend(), [&](const ValueFlow::Value& v) {
-                    return v.isKnown() || v.isImpossible();
-                });
-                if (isKnown && isBreakOrContinueScope(after)) {
-                    const Scope* loopScope = getLoopScope(cond.vartok);
-                    if (loopScope) {
-                        Analyzer::Result r = forward(after, loopScope->bodyEnd, cond.vartok, values, tokenlist, errorLogger, settings);
-                        if (r.terminate != Analyzer::Terminate::None)
-                            return;
-                        if (r.action.isModified())
-                            return;
-                        auto* start = const_cast<Token*>(loopScope->bodyEnd);
-                        if (Token::simpleMatch(start, "} while (")) {
-                            start = start->tokAt(2);
-                            forward(start, start->link(), cond.vartok, values, tokenlist, errorLogger, settings);
-                            start = start->link();
-                        }
-                        values.remove_if(std::mem_fn(&ValueFlow::Value::isImpossible));
-                        changeKnownToPossible(values);
-                    }
+                if (possible) {
+                    lowerToPossible(elseValues);
+                } else if (allowKnown) {
+                    valueFlowSetConditionToKnown(condTok, elseValues, true);
+                    valueFlowSetConditionToKnown(condTok, elseValues, false);
                 }
-                forward(after, ValueFlow::getEndOfExprScope(cond.vartok, scope), cond.vartok, values, tokenlist, errorLogger, settings);
             }
+            const Token* end = ValueFlow::getEndOfExprScope(cond.vartok, scope);
+            const bool isIf = Token::simpleMatch(top->previous(), "if (");
+            const bool isWhile = Token::simpleMatch(top->previous(), "while (");
+            Token* thenEnd = startTokens[0]->link();
+            // The block always leaves an enclosing loop or goes on with its
+            // next iteration: the else values are walked to the loop end first
+            const Scope* loopScope = nullptr;
+            if (!startTokens[1] && isBreakOrContinueScope(thenEnd) && (isIf || !isBreakScope(thenEnd)))
+                loopScope = getLoopScope(cond.vartok);
+            std::vector<ValuePtr<Analyzer>> elseAnalyzers;
+            if (!loopScope)
+                elseAnalyzers = makeAnalyzers(cond.vartok, elseValues, settings);
+            const std::array<Analyzer::Result, 2> results = valueFlowGenericForwardCondition(condTok,
+                                                                                             end,
+                                                                                             makeAnalyzers(cond.vartok, thenValues, settings),
+                                                                                             std::move(elseAnalyzers),
+                                                                                             tokenlist,
+                                                                                             errorLogger,
+                                                                                             settings);
+            if (settings.debugwarnings) {
+                for (int i : {1, 0}) {
+                    const Analyzer::Result& r = results[i];
+                    if (!startTokens[i] || r.terminate == Analyzer::Terminate::Escape)
+                        continue;
+                    if (r.action.isModified() && !isWhile)
+                        bailout(tokenlist,
+                                errorLogger,
+                                startTokens[i]->link(),
+                                "valueFlowAfterCondition: " + cond.vartok->expressionString() +
+                                " is changed in conditional block");
+                    else if (!r.action.isModified() && r.terminate != Analyzer::Terminate::None)
+                        bailout(tokenlist,
+                                errorLogger,
+                                startTokens[i]->link(),
+                                "valueFlowAfterCondition: bailing in conditional block");
+                }
+            }
+            if (!loopScope)
+                return;
+            // The values hold to the end of the loop body and in the condition
+            // of a do while loop. After that they are possible.
+            if (std::any_of(elseValues.cbegin(), elseValues.cend(), [](const ValueFlow::Value& v) {
+                return v.isKnown() || v.isImpossible();
+            })) {
+                const Analyzer::Result r = forward(thenEnd, loopScope->bodyEnd, cond.vartok, elseValues, tokenlist, errorLogger, settings);
+                if (r.terminate != Analyzer::Terminate::None || r.action.isModified())
+                    return;
+                if (Token::simpleMatch(loopScope->bodyEnd, "} while (")) {
+                    auto* start = const_cast<Token*>(loopScope->bodyEnd->tokAt(2));
+                    forward(start, start->link(), cond.vartok, elseValues, tokenlist, errorLogger, settings);
+                }
+                lowerToPossible(elseValues);
+            }
+            forward(thenEnd, end, cond.vartok, elseValues, tokenlist, errorLogger, settings);
         });
     }
     virtual ~ConditionHandler() = default;

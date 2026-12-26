@@ -1678,11 +1678,6 @@ void TemplateSimplifier::getTemplateInstantiations()
                 Token::Match(tok, "const_cast|dynamic_cast|reinterpret_cast|static_cast"))
                 continue;
 
-            if (tok == skip) {
-                skip = nullptr;
-                continue;
-            }
-
             // Add inner template instantiations first => go to the ">"
             // and then parse backwards, adding all seen instantiations
             Token *tok2 = tok->next()->findClosingBracket();
