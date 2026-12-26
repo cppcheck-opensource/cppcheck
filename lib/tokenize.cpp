@@ -5026,6 +5026,15 @@ static bool isPointerToArrayDeclarator(const Token* tok, const VariableMap& vari
     return Token::simpleMatch(tok, ") [");
 }
 
+// Does the expression continue after the initialization that starts at the "{"? For instance: R{}.x, R{}(), R{} + 1
+// Then the "{" can't be the start of a constructor body.
+static bool isInitInExpression(const Token* tok)
+{
+    const Token* const next = tok->link()->next();
+    // "~" and "!" are not binary operators, a destructor can follow a constructor body
+    return next && (next->str() == "." || next->isExtendedOp()) && !Token::Match(next, "~|!");
+}
+
 void Tokenizer::setVarIdPass1(bool incremental)
 {
     const bool cpp = isCPP();
@@ -5120,7 +5129,10 @@ void Tokenizer::setVarIdPass1(bool incremental)
             if (!Token::Match(startToken->previous(), "union|struct|enum|namespace {") &&
                 !(initlist && Token::Match(startToken->previous(), "%name%|>|>>|(|,|{") && Token::Match(startToken->link(), "} ,|{|)|}|..."))) {
 
-                if (tok->str() == "{") {
+                if (initlist && tok->str() == "{" && isInitInExpression(tok)) {
+                    // initialization inside the initializer list, the initializer list continues after the "}"
+                    scopeStack.emplace(/*isExecutable=*/ true, /*isStructInit=*/ true, /*isEnum=*/ false, variableMap.getVarId());
+                } else if (tok->str() == "{") {
                     bool isExecutable;
                     const Token *prev = tok->previous();
                     while (Token::Match(prev, "%name%|."))

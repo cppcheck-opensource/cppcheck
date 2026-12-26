@@ -2827,6 +2827,42 @@ private:
                       "10: } ;\n"
                       "11: int T :: g ( ) { return * p@5 ; }\n",
                       tokenize(code14));
+
+        const char code15[] = "struct R { int x; };\n" // #15409
+                              "class C {\n"
+                              "    int a;\n"
+                              "    int s;\n"
+                              "public:\n"
+                              "    explicit C(int s) : a(R{}.x), s(s) {}\n"
+                              "    ~C();\n"
+                              "    C(int s, int) : a(R{}()), s(s) {}\n"
+                              "    C(int s, char) : a(R{}[0]), s(s) {}\n"
+                              "    C(int s, long) : a(R{} + 1), s(s) {}\n"
+                              "    C(int s, bool) : a(s ? R{} : R{}), s(s) {}\n"
+                              "    C(int s, float) : a{R{s}.x}, s(s) { int q = s; }\n"
+                              "    C(int s, double) : a(decltype(f()){}.x), s(s) {}\n"
+                              "    C(int s, short) : a(R{N * s}.x), s(s) {}\n"
+                              "    C(int s, int*) : a(f(new int[2]{N * s, 1})), s(s) {}\n"
+                              "    int g() { return s; }\n"
+                              "};\n";
+        ASSERT_EQUALS("1: struct R { int x@1 ; } ;\n"
+                      "2: class C {\n"
+                      "3: int a@2 ;\n"
+                      "4: int s@3 ;\n"
+                      "5: public:\n"
+                      "6: explicit C ( int s@4 ) : a@2 ( R { } . x ) , s@3 ( s@4 ) { }\n"
+                      "7: ~ C ( ) ;\n"
+                      "8: C ( int s@5 , int ) : a@2 ( R { } ( ) ) , s@3 ( s@5 ) { }\n"
+                      "9: C ( int s@6 , char ) : a@2 ( R { } [ 0 ] ) , s@3 ( s@6 ) { }\n"
+                      "10: C ( int s@7 , long ) : a@2 ( R { } + 1 ) , s@3 ( s@7 ) { }\n"
+                      "11: C ( int s@8 , bool ) : a@2 ( s@8 ? R { } : R { } ) , s@3 ( s@8 ) { }\n"
+                      "12: C ( int s@9 , float ) : a@2 { R { s@9 } . x } , s@3 ( s@9 ) { int q@10 ; q@10 = s@9 ; }\n"
+                      "13: C ( int s@11 , double ) : a@2 ( decltype ( f ( ) ) { } . x ) , s@3 ( s@11 ) { }\n"
+                      "14: C ( int s@12 , short ) : a@2 ( R { N * s@12 } . x ) , s@3 ( s@12 ) { }\n"
+                      "15: C ( int s@13 , int * ) : a@2 ( f ( new int [ 2 ] { N * s@13 , 1 } ) ) , s@3 ( s@13 ) { }\n"
+                      "16: int g ( ) { return s@3 ; }\n"
+                      "17: } ;\n",
+                      tokenize(code15));
     }
 
     void varid_initListWithBaseTemplate() {
