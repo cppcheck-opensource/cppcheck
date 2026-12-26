@@ -1807,10 +1807,29 @@ void CheckClassImpl::checkReturnPtrThis(const Scope *scope, const Function *func
         foundReturn = true;
 
         const Token *retExpr = tok->astOperand1();
-        if (retExpr && retExpr->str() == "=")
-            retExpr = retExpr->astOperand1();
-        if (retExpr && retExpr->isUnaryOp("*") && Token::simpleMatch(retExpr->astOperand1(), "this"))
-            continue;
+        while (retExpr) {
+            if (retExpr->isAssignmentOp())
+                retExpr = retExpr->astOperand1();
+            else if (retExpr->isCast() && Token::simpleMatch(retExpr->link()->previous(), "& )")) // (T&)x
+                retExpr = retExpr->astOperand1();
+            else if (retExpr->isCast() && Token::simpleMatch(retExpr->tokAt(-2), "& > (")) // static_cast<T&>(x)
+                retExpr = retExpr->astOperand2();
+            else
+                break;
+        }
+        if (retExpr && retExpr->isUnaryOp("*")) {
+            const Token *ptrExpr = retExpr->astOperand1();
+            while (ptrExpr && ptrExpr->isCast()) {
+                if (Token::simpleMatch(ptrExpr->link()->previous(), "* )")) // (T*)x
+                    ptrExpr = ptrExpr->astOperand1();
+                else if (Token::simpleMatch(ptrExpr->tokAt(-2), "* > (")) // static_cast<T*>(x)
+                    ptrExpr = ptrExpr->astOperand2();
+                else
+                    break;
+            }
+            if (Token::simpleMatch(ptrExpr, "this"))
+                continue;
+        }
 
         std::string cast("( " + scope->className + " & )");
         if (Token::simpleMatch(tok->next(), cast.c_str(), cast.size()))
