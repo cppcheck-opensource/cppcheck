@@ -106,6 +106,7 @@ private:
         TEST_CASE(simplifyUsing10720);
         TEST_CASE(simplifyUsing13873); // function declaration
         TEST_CASE(simplifyUsing14877);
+        TEST_CASE(simplifyUsing15315);
 
         TEST_CASE(scopeInfo1);
         TEST_CASE(scopeInfo2);
@@ -1811,6 +1812,48 @@ private:
         const char code[] = "using C = struct C { C() {} };\n";
         const char expected[] = "struct C { C ( ) { } } ;";
         ASSERT_EQUALS(expected, tok(code));
+    }
+
+    void simplifyUsing15315() {
+        const char code[] = "using D = int(*(*)(int))(float);\n"
+                            "void f(D d);\n"
+                            "D g(int);\n"
+                            "D N::h(char c) { return nullptr; }\n";
+        const char expected[] = "void f ( int ( * ( * d ) ( int ) ) ( float ) ) ; "
+                                "int ( * ( * g ( int ) ) ( int ) ) ( float ) ; "
+                                "int ( * ( * N :: h ( char c ) ) ( int ) ) ( float ) { return nullptr ; }";
+        ASSERT_EQUALS(expected, tok(code));
+        ASSERT_EQUALS("", errout_str());
+
+        ASSERT_THROW_INTERNAL(tok("using D = int(*(*)(int))(float);\nD d"), SYNTAX);
+
+        const char code2[] = "using F = int (*())(float);\n"
+                             "F f;\n"
+                             "using G = int (*(std::string))(float);\n"
+                             "G g;\n";
+        ASSERT_EQUALS("int * f ( ) ; int * g ( std :: string ) ;", tok(code2));
+
+        const char code3[] = "using D = int (*(*)(int))(float);\n"
+                             "D a[2];\n";
+        ASSERT_EQUALS("int ( * ( * a [ 2 ] ) ( int ) ) ( float ) ;", tok(code3));
+
+        // redundant parentheses around the nested declarator
+        const char code4[] = "using D = int (*((*))(int))(float);\n"
+                             "D d;\n";
+        ASSERT_EQUALS("int ( * ( * d ) ( int ) ) ( float ) ;", tok(code4));
+
+        // function qualifiers stay with the function declarator
+        const char code5[] = "using D = int (*(*)(int))(float);\n"
+                             "D g(int) noexcept;\n"
+                             "struct A {\n"
+                             "    D h(int) const &;\n"
+                             "    virtual D i(int) const = 0;\n"
+                             "};\n";
+        ASSERT_EQUALS("int ( * ( * g ( int ) noexcept ( true ) ) ( int ) ) ( float ) ; "
+                      "struct A { "
+                      "int ( * ( * h ( int ) const & ) ( int ) ) ( float ) ; "
+                      "virtual int ( * ( * i ( int ) const ) ( int ) ) ( float ) = 0 ; "
+                      "} ;", tok(code5));
     }
 
     void scopeInfo1() {
