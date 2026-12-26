@@ -39,6 +39,7 @@ private:
         TEST_CASE(sizeofFunction);
         TEST_CASE(checkPointerSizeof);
         TEST_CASE(checkPointerSizeofStruct);
+        TEST_CASE(sizeofDivisionElementCount);
         TEST_CASE(sizeofDivisionMemset);
         TEST_CASE(sizeofForArrayParameter);
         TEST_CASE(sizeofForNumericParameter);
@@ -49,9 +50,9 @@ private:
 
 #define check(...) check_(__FILE__, __LINE__, __VA_ARGS__)
     template<size_t size>
-    void check_(const char* file, int line, const char (&code)[size]) {
+    void check_(const char* file, int line, const char (&code)[size], const Settings* pSettings = nullptr) {
         // Tokenize..
-        SimpleTokenizer tokenizer(settings, *this);
+        SimpleTokenizer tokenizer(pSettings ? *pSettings : settings, *this);
         ASSERT_LOC(tokenizer.tokenize(code), file, line);
 
         CheckSizeof check;
@@ -764,6 +765,37 @@ private:
               "    memset( ptr->bar, 0, sizeof ptr->bar );\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:5:18]: (warning) Size of pointer 'bar' used instead of size of its data. [pointerSize]\n", errout_str());
+    }
+
+    void sizeofDivisionElementCount() { // #15413
+        const char xmldata[] = "<?xml version=\"1.0\"?>\n"
+                               "<def>\n"
+                               "  <memory>\n"
+                               "    <alloc init=\"true\">new_strv</alloc>\n"
+                               "    <alloc init=\"true\" buffer-size=\"calloc\">malloc_n</alloc>\n"
+                               "    <alloc init=\"true\" buffer-size=\"malloc:2\">pool_alloc</alloc>\n"
+                               "    <dealloc>my_free</dealloc>\n"
+                               "  </memory>\n"
+                               "</def>";
+        const Settings s = settingsBuilder(settings).libraryxml(xmldata).build();
+
+        check("void f() {\n" // the number of elements is wanted
+              "    const char *a[3];\n"
+              "    x = new_strv(a, sizeof(a) / sizeof(a[0]));\n"
+              "    y = malloc_n(sizeof(a) / sizeof(a[0]), sizeof(int));\n"
+              "}\n", &s);
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(int n) {\n"
+              "    y = malloc_n(n, 100 / sizeof(int));\n"
+              "}\n", &s);
+        ASSERT_EQUALS("[test.cpp:2:25]: (warning) Division by result of sizeof(). malloc_n() expects a size in bytes, did you intend to multiply instead? [sizeofDivisionMemfunc]\n", errout_str());
+
+        check("void f(int n) {\n" // only the second argument is a size in bytes
+              "    x = pool_alloc(n / sizeof(int), n, n / sizeof(int));\n"
+              "    y = pool_alloc(pool, n / sizeof(int), n);\n"
+              "}\n", &s);
+        ASSERT_EQUALS("[test.cpp:3:28]: (warning) Division by result of sizeof(). pool_alloc() expects a size in bytes, did you intend to multiply instead? [sizeofDivisionMemfunc]\n", errout_str());
     }
 
     void sizeofDivisionMemset() {
