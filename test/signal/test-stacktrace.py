@@ -37,3 +37,7 @@ def test_stack():
     assert lines[0] == 'Callstack:'
     assert lines[1].endswith('my_func_2()')
     assert lines[2].endswith('my_func()')
+    # the demangled name does not fit into a 2048 byte buffer
+    assert 'my_func_with_a_long_name(' in lines[3], lines[3]
+    assert lines[3].endswith(')'), lines[3]
+    assert len(lines[3]) > 2048, len(lines[3])
