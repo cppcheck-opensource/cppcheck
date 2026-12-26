@@ -27,8 +27,11 @@
 #include <fstream>
 #include <functional>
 #include <list>
+#include <map>
+#include <memory>
 #include <set>
 #include <string>
+#include <tuple>
 
 class ErrorMessage;
 struct FileSettings;
@@ -56,9 +59,16 @@ namespace tinyxml2 {
  */
 class CPPCHECKLIB AnalyzerInformation {
 public:
+    /** afile of each source file, cfg and fsFileId of files.txt */
+    using FilesTxt = std::map<std::tuple<std::string, std::string, std::size_t>, std::string>;
+
+    AnalyzerInformation() = default;
+    /** find the analyzer information files in filesTxt instead of reading files.txt */
+    explicit AnalyzerInformation(const FilesTxt *filesTxt) : mFilesTxt(filesTxt) {}
     ~AnalyzerInformation();
 
     static void writeFilesTxt(const std::string &buildDir, const std::list<std::string> &sourcefiles, const std::list<FileSettings> &fileSettings);
+    static std::shared_ptr<const FilesTxt> getFilesTxtIndex(const std::list<std::string> &sourcefiles, const std::list<FileSettings> &fileSettings);
 
     /** Close current TU.analyzerinfo file */
     void close();
@@ -72,6 +82,8 @@ public:
     std::set<std::string> getIncludes(const std::string &buildDir, const std::string &sourcefile, const std::string &cfg, std::size_t fsFileId) const;
     void writeHash(std::size_t hash);
     static std::string getAnalyzerInfoFile(const std::string &buildDir, const std::string &sourcefile, const std::string &cfg, std::size_t fsFileId);
+    /** files.txt is read when filesTxt is null */
+    static std::string getAnalyzerInfoFile(const FilesTxt *filesTxt, const std::string &buildDir, const std::string &sourcefile, const std::string &cfg, std::size_t fsFileId);
 
     void reopen(const std::string &buildDir, const std::string &sourcefile, const std::string &cfg, std::size_t fsFileId);
 
@@ -96,6 +108,7 @@ protected:
     static std::string skipAnalysis(const tinyxml2::XMLDocument &analyzerInfoDoc, std::size_t hash, std::list<ErrorMessage> &errors);
 
 private:
+    const FilesTxt *mFilesTxt = nullptr;
     std::ofstream mOutputStream;
 };
 
