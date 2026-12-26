@@ -134,15 +134,20 @@ TEST(Test, warning_in_assert_macros)
     ASSERT_LT(u, 0);
 }
 
+int computeShared();
+
 class FixtureWithStaticHooks : public ::testing::Test
 {
 protected:
     static int shared;
     // Called by GoogleTest, should not warn with unusedFunction
     static void SetUpTestSuite() {
-        shared = 42;
+        shared = computeShared();
+        // #15400 a failing ASSERT_* returns from the function, it does not throw (no throwInEntryPoint)
+        ASSERT_NE(shared, 0);
     }
     static void TearDownTestSuite() {
+        ASSERT_TRUE(shared != 0);
         shared = 0;
     }
 };
