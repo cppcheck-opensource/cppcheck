@@ -3304,7 +3304,18 @@ private:
               "    return p;\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("int f() {\n" // #14568
+              "    int* r = nullptr;\n"
+              "    {\n"
+              "        auto p = std::unique_ptr<int>(new int(1));\n"
+              "        r = p.get();\n"
+              "    }\n"
+              "    return *r;\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:5:18] -> [test.cpp:4:14] -> [test.cpp:7:13]: (error) Using pointer to local variable 'p' that is out of scope. [invalidLifetime]\n", errout_str());
     }
+
     void danglingLifetime() {
         check("auto f() {\n"
               "    std::vector<int> a;\n"

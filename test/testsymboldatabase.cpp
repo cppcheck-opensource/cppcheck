@@ -224,6 +224,7 @@ private:
         TEST_CASE(VariableValueType6); // smart pointer type
         TEST_CASE(VariableValueType7);
         TEST_CASE(VariableValueType8);
+        TEST_CASE(VariableValueType9);
         TEST_CASE(VariableValueTypeReferences);
         TEST_CASE(VariableValueTypeTemplate);
 
@@ -1406,6 +1407,23 @@ private:
         ASSERT_EQUALS(1, x1->valueType()->pointer);
         ASSERT_EQUALS(1, x2->valueType()->pointer);
         ASSERT_EQUALS(1, x3->valueType()->pointer);
+    }
+
+    void VariableValueType9() {
+        {
+            GET_SYMBOL_DB("int f() {\n" // #14568
+                          "    auto p = std::make_shared<int>(1);\n"
+                          "    p.reset();\n"
+                          "    return *p;\n"
+                          "}\n");
+
+            const Token* p = Token::findsimplematch(tokenizer.tokens(), "p ; }");
+            ASSERT(p);
+            ASSERT(p->valueType());
+            ASSERT(p->valueType()->smartPointer);
+            ASSERT(p->variable());
+            ASSERT(p->variable()->isSmartPointer());
+        }
     }
 
     void VariableValueTypeReferences() {
