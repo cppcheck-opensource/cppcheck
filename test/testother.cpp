@@ -4126,6 +4126,26 @@ private:
               "}\n");
         ASSERT_EQUALS("", errout_str());
 
+        check("void f(osg::Matrix& m) {\n" // operator called by name on an unknown type
+              "    m.operator()(0, 1) = 1.0f;\n"
+              "}\n"
+              "void g(osg::Matrix& m) {\n"
+              "    m.operator+=(1);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("template<class T, class Op>\n" // operator called by name with explicit template arguments
+              "struct S {\n"
+              "    static void f(Op& op) {\n"
+              "        op.template operator()<T>(1);\n"
+              "    }\n"
+              "};\n"
+              "struct A;\n"
+              "void g(A& a) {\n"
+              "    a.template operator()<int>(1);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
         check("int f(int& t) {\n" // #11713
               "    return 0;\n"
               "}\n");
@@ -5133,6 +5153,15 @@ private:
                       "[test.cpp:17:14]: (style) Parameter 'p' can be declared as pointer to const [constParameterPointer]\n"
                       "[test.cpp:17:22]: (style) Parameter 'q' can be declared as pointer to const [constParameterPointer]\n",
                       errout_str());
+
+        check("int* f(int* s) {\n" // #15219
+              "    int* q = s - 1;\n"
+              "    return q;\n"
+              "}\n"
+              "int g(int* p) {\n"
+              "    return *(p - 1);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:5:12]: (style) Parameter 'p' can be declared as pointer to const [constParameterPointer]\n", errout_str());
 
         check("void f(std::vector<int>& v, int* p) {\n" // #15203
               "    v.push_back(*p);\n"
@@ -14031,6 +14060,17 @@ private:
               "    return s.a[0](x, 10);\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        // constructor call of a forward declared type, the comma is not a comma operator
+        check("class C;\n"
+              "struct S;\n"
+              "void g(const C&);\n"
+              "void h(const S&);\n"
+              "void f(int x) {\n"
+              "    g(C(x, 0));\n"
+              "    h(S(x, 1));\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 
     void knownArgumentHiddenVariableExpression() {
@@ -14284,6 +14324,60 @@ private:
               "    u.a = u.b = 0;\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        check("union U { int i; float f; };\n" // #15357
+              "int conv(float);\n"
+              "void foo(union U* u) {\n"
+              "    u->i = conv(u->f);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("union U { int i; float f; };\n"
+              "int conv(float);\n"
+              "void foo(union U* u) {\n"
+              "    u->i = u->f + conv(1.0f);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:10]: (error) Overlapping read/write of union is undefined behavior [overlappingWriteUnion]\n", errout_str());
+
+        check("union U { int i; float f; };\n"
+              "void foo(union U* u) {\n"
+              "    u->i = int(u->f);\n"
+              "    u->i = int32_t(u->f);\n"
+              "    u->i = std::int32_t(u->f);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:3:10]: (error) Overlapping read/write of union is undefined behavior [overlappingWriteUnion]\n"
+                      "[test.cpp:4:10]: (error) Overlapping read/write of union is undefined behavior [overlappingWriteUnion]\n"
+                      "[test.cpp:5:10]: (error) Overlapping read/write of union is undefined behavior [overlappingWriteUnion]\n", errout_str());
+
+        check("union U { int i; float f; };\n"
+              "namespace N { int conv(float); }\n"
+              "void foo(union U* u) {\n"
+              "    u->i = N::conv(u->f);\n"
+              "    u->i = std::lround(u->f);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("union U { int i; float f; };\n" // function pointer
+              "void foo(union U* u, int (*fp)(float)) {\n"
+              "    u->i = fp(u->f);\n"
+              "    u->i = (*fp)(u->f);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("union U { int i; float f; };\n" // explicit template arguments
+              "template<class T> T conv(float);\n"
+              "void foo(union U* u) {\n"
+              "    u->i = conv<int>(u->f);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("union U { int i; float f; };\n" // C++ casts are not function calls
+              "void foo(union U* u) {\n"
+              "    u->i = static_cast<int>(u->f);\n"
+              "    u->i = static_cast<Unknown>(u->f);\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:3:10]: (error) Overlapping read/write of union is undefined behavior [overlappingWriteUnion]\n"
+                      "[test.cpp:4:10]: (error) Overlapping read/write of union is undefined behavior [overlappingWriteUnion]\n", errout_str());
 
         // memcpy
         check("void foo() {\n"

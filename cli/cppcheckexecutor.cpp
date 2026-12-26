@@ -348,26 +348,29 @@ int CppCheckExecutor::check_wrapper(const Settings& settings, Suppressions& supp
 /**
  * Get list of unmatchedSuppression errors
  * @param unmatched list of unmatched suppressions
+ * @param suppressions all suppressions, used to check if an unmatchedSuppression is suppressed
  * @param filters a list of (globbed) IDs to filter out
  * @return vector of unmatchedSuppression errors
  */
-static std::vector<ErrorMessage> getUnmatchedSuppressions(const std::list<SuppressionList::Suppression> &unmatched, const std::vector<std::string>& filters)
+static std::vector<ErrorMessage> getUnmatchedSuppressions(const std::list<SuppressionList::Suppression> &unmatched, const std::list<SuppressionList::Suppression> &suppressions, const std::vector<std::string>& filters)
 {
     std::vector<ErrorMessage> errors;
 
     // Report unmatched suppressions
     for (const SuppressionList::Suppression &s : unmatched) {
         // check if this unmatched suppression is suppressed
-        bool suppressed = false;
-        for (const SuppressionList::Suppression &s2 : unmatched) {
-            if (s2.errorId == "unmatchedSuppression") { // TODO: handle unmatchedPolyspaceSuppression?
-                if ((s2.fileName.empty() || s2.fileName == "*" || s2.fileName == s.fileName) &&
-                    (s2.lineNumber == SuppressionList::Suppression::NO_LINE || s2.lineNumber == s.lineNumber)) {
-                    suppressed = true;
-                    break;
-                }
-            }
-        }
+        SuppressionList::ErrorMessage unmatchedErrmsg;
+        unmatchedErrmsg.errorId = "unmatchedSuppression";
+        unmatchedErrmsg.setFileName(s.fileName);
+        unmatchedErrmsg.lineNumber = s.lineNumber;
+        const bool suppressed = std::any_of(suppressions.cbegin(), suppressions.cend(), [&](const SuppressionList::Suppression& s2) {
+            // TODO: handle unmatchedPolyspaceSuppression?
+            if (s2.errorId != unmatchedErrmsg.errorId)
+                return false;
+            if (s2.fileName.empty() || s2.fileName == "*")
+                return s2.lineNumber == SuppressionList::Suppression::NO_LINE || s2.lineNumber == s.lineNumber;
+            return s2.isSuppressed(unmatchedErrmsg) == SuppressionList::Suppression::Result::Matched;
+        });
 
         if (suppressed)
             continue;
@@ -448,20 +451,22 @@ bool CppCheckExecutor::reportUnmatchedSuppressions(const Settings &settings, con
         return true;
     };
 
+    const std::list<SuppressionList::Suppression> allSuppressions = supprlist.getSuppressions();
+
     bool err = false;
 
     for (auto i = files.cbegin(); i != files.cend(); ++i) {
-        const std::vector<ErrorMessage> errors = getUnmatchedSuppressions(supprlist.getUnmatchedLocalSuppressions(*i), settings.unmatchedSuppressionFilters);
+        const std::vector<ErrorMessage> errors = getUnmatchedSuppressions(supprlist.getUnmatchedLocalSuppressions(*i), allSuppressions, settings.unmatchedSuppressionFilters);
         err |= reportErrorsFn(i->spath(), {{"", i->fsFileId()}}, errors);
     }
 
     for (auto i = fileSettings.cbegin(); i != fileSettings.cend(); ++i) {
-        const std::vector<ErrorMessage> errors = getUnmatchedSuppressions(supprlist.getUnmatchedLocalSuppressions(i->file), settings.unmatchedSuppressionFilters);
+        const std::vector<ErrorMessage> errors = getUnmatchedSuppressions(supprlist.getUnmatchedLocalSuppressions(i->file), allSuppressions, settings.unmatchedSuppressionFilters);
         err |= reportErrorsFn(i->file.spath(), {{i->cfg, i->file.fsFileId()}}, errors);
     }
 
     if (settings.inlineSuppressions) {
-        const std::vector<ErrorMessage> errors = getUnmatchedSuppressions(supprlist.getUnmatchedInlineSuppressions(), settings.unmatchedSuppressionFilters);
+        const std::vector<ErrorMessage> errors = getUnmatchedSuppressions(supprlist.getUnmatchedInlineSuppressions(), allSuppressions, settings.unmatchedSuppressionFilters);
         for (const auto& errmsg : errors) {
             std::string sourcefile;
             if (!errmsg.callStack.empty())
@@ -470,7 +475,7 @@ bool CppCheckExecutor::reportUnmatchedSuppressions(const Settings &settings, con
         }
     }
 
-    const std::vector<ErrorMessage> errors = getUnmatchedSuppressions(supprlist.getUnmatchedGlobalSuppressions(), settings.unmatchedSuppressionFilters);
+    const std::vector<ErrorMessage> errors = getUnmatchedSuppressions(supprlist.getUnmatchedGlobalSuppressions(), allSuppressions, settings.unmatchedSuppressionFilters);
     for (const auto& errmsg : errors) {
         std::string sourcefile;
         if (!errmsg.callStack.empty())

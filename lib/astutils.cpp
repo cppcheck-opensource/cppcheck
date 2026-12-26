@@ -446,8 +446,14 @@ bool isTemporary(const Token* tok, const Library* library, bool unknown)
                isTemporary(tok->astOperand2(), library);
     if (Token::Match(tok, ",|::"))
         return isTemporary(tok->astOperand2(), library);
-    if (tok->isCast() || (tok->isCpp() && isCPPCast(tok)))
-        return isTemporary(tok->astOperand2(), library);
+    if (tok->isCast()) {
+        const Token* op = tok->isBinaryOp() ? tok->astOperand2() : tok->astOperand1();
+        if (!tok->isBinaryOp() && Token::simpleMatch(op, "{")) // compound literal
+            return false;
+        if (!tok->valueType() || tok->valueType()->reference != Reference::None)
+            return isTemporary(op, library);
+        return true;
+    }
     if (findLambdaEndToken(tok) != nullptr)
         return true;
     if (Token::Match(tok, ".|[|++|--|%name%|%assign%"))
@@ -502,15 +508,16 @@ bool isTemporary(const Token* tok, const Library* library, bool unknown)
     return true;
 }
 
-static bool isFunctionCall(const Token* tok)
+/** the '(' of a call f(..), f<T>(..) or A::f(..), given the name token */
+static const Token* getCallParenthesis(const Token* tok)
 {
+    while (Token::Match(tok, "%name% ::"))
+        tok = tok->tokAt(2);
     if (Token::Match(tok, "%name% ("))
-        return true;
+        return tok->next();
     if (Token::Match(tok, "%name% <") && Token::simpleMatch(tok->linkAt(1), "> ("))
-        return true;
-    if (Token::Match(tok, "%name% ::"))
-        return isFunctionCall(tok->tokAt(2));
-    return false;
+        return tok->linkAt(1)->next();
+    return nullptr;
 }
 
 static bool hasToken(const Token * startTok, const Token * stopTok, const Token * tok)
@@ -2723,7 +2730,7 @@ bool isVariableChanged(const Token *tok, int indirect, const Settings &settings,
         return true;
 
     // Member function call
-    if (Token::Match(tok2->astParent(), ". %name%") && isFunctionCall(tok2->astParent()->next()) &&
+    if (Token::Match(tok2->astParent(), ". %name%") && isFunctionCall(getCallParenthesis(tok2->astParent()->next()), settings.library) &&
         tok2->astParent()->astOperand1() == tok2) {
         // Member function cannot change what `this` points to
         if (indirect == 0 && astIsPointer(tok))
@@ -3385,6 +3392,27 @@ bool isCPPCast(const Token* tok)
     return tok && Token::simpleMatch(tok->previous(), "> (") && tok->astOperand2() && tok->astOperand1() && isCPPCastKeyword(tok->astOperand1());
 }
 
+bool isFunctionCall(const Token* tok, const Library& library)
+{
+    if (!Token::simpleMatch(tok, "(") || tok->isCast() || isCPPCast(tok))
+        return false;
+    const Token* ftok = tok->previous();
+    if (Token::simpleMatch(ftok, ">") && ftok->link()) // f<T>(x)
+        ftok = ftok->link()->previous();
+    if (!ftok)
+        return false;
+    if (Token::Match(ftok, ")|]|}")) // (*fp)(x), a[i](x), [](){}(x)
+        return !Token::simpleMatch(ftok->link()->previous(), "decltype");
+    if (!ftok->isName() || (ftok->isKeyword() && !ftok->isOperatorKeyword()) || ftok->isStandardType())
+        return false;
+    if (Token::simpleMatch(tok->astOperand1(), ".") || ftok->function() || ftok->varId() || !library.isNotLibraryFunction(ftok))
+        return true;
+    if (ftok->type())
+        return !ftok->type()->isEnumType(); // constructor call or aggregate initialization, E(x) is a cast
+    // a name that is not a function and gives a primitive type is a type (typedef, platform type, ..)
+    return !(tok->valueType() && (tok->valueType()->pointer > 0 || tok->valueType()->isPrimitive()));
+}
+
 bool isConstVarExpression(const Token *tok, const std::function<bool(const Token*)>& skipPredicate)
 {
     if (!tok)
@@ -3523,9 +3551,28 @@ ExprUsage getExprUsage(const Token* tok, int indirect, const Settings& settings)
 {
     const Token* parent = tok->astParent();
     if (indirect > 0 && parent) {
+        // member s.p: the usage of the whole expression s.p, unless an element is read: s.p[0]
+        const Token* expr = tok;
+        if (Token::simpleMatch(parent, ".") && astIsRHS(tok) && parent->astParent()) {
+            const Token* top = parent->astParent();
+            int subscripts = 0;
+            while (Token::simpleMatch(top, "[") && top->astParent()) {
+                top = top->astParent();
+                ++subscripts;
+            }
+            // the pointer is dereferenced: *s.p, *(s.p + 1)
+            const Token* arith = top;
+            while (Token::Match(arith, "+|-") && arith->isBinaryOp() && arith->astParent())
+                arith = arith->astParent();
+            const bool deref = subscripts == 0 && arith->isUnaryOp("*");
+            if (!deref && (subscripts == 0 || (subscripts == 1 && top->isUnaryOp("&")))) {
+                expr = parent;
+                parent = parent->astParent();
+            }
+        }
         while (Token::simpleMatch(parent, "[") && parent->astParent())
             parent = parent->astParent();
-        if (Token::Match(parent, "%assign%") && (astIsRHS(tok) || astIsLHS(parent->astOperand1())))
+        if (Token::Match(parent, "%assign%") && (astIsRHS(expr) || astIsLHS(parent->astOperand1())))
             return ExprUsage::NotUsed;
         if (Token::Match(parent, "++|--"))
             return ExprUsage::NotUsed;
@@ -3535,7 +3582,7 @@ ExprUsage getExprUsage(const Token* tok, int indirect, const Settings& settings)
             return ExprUsage::NotUsed;
         if (Token::simpleMatch(parent, ":") && Token::simpleMatch(parent->astParent(), "?"))
             return getExprUsage(parent->astParent(), indirect, settings);
-        if (isUsedAsBool(tok, settings))
+        if (isUsedAsBool(expr, settings))
             return ExprUsage::NotUsed;
     }
     if (tok->isUnaryOp("&") && !parent)

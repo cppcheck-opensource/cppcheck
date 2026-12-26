@@ -2007,8 +2007,8 @@ void CheckOtherImpl::checkConstPointer()
         pointers.emplace(var);
         const Token* parent = tok->astParent();
         enum Deref : std::uint8_t { NONE, DEREF, MEMBER } deref = NONE;
-        bool hasIncDecPlus = false;
-        if (parent && (parent->isUnaryOp("*") || (((hasIncDecPlus = parent->isIncDecOp()) || (hasIncDecPlus = (parent->str() == "+"))) &&
+        bool hasIncDecPlusMinus = false;
+        if (parent && (parent->isUnaryOp("*") || (((hasIncDecPlusMinus = parent->isIncDecOp()) || (hasIncDecPlusMinus = Token::Match(parent, "[+-]"))) &&
                                                   parent->astParent() && parent->astParent()->isUnaryOp("*"))))
             deref = DEREF;
         else if (Token::simpleMatch(parent, "[") && parent->astOperand1() == tok && tok != nameTok)
@@ -2044,7 +2044,7 @@ void CheckOtherImpl::checkConstPointer()
                     }
                 }
             }
-            if (hasIncDecPlus) {
+            if (hasIncDecPlusMinus) {
                 parent = gparent;
                 gparent = gparent ? gparent->astParent() : nullptr;
             }
@@ -2079,9 +2079,11 @@ void CheckOtherImpl::checkConstPointer()
             }
         } else {
             int argn = -1;
-            if (Token::Match(parent, "%oror%|%comp%|&&|?|!|-|<<|;"))
+            if (Token::Match(parent, "%oror%|%comp%|&&|?|!|<<|;"))
                 continue;
-            if (hasIncDecPlus && (!parent->astParent() || parent->astParent()->str() == ";"))
+            if (Token::simpleMatch(parent, "-") && parent->valueType() && parent->valueType()->pointer == 0)
+                continue;
+            if (hasIncDecPlusMinus && (!parent->astParent() || parent->astParent()->str() == ";"))
                 continue;
             if (Token::simpleMatch(parent, "(") && Token::Match(parent->astOperand1(), "if|while"))
                 continue;
@@ -4818,7 +4820,10 @@ void CheckOtherImpl::checkOverlappingWrite()
 
                 // Is other union member used in RHS?
                 const Token *errorToken = nullptr;
-                visitAstNodes(tok->astOperand2(), [lhsvar, lhsmember, &errorToken](const Token *rhs) {
+                visitAstNodes(tok->astOperand2(), [this, lhsvar, lhsmember, &errorToken](const Token *rhs) {
+                    // the arguments are read before the function is called
+                    if (isFunctionCall(rhs, mSettings.library))
+                        return ChildrenToVisit::none;
                     if (!Token::simpleMatch(rhs, "."))
                         return ChildrenToVisit::op1_and_op2;
                     if (!rhs->isBinaryOp() || rhs->astOperand1()->variable() != lhsvar)

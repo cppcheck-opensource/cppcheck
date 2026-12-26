@@ -2603,7 +2603,7 @@ bool CheckClassImpl::checkConstFunc(const Scope *scope, const Function *func, Me
         if (Token::simpleMatch(tok, "this"))
             tok = getFuncTokFromThis(tok);
         bool isReturn = false;
-        if ((Token::Match(tok, "%name% (|{") || (isReturn = Token::simpleMatch(tok->astParent(), "return {"))) && !tok->isStandardType() && !tok->isKeyword()) {
+        if ((Token::Match(tok, "%name% (|{") || (isReturn = Token::simpleMatch(tok->astParent(), "return {"))) && !tok->isStandardType() && (!tok->isKeyword() || tok->str() == "new")) {
             if (isReturn)
                 tok = tok->astParent();
             return tok;

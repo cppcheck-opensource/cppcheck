@@ -394,6 +394,8 @@ private:
         TEST_CASE(simplifyOperatorName31); // #6342
         TEST_CASE(simplifyOperatorName32); // #10256
         TEST_CASE(simplifyOperatorName33); // #10138
+        TEST_CASE(simplifyOperatorName34);
+        TEST_CASE(simplifyOperatorName35); // #15362
 
         TEST_CASE(simplifyOverloadedOperators1);
         TEST_CASE(simplifyOverloadedOperators2); // (*this)(123)
@@ -2039,6 +2041,32 @@ private:
                                            "void S::func() const\n"
                                            "try { f(); }\n"
                                            "catch (...) { g(); }\n"));
+
+        ASSERT_EQUALS("struct D : B {\n" // #15126
+                      "void f ( ) override { try { } catch ( ... ) { } }\n"
+                      "void g ( ) final { try { } catch ( ... ) { } }\n"
+                      "void i ( ) & override { try { } catch ( ... ) { } }\n"
+                      "void j ( ) const && override { try { } catch ( ... ) { } }\n"
+                      "auto k ( ) . std :: nullptr_t override { try { } catch ( ... ) { } }\n"
+                      "auto l ( ) . W < decltype ( 1 ) > override { try { } catch ( ... ) { } }\n"
+                      "auto m ( ) . int ( * * ) [ 3 ] override { try { } catch ( ... ) { } }\n"
+                      "auto n ( ) . int ( & ) [ 3 ] final { try { } catch ( ... ) { } }\n"
+                      "} ;",
+                      tokenizeAndStringify("struct D : B {\n"
+                                           "    void f() override try {} catch (...) {}\n"
+                                           "    void g() final try {} catch (...) {}\n"
+                                           "    void i() & override try {} catch (...) {}\n"
+                                           "    void j() const && override try {} catch (...) {}\n"
+                                           "    auto k() -> std::nullptr_t override try {} catch (...) {}\n"
+                                           "    auto l() -> W<decltype(1)> override try {} catch (...) {}\n"
+                                           "    auto m() -> int(**)[3] override try {} catch (...) {}\n"
+                                           "    auto n() -> int(&)[3] final try {} catch (...) {}\n"
+                                           "};\n"));
+        ASSERT_EQUALS("[test.cpp:6:5]: (debug) auto token with no type. [autoNoType]\n"
+                      "[test.cpp:7:5]: (debug) auto token with no type. [autoNoType]\n"
+                      "[test.cpp:8:5]: (debug) auto token with no type. [autoNoType]\n"
+                      "[test.cpp:9:5]: (debug) auto token with no type. [autoNoType]\n",
+                      errout_str());
     }
 
     // Simplify "((..))" into "(..)"
@@ -6321,6 +6349,49 @@ private:
         const char code[] = "int (operator\"\" _ii)(unsigned long long v) { return v; }\n";
         ASSERT_EQUALS("int operator\"\"_ii ( unsigned long long v ) { return v ; }", tokenizeAndStringify(code));
         ASSERT_EQUALS("", errout_str());
+    }
+
+    void simplifyOperatorName34() { // call with explicit template arguments
+        const char code[] = "template<class Op> void f(Op& op) { op.template operator()<int>(1); }\n";
+        ASSERT_EQUALS("template < class Op > void f ( Op & op ) { op . operator() < int > ( 1 ) ; }",
+                      tokenizeAndStringify(code));
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void simplifyOperatorName35() { // #15362
+        const char code[] = "void f() {\n"
+                            "    def(\"x\", \"verbose\"_a = false);\n"
+                            "    g(\"abc\"_a);\n"
+                            "    return \"abc\"_a;\n"
+                            "}\n";
+        ASSERT_EQUALS("void f ( ) {\n"
+                      "def ( \"x\" , operator\"\"_a ( \"verbose\" , 7 ) = false ) ;\n"
+                      "g ( operator\"\"_a ( \"abc\" , 3 ) ) ;\n"
+                      "return operator\"\"_a ( \"abc\" , 3 ) ;\n"
+                      "}", tokenizeAndStringify(code));
+
+        const char code3[] = "void f(bool c, S s) {\n"
+                             "    s = c ? \"a\"_s : \"b\"_s;\n"
+                             "    switch (c) { case \"a\"_h: break; }\n"
+                             "    throw \"x\"_e;\n"
+                             "}\n";
+        ASSERT_EQUALS("void f ( bool c , S s ) {\n"
+                      "s = c ? operator\"\"_s ( \"a\" , 1 ) : operator\"\"_s ( \"b\" , 1 ) ;\n"
+                      "switch ( c ) { case operator\"\"_h ( \"a\" , 1 ) : ; break ; }\n"
+                      "throw operator\"\"_e ( \"x\" , 1 ) ;\n"
+                      "}", tokenizeAndStringify(code3));
+
+        // not a user defined literal suffix
+        const char code2[] = "void f(unsigned long long x) { printf(\"%\" PRIu64 \"\\n\", x); }\n";
+        ASSERT_EQUALS("void f ( unsigned long long x ) { printf ( \"%\" PRIu64 \"\\n\" , x ) ; }", tokenizeAndStringify(code2));
+
+        // function-like macro after string literal
+        const char code4[] = "void f(int x) { g(\"a\" _STR(x)); }\n";
+        ASSERT_EQUALS("void f ( int x ) { g ( \"a\" _STR ( x ) ) ; }", tokenizeAndStringify(code4));
+
+        // reserved identifiers after string literal
+        const char code5[] = "void f(const char *s) { log(\"In \" __FUNCTION__); s = \"a\" __FILE_NAME__; }\n";
+        ASSERT_EQUALS("void f ( const char * s ) { log ( \"In \" __FUNCTION__ ) ; s = \"a\" __FILE_NAME__ ; }", tokenizeAndStringify(code5));
     }
 
     void simplifyOverloadedOperators1() {

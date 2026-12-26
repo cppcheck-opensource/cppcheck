@@ -9595,7 +9595,8 @@ void Tokenizer::findGarbageCode() const
             syntaxError(tok);
         if (Token::Match(tok, "%comp% {") && (!cpp || tok->str() != ">"))
             syntaxError(tok);
-        if (Token::Match(tok, "] %name%") && (!cpp || !(tok->tokAt(1)->isKeyword() || (tok->tokAt(-1) && Token::simpleMatch(tok->tokAt(-2), "delete ["))))) {
+        if (Token::Match(tok, "] %name%") &&
+            (!cpp || !(tok->tokAt(1)->isKeyword() || Token::Match(tok->next(), "override|final") || (tok->tokAt(-1) && Token::simpleMatch(tok->tokAt(-2), "delete ["))))) {
             if (tok->next()->isUpperCaseName())
                 unknownMacroError(tok->next());
             else
@@ -9807,8 +9808,19 @@ void Tokenizer::simplifyFunctionTryCatch()
         if (!Token::Match(tok, "try {|:"))
             continue;
         const Token* par = tok->previous();
-        while (par && par->isKeyword())
+        while (par) {
+            if (par->link() && par->str() == ")" && !Token::Match(par->link(), "( [&*]"))
+                break;
+            if (par->str() == ";")
+                break;
+            if (par->str() == ">") {
+                if (const Token* ob = par->findOpeningBracket()) {
+                    par = ob;
+                    continue;
+                }
+            }
             par = par->previous();
+        }
         if (!TokenList::isFunctionHead(par, "try")) // TODO: this is supposed to a list of characters and not strings
             continue;
 
@@ -11259,7 +11271,10 @@ void Tokenizer::simplifyOperatorName()
                 done = false;
             } else if (Token::Match(par, "( *| )")) {
                 // break out and simplify..
-                if (operatorEnd(par->next()))
+                // operator()<T>(..) is a call or explicit specialization, not the end of the operator
+                const bool templateArgs = Token::simpleMatch(par->next(), ") <") &&
+                                          Token::simpleMatch(par->tokAt(2)->findClosingBracket(), "> (");
+                if (!templateArgs && operatorEnd(par->next()))
                     break;
 
                 while (par->str() != ")") {
@@ -11317,7 +11332,11 @@ void Tokenizer::simplifyOperatorName()
     }
 
     for (Token *tok = list.front(); tok; tok = tok->next()) {
-        if (Token::Match(tok, "%op% %str% %name%")) {
+        // "abc"_a: user defined literals. In other contexts than after an operator, a suffix must start with '_'
+        // and must not be followed by '(' (else it may be a macro, i.e. "a" _STR(x)).
+        // Suffixes starting with "__" are reserved, i.e. "a" __FUNCTION__ is not a user defined literal.
+        if (Token::Match(tok, "%any% %str% %name%") && !startsWith(tok->strAt(2), "__") &&
+            (tok->isOp() || (tok->strAt(2)[0] == '_' && !Token::simpleMatch(tok->tokAt(3), "(")))) {
             const std::string name = tok->strAt(2);
             Token * const str = tok->next();
             str->deleteNext();
