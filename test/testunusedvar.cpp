@@ -7185,6 +7185,24 @@ private:
                               "}\n");
         ASSERT_EQUALS("", errout_str());
 
+        functionVariableUsage("template<class T> T div(T a, T b) { return a / b; }\n" // #15403
+                              "int foo(int a, int b) {\n"
+                              "    const int x = b;\n"
+                              "    a = div<int>(a, b);\n"
+                              "    switch (a) {}\n"
+                              "    return a;\n"
+                              "}\n");
+        ASSERT_EQUALS("[test.cpp:3:15]: (style) Variable 'x' is assigned a value that is never used. [unreadVariable]\n", errout_str());
+
+        functionVariableUsage("template<class T> T div(T a, T b) { return a / b; }\n"
+                              "int foo(int a, int b) {\n"
+                              "    const int x = b;\n"
+                              "    a = div(a, b);\n"
+                              "    switch (a) {}\n"
+                              "    return a;\n"
+                              "}\n");
+        ASSERT_EQUALS("[test.cpp:3:15]: (style) Variable 'x' is assigned a value that is never used. [unreadVariable]\n", errout_str());
+
         functionVariableUsage("void f() {\n"
                               "  constexpr std::size_t ArraySize(5);\n"
                               "  std::array<int, ArraySize> X; X.dostuff();\n"

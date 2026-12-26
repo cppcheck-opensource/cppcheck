@@ -32,6 +32,7 @@
 #include "valueflow.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <list>
@@ -145,11 +146,26 @@ public:
     void clear() {
         mVarUsage.clear();
     }
-    void clearConst() {
+    /** erase the constants whose names are used in the template arguments of the instantiated template name, as 'x' in 'f<x>' */
+    void clearConst(const std::string &templateName) {
+        const std::string::size_type argsStart = templateName.find('<');
+        if (argsStart == std::string::npos)
+            return;
+        const auto isNameChar = [](char c) {
+            return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+        };
         std::set<int> keys;
         for (const std::pair<const nonneg int, Variables::VariableUsage>& var : mVarUsage) {
-            if (var.second._var && var.second._var->isConst())
-                keys.emplace(var.first);
+            if (!var.second._var || !var.second._var->isConst())
+                continue;
+            const std::string &name = var.second._var->name();
+            for (std::string::size_type pos = templateName.find(name, argsStart); pos != std::string::npos; pos = templateName.find(name, pos + 1)) {
+                const std::string::size_type end = pos + name.size();
+                if (!isNameChar(templateName[pos - 1]) && (end == templateName.size() || !isNameChar(templateName[end]))) {
+                    keys.emplace(var.first);
+                    break;
+                }
+            }
         }
         for (const int key : keys)
             mVarUsage.erase(key);
@@ -811,8 +827,9 @@ void CheckUnusedVarImpl::checkFunctionVariableUsage_iterateScopes(const Scope* c
         // templates
         if (tok->isName() && endsWith(tok->str(), '>')) {
             // TODO: This is a quick fix to handle when constants are used
-            // as template parameters.
-            variables.clearConst();
+            // as template parameters: in the name of an instantiated template
+            // like 'f<x>', 'x' is not a token of its own and is not seen as read.
+            variables.clearConst(tok->str());
         }
 
         else if (Token::Match(tok->previous(), "[;{}]")) {
