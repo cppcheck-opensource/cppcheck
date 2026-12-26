@@ -582,16 +582,16 @@ void MainWindow::saveSettings() const
     mUI->mResults->saveSettings(mSettings);
 }
 
-void MainWindow::doAnalyzeProject(ImportProject p, const bool checkLib, const bool checkConfig, const QStringList& selectedFiles, const Recheck recheck)
+void MainWindow::doAnalyzeProject(ImportProject p, const bool checkLib, const bool checkConfig, const QStringList& recheckFiles, const Recheck recheck)
 {
     Settings checkSettings;
+    QStringList check_files;
     auto supprs = std::make_shared<Suppressions>();
     if (!getCppcheckSettings(checkSettings, *supprs))
         return;
 
-    // Filter the selected files
     if (recheck == Recheck::Selected) {
-        const QSet<QString> selected = comparablePaths(selectedFiles);
+        const QSet<QString> selected = comparablePaths(recheckFiles);
         p.fileSettings.remove_if([&](const FileSettings& fs) {
             return !selected.contains(comparablePath(QString::fromStdString(fs.filename())));
         });
@@ -604,9 +604,27 @@ void MainWindow::doAnalyzeProject(ImportProject p, const bool checkLib, const bo
             msg.exec();
             return;
         }
+        check_files = recheckFiles;
+    } else if (recheck == Recheck::Modified) {
+        for (auto it = p.fileSettings.begin(); it != p.fileSettings.end(); ++it) {
+            check_files.append(QString::fromStdString(it->filename()));
+        }
+        check_files = mThread->getModifiedFiles(check_files);
+        p.fileSettings.remove_if([&](const FileSettings& fs) {
+            return !check_files.contains(QString::fromStdString(fs.filename()));
+        });
+        if (p.fileSettings.empty()) {
+            QMessageBox msg(QMessageBox::Information,
+                            "Cppcheck",
+                            tr("None of the selected files is part of the project, nothing to analyze."),
+                            QMessageBox::Ok,
+                            this);
+            msg.exec();
+            return;
+        }
     }
 
-    clearResultsForAnalysis(checkSettings.buildDir, selectedFiles, recheck);
+    clearResultsForAnalysis(checkSettings.buildDir, check_files, recheck);
 
     mIsLogfileLoaded = false;
     if (mProjectFile) {
@@ -671,9 +689,14 @@ void MainWindow::doAnalyzeProject(ImportProject p, const bool checkLib, const bo
     mUI->mResults->setCheckSettings(checkSettings);
 }
 
-void MainWindow::doAnalyzeFiles(const QStringList &files, const bool checkLib, const bool checkConfig, const QStringList& selectedFiles, const Recheck recheck)
+void MainWindow::doAnalyzeFiles(const QStringList &files, const bool checkLib, const bool checkConfig, const QStringList& recheckFiles, const Recheck recheck)
 {
-    if (files.isEmpty())
+    QStringList check_files = files;
+    if (recheck == Recheck::Selected) {
+        check_files = recheckFiles;
+    }
+
+    if (check_files.isEmpty())
         return;
 
     Settings checkSettings;
@@ -681,17 +704,23 @@ void MainWindow::doAnalyzeFiles(const QStringList &files, const bool checkLib, c
     if (!getCppcheckSettings(checkSettings, *supprs))
         return;
 
-    clearResultsForAnalysis(checkSettings.buildDir, selectedFiles, recheck);
-
     mIsLogfileLoaded = false;
     FileList pathList;
-    pathList.addPathList(files);
+    pathList.addPathList(check_files);
     if (mProjectFile) {
         pathList.addExcludeList(mProjectFile->getExcludedPaths());
     } else {
         enableProjectActions(false);
     }
     QStringList fileNames = pathList.getFileList();
+    if (recheck == Recheck::Modified) {
+        fileNames = mThread->getModifiedFiles(fileNames);
+        if (fileNames.isEmpty()) {
+            return;
+        }
+    }
+
+    clearResultsForAnalysis(checkSettings.buildDir, fileNames, recheck);
 
     mUI->mResults->setResultsSource(ResultsTree::ResultsSource::Analysis);
     mThread->clearFiles();
@@ -1373,13 +1402,17 @@ void MainWindow::programSettings()
 
 void MainWindow::reAnalyzeModified()
 {
-    reAnalyze(false);
+    if (mProjectFile) {
+        analyzeProject(mProjectFile, {Recheck::Modified, QStringList()});
+    } else {
+        reAnalyze(false);
+    }
 }
 
 void MainWindow::reAnalyzeAll()
 {
     if (mProjectFile)
-        analyzeProject(mProjectFile, QStringList());
+        analyzeProject(mProjectFile);
     else
         reAnalyze(true);
 }
@@ -1387,13 +1420,13 @@ void MainWindow::reAnalyzeAll()
 void MainWindow::checkLibrary()
 {
     if (mProjectFile)
-        analyzeProject(mProjectFile, QStringList(), true);
+        analyzeProject(mProjectFile, RecheckData(), true);
 }
 
 void MainWindow::checkConfiguration()
 {
     if (mProjectFile)
-        analyzeProject(mProjectFile, QStringList(), false, true);
+        analyzeProject(mProjectFile, RecheckData(), false, true);
 }
 
 void MainWindow::reAnalyzeSelected(const QStringList& files)
@@ -1404,7 +1437,7 @@ void MainWindow::reAnalyzeSelected(const QStringList& files)
         return;
 
     if (mProjectFile) {
-        analyzeProject(mProjectFile, files);
+        analyzeProject(mProjectFile, {Recheck::Selected, files});
         return;
     }
 
@@ -1482,16 +1515,17 @@ void MainWindow::clearResults()
     enableResultsButtons();
 }
 
-void MainWindow::clearResultsForAnalysis(const std::string& buildDir, const QStringList& selectedFiles, const Recheck recheck)
+void MainWindow::clearResultsForAnalysis(const std::string& buildDir, const QStringList& recheckFiles, const Recheck recheck)
 {
     switch (recheck) {
     case Recheck::None:
         clearResults();
         break;
+    case Recheck::Modified:
     case Recheck::Selected:
         // Only the selected files are analyzed, the results of the other files are kept
         mUI->mResults->clear(false);
-        for (const QString& f : selectedFiles)
+        for (const QString& f : recheckFiles)
             mUI->mResults->clearRecheckFile(f);
         enableResultsButtons();
         break;
@@ -1499,7 +1533,7 @@ void MainWindow::clearResultsForAnalysis(const std::string& buildDir, const QStr
         // Every file reports its results again, either analyzed or replayed from the analyzer
         // information. Remove the analyzer information of the selected files so that they really
         // are analyzed again, also by the clang tools that keep their results next to it.
-        const QSet<QString> selected = comparablePaths(selectedFiles);
+        const QSet<QString> selected = comparablePaths(recheckFiles);
         QDir dir(QString::fromStdString(buildDir));
         std::ifstream filesTxt(buildDir + "/files.txt");
         std::string line;
@@ -1891,7 +1925,7 @@ void MainWindow::loadProjectFile(const QString &filePath)
     mProjectFile = new ProjectFile(filePath, this);
     mProjectFile->setActiveProject();
     if (!loadLastResults())
-        analyzeProject(mProjectFile, QStringList());
+        analyzeProject(mProjectFile);
 }
 
 QString MainWindow::getLastResults() const
@@ -1916,16 +1950,16 @@ bool MainWindow::loadLastResults()
     return true;
 }
 
-void MainWindow::analyzeProject(const ProjectFile *projectFile, const QStringList& selectedFiles, const bool checkLib, const bool checkConfig)
+void MainWindow::analyzeProject(const ProjectFile *projectFile, const struct RecheckData& recheckData, const bool checkLib, const bool checkConfig)
 {
     Settings::terminate(false);
 
     // With a build directory the whole project is analyzed: the analyzer information cache skips
     // the unchanged files, and files.txt stays complete so whole program analysis sees every file.
     // Without a build directory there is no cache, so only the selected files are analyzed.
-    Recheck recheck = Recheck::None;
-    if (!selectedFiles.isEmpty())
-        recheck = projectFile->getBuildDir().isEmpty() ? Recheck::Selected : Recheck::Cached;
+    Recheck recheck = recheckData.type;
+    if (!recheckData.recheck_files.isEmpty())
+        recheck = projectFile->getBuildDir().isEmpty() ? recheck : Recheck::Cached;
 
     QFileInfo inf(projectFile->getFilename());
     const QString& rootpath = projectFile->getRootPath();
@@ -2028,11 +2062,11 @@ void MainWindow::analyzeProject(const ProjectFile *projectFile, const QStringLis
             msg.exec();
             return;
         }
-        doAnalyzeProject(p, checkLib, checkConfig, selectedFiles, recheck);  // TODO: avoid copy
+        doAnalyzeProject(p, checkLib, checkConfig, recheckData.recheck_files, recheck);  // TODO: avoid copy
         return;
     }
 
-    QStringList paths = recheck == Recheck::Selected ? selectedFiles : projectFile->getCheckPaths();
+    QStringList paths = projectFile->getCheckPaths();
 
     // If paths not given then check the root path (which may be the project
     // file's location, see above). This is to keep the compatibility with
@@ -2041,7 +2075,7 @@ void MainWindow::analyzeProject(const ProjectFile *projectFile, const QStringLis
     if (paths.isEmpty()) {
         paths << mCurrentDirectory;
     }
-    doAnalyzeFiles(paths, checkLib, checkConfig, selectedFiles, recheck);
+    doAnalyzeFiles(paths, checkLib, checkConfig, recheckData.recheck_files, recheck);
 }
 
 void MainWindow::newProjectFile()
@@ -2073,7 +2107,7 @@ void MainWindow::newProjectFile()
     ProjectFileDialog dlg(mProjectFile, isCppcheckPremium(), this);
     if (dlg.exec() == QDialog::Accepted) {
         addProjectMRU(filepath);
-        analyzeProject(mProjectFile, QStringList());
+        analyzeProject(mProjectFile);
     } else {
         closeProjectFile();
     }
@@ -2104,7 +2138,7 @@ void MainWindow::editProjectFile()
     ProjectFileDialog dlg(mProjectFile, isCppcheckPremium(), this);
     if (dlg.exec() == QDialog::Accepted) {
         mProjectFile->write();
-        analyzeProject(mProjectFile, QStringList());
+        analyzeProject(mProjectFile);
     }
 }
 

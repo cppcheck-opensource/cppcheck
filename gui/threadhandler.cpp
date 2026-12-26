@@ -284,6 +284,20 @@ std::list<FileWithDetails> ThreadHandler::getReCheckFiles(bool all) const
     return files;
 }
 
+QStringList ThreadHandler::getModifiedFiles(QStringList& total_list) const {
+    QStringList ret_list;
+    if (mLastCheckTime.isNull())
+        return total_list;
+
+    std::set<QString> modified;
+    std::set<QString> unmodified;
+
+    std::copy_if(total_list.cbegin(), total_list.cend(), std::back_inserter(ret_list), [&](const QString &f) {
+        return needsReCheck(f, modified, unmodified);
+    });
+    return ret_list;
+}
+
 bool ThreadHandler::needsReCheck(const QString &filename, std::set<QString> &modified, std::set<QString> &unmodified) const
 {
     if (modified.find(filename) != modified.end())
