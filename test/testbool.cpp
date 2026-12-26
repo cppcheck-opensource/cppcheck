@@ -45,6 +45,7 @@ private:
 
         TEST_CASE(comparisonOfBoolWithInt1);
         TEST_CASE(comparisonOfBoolWithInt2);
+        TEST_CASE(comparisonOfBoolWithClass);
         TEST_CASE(comparisonOfBoolWithInt3);
         TEST_CASE(comparisonOfBoolWithInt4);
         TEST_CASE(comparisonOfBoolWithInt5);
@@ -1074,6 +1075,39 @@ private:
               "        printf(\"foo\");\n"
               "    }\n"
               "}\n");
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void comparisonOfBoolWithClass() { // #15416 - overloaded operator
+        check("namespace Catch {\n"
+              "    struct Expr {};\n"
+              "    struct Decomposer { template<class T> Expr operator<=(const T& t); };\n"
+              "    struct ResultBuilder { template<class T> Expr operator<=(const T& t); };\n"
+              "}\n"
+              "bool b();\n"
+              "void f() {\n"
+              "    handle(Catch::Decomposer() <= b());\n"
+              "    Catch::ResultBuilder result;\n"
+              "    handle(result <= b());\n"
+              "    handle(result <= false);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("bool b();\n" // builtin operator, the object is converted to bool
+              "struct S { operator bool() const; };\n"
+              "struct T { bool operator<(bool) const; };\n"
+              "void f1(S s) { if (s < true) {} }\n"
+              "void f2(S s) { if (s < b()) {} }\n"
+              "void f3(T t) { if (t < b()) {} }\n");
+        ASSERT_EQUALS("[test.cpp:4:24]: (warning) Comparison of a boolean value using relational operator (<, >, <= or >=). [comparisonOfBoolWithInvalidComparator]\n"
+                      "[test.cpp:5:22]: (style) Comparison of a function returning boolean value using relational (<, >, <= or >=) operator. [comparisonOfFuncReturningBoolError]\n",
+                      errout_str());
+
+        check("bool b();\n"
+              "struct S { operator bool() const; };\n"
+              "bool operator<(const S& s, bool x);\n"
+              "void f1(S s) { if (s < true) {} }\n"
+              "void f2(S s) { if (s < b()) {} }\n");
         ASSERT_EQUALS("", errout_str());
     }
 
