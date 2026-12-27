@@ -4342,6 +4342,14 @@ private:
               "void h(std::vector<int*>& v) {\n"
               "    int** p = v.data();\n"
               "    *p[0] += 1;\n"
+              "}\n"
+              "void i(std::vector<std::string>& v) {\n"
+              "    auto p = v.data();\n"
+              "    p->at(0) += 1;\n"
+              "}\n"
+              "void j(std::vector<int>& v) {\n"
+              "    auto it = v.begin();\n"
+              "    it[0] += 1;\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
     }
