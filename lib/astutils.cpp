@@ -2657,7 +2657,7 @@ bool isVariableChanged(const Token *tok, int indirect, const Settings &settings,
         return false;
 
     const Token *tok2 = tok;
-    int derefs = 0;
+    int derefs = 0, arrayAccess = 0;
     while ((tok2->astParent() && tok2->astParent()->isUnaryOp("*")) ||
            (Token::simpleMatch(tok2->astParent(), ".") && !Token::Match(tok2->astParent()->astParent(), "[(,]")) ||
            (tok2->astParent() && tok2->astParent()->isUnaryOp("&") && Token::simpleMatch(tok2->astParent()->astParent(), ".") && tok2->astParent()->astParent()->originalName()=="->") ||
@@ -2665,6 +2665,8 @@ bool isVariableChanged(const Token *tok, int indirect, const Settings &settings,
            (Token::simpleMatch(tok2->astParent(), "(") && tok2->astParent()->isCast())) {
         if (tok2->astParent() && (tok2->astParent()->isUnaryOp("*") || (astIsLHS(tok2) && tok2->astParent()->originalName() == "->" && !hasOverloadedMemberAccess(tok2))))
             derefs++;
+        if (Token::simpleMatch(tok2->astParent(), "[") && ((tok2->valueType() && tok2->valueType()->pointer > 0) || astIsIterator(tok2)))
+            arrayAccess++;
         if (derefs > indirect)
             break;
         if (tok2->astParent() && tok2->astParent()->isUnaryOp("&") && Token::simpleMatch(tok2->astParent()->astParent(), ".") && tok2->astParent()->astParent()->originalName()=="->")
@@ -2699,7 +2701,7 @@ bool isVariableChanged(const Token *tok, int indirect, const Settings &settings,
     };
     tok2 = skipRedundantPtrOp(tok2, tok2->astParent());
 
-    if (tok2->astParent() && tok2->astParent()->isAssignmentOp()) {
+    if (tok2->astParent() && tok2->astParent()->isAssignmentOp() && (indirect - derefs - arrayAccess <= 0 || tok2->astParent()->str() == "=")) {
         if (astIsLHS(tok2))
             return true;
         // Check if assigning to a non-const lvalue
@@ -2757,7 +2759,7 @@ bool isVariableChanged(const Token *tok, int indirect, const Settings &settings,
             const Library::Container::Yield yield = c->getYield(ftok->str());
             // If accessing element check if the element is changed
             if (contains({Library::Container::Yield::ITEM, Library::Container::Yield::AT_INDEX}, yield))
-                return isVariableChanged(ftok->next(), indirect, settings, depth - 1);
+                return isVariableChanged(ftok->next(), std::max(indirect - 1, 0), settings, depth - 1);
 
             if (contains({Library::Container::Yield::BUFFER,
                           Library::Container::Yield::BUFFER_NT,
