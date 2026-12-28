@@ -3416,7 +3416,7 @@ void TemplateSimplifier::simplifyTemplateArgs(Token *start, const Token *end, st
 
                 // skip if the number is only a part of the condition: "1 > 0 ? x : y"
                 const Token *before = tok->tokAt(offset == 2 ? -4 : -2);
-                if (before != first && !Token::Match(before, "[,({[=?:;]|return") &&
+                if (before != first && !Token::Match(before, ",|(|{|[|=|?|:|;|return") &&
                     !(Token::Match(before->previous(), "%name% <") && templateParameters(before)))
                     continue;
 
