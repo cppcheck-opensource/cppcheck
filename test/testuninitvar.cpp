@@ -2267,6 +2267,192 @@ private:
                        "    delete (p - 1);\n"
                        "}\n");
         ASSERT_EQUALS("", errout_str());
+
+        // delete/delete[] of scalars and pointers does not read the memory. Deletes
+        // of class types and through casts are still reported.
+        checkUninitVar("void f(int n) {\n"
+                       "    double* p = new double[n];\n"
+                       "    delete[] p;\n"
+                       "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        checkUninitVar("void f() {\n"
+                       "    int* p = new int;\n"
+                       "    delete p;\n"
+                       "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        checkUninitVar("void f(double* data, int n, int type) {\n"
+                       "    double* w = new (std::nothrow) double[n];\n"
+                       "    if (type == 1) {\n"
+                       "        for (int j = 0; j < n; j++)\n"
+                       "            w[j] = 1.0;\n"
+                       "    } else {\n"
+                       "        delete[] w;\n"
+                       "        return;\n"
+                       "    }\n"
+                       "    for (int j = 0; j < n; j++)\n"
+                       "        data[j] *= w[j];\n"
+                       "    delete[] w;\n"
+                       "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // ... but reading the memory before the delete is still reported
+        checkUninitVar("int f() {\n"
+                       "    int* p = new int[4];\n"
+                       "    int x = p[0];\n"
+                       "    delete[] p;\n"
+                       "    return x;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:3:13]: (error) Memory is allocated but not initialized: p [uninitdata]\n", errout_str());
+
+        checkUninitVar("void f() {\n"
+                       "    int** p = new int*;\n"
+                       "    delete *p;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:3:13]: (error) Memory is allocated but not initialized: p [uninitdata]\n", errout_str());
+
+        // class types are still reported, even if trivially destructible
+        checkUninitVar("struct U { int v; };\n"
+                       "struct D { int v; ~D() = default; };\n"
+                       "void f() {\n"
+                       "    U* u = new U;\n"
+                       "    delete u;\n"
+                       "    D* d = new D;\n"
+                       "    delete d;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:5:12]: (error) Memory is allocated but not initialized: u [uninitdata]\n[test.cpp:7:12]: (error) Memory is allocated but not initialized: d [uninitdata]\n", errout_str());
+
+        // a user-provided destructor runs on the uninitialized object
+        checkUninitVar("struct S { int* x; ~S() { delete x; } };\n"
+                       "void f() {\n"
+                       "    S* s = new S;\n"
+                       "    delete s;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:4:12]: (error) Memory is allocated but not initialized: s [uninitdata]\n", errout_str());
+
+        checkUninitVar("struct S { int* x; ~S() { delete x; } };\n"
+                       "void f() {\n"
+                       "    S* s = new S[3];\n"
+                       "    delete[] s;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:4:14]: (error) Memory is allocated but not initialized: s [uninitdata]\n", errout_str());
+
+        // the destructor of a data member (by value) also runs on the object
+        checkUninitVar("struct M { int* x; ~M() { delete x; } };\n"
+                       "struct W { M m; };\n"
+                       "void f() {\n"
+                       "    W* w = new W;\n"
+                       "    delete w;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:5:12]: (error) Memory is allocated but not initialized: w [uninitdata]\n", errout_str());
+
+        checkUninitVar("struct M { int* x; ~M() { delete x; } };\n"
+                       "struct W { M m[2]; };\n"
+                       "struct V { W w; };\n"
+                       "void f() {\n"
+                       "    V* v = new V;\n"
+                       "    delete v;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:6:12]: (error) Memory is allocated but not initialized: v [uninitdata]\n", errout_str());
+
+        // ... and so does the destructor of a base class
+        checkUninitVar("struct B { int* x; ~B() { delete x; } };\n"
+                       "struct D : B { int y; };\n"
+                       "void f() {\n"
+                       "    D* d = new D;\n"
+                       "    delete d;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:5:12]: (error) Memory is allocated but not initialized: d [uninitdata]\n", errout_str());
+
+        // class types are still reported, also if no destructor would read them
+        checkUninitVar("struct M { int* x; ~M() { delete x; } };\n"
+                       "struct N { int v; };\n"
+                       "struct P { M* m; N n; };\n"
+                       "void f() {\n"
+                       "    P* p = new P;\n"
+                       "    delete p;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:6:12]: (error) Memory is allocated but not initialized: p [uninitdata]\n", errout_str());
+
+        // a data member or base class of a type that is not known cannot be
+        // ruled out to have a destructor that reads the object
+        checkUninitVar("struct Z { Foo f; int y; };\n"
+                       "void f() {\n"
+                       "    Z* z = new Z;\n"
+                       "    delete z;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:4:12]: (error) Memory is allocated but not initialized: z [uninitdata]\n", errout_str());
+
+        checkUninitVar("struct Foo;\n"
+                       "struct Z { Foo f; int y; };\n"
+                       "void f() {\n"
+                       "    Z* z = new Z;\n"
+                       "    delete z;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:5:12]: (error) Memory is allocated but not initialized: z [uninitdata]\n", errout_str());
+
+        checkUninitVar("struct Z : Unknown { int y; };\n"
+                       "void f() {\n"
+                       "    Z* z = new Z;\n"
+                       "    delete z;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:4:12]: (error) Memory is allocated but not initialized: z [uninitdata]\n", errout_str());
+
+        // class types with std:: members are still reported as well
+        checkUninitVar("struct Z {\n"
+                       "    std::string s;\n"
+                       "    std::vector<int> v;\n"
+                       "    char buf[10];\n"
+                       "    int y;\n"
+                       "};\n"
+                       "void f() {\n"
+                       "    Z* z = new Z;\n"
+                       "    delete z;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:9:12]: (error) Memory is allocated but not initialized: z [uninitdata]\n", errout_str());
+
+        // the type that is destroyed counts, not the declared type of the variable
+        checkUninitVar("struct M { int* x; ~M() { delete x; } };\n"
+                       "void f() {\n"
+                       "    void* p = new M;\n"
+                       "    delete static_cast<M*>(p);\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:4:28]: (error) Memory is allocated but not initialized: p [uninitdata]\n", errout_str());
+
+        checkUninitVar("struct M { int* x; ~M() { delete x; } };\n"
+                       "void f() {\n"
+                       "    void* p = new M;\n"
+                       "    delete (M*)p;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:4:16]: (error) Memory is allocated but not initialized: p [uninitdata]\n", errout_str());
+
+        // a virtual destructor may run the destructor of a derived class
+        checkUninitVar("struct B { int y; virtual ~B() = default; };\n"
+                       "struct D : B { int* x; ~D() override { delete x; } };\n"
+                       "void f() {\n"
+                       "    B* b = new D;\n"
+                       "    delete b;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:5:12]: (error) Memory is allocated but not initialized: b [uninitdata]\n", errout_str());
+
+        checkUninitVar("void f() {\n"
+                       "    void* p = new int;\n"
+                       "    delete static_cast<int*>(p);\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:3:30]: (error) Memory is allocated but not initialized: p [uninitdata]\n", errout_str());
+        checkUninitVar("void f() {\n"
+                       "    int** p = new int*[3];\n"
+                       "    delete[] p;\n"
+                       "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        checkUninitVar("struct M { int* x; };\n"
+                       "void f() {\n"
+                       "    void* p = new M;\n"
+                       "    delete p;\n"
+                       "}\n");
+        ASSERT_EQUALS("[test.cpp:4:12]: (error) Memory is allocated but not initialized: p [uninitdata]\n", errout_str());
     }
 
     // class / struct..
