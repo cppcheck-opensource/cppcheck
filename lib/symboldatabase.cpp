@@ -4391,8 +4391,7 @@ bool Variable::arrayDimensions(const Settings& settings, bool& isContainer)
                     dimension_.num = v->intvalue;
                     dimension_.known = true;
                 }
-                else if (dimension_.tok->isTemplateArg() && !dimension_.tok->values().empty()) {
-                    assert(dimension_.tok->values().size() == 1);
+                else if (dimension_.tok->isTemplateArg() && dimension_.tok->values().size() == 1) {
                     dimension_.num = dimension_.tok->values().front().intvalue;
                     dimension_.known = true;
                 }
