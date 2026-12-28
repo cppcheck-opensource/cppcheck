@@ -985,25 +985,6 @@ static T* skipTrailingReturnType(T* tok)
     return tok;
 }
 
-// Inside a requirement body, "requires (constraint);" is a nested requirement,
-// not a requires-expression with a parameter list and a missing body.
-static bool isNestedRequirement(const Token* requiresTok)
-{
-    if (!Token::Match(requiresTok->previous(), "[{;]"))
-        return false;
-    for (const Token* tok = requiresTok->previous(); tok; tok = tok->previous()) {
-        if (tok->str() == "}" && tok->link())
-            tok = tok->link();
-        else if (tok->str() == "{") {
-            const Token* before = tok->previous();
-            if (Token::simpleMatch(before, ")") && before->link())
-                before = before->link()->previous();
-            return Token::simpleMatch(before, "requires") && before->isKeyword();
-        }
-    }
-    return false;
-}
-
 /**
  * @throws InternalError thrown if unexpected tokens are encountered
  */
@@ -1128,7 +1109,8 @@ static void compilePrecedence2(Token *&tok, AST_state& state)
                    || (Token::simpleMatch(tok->tokAt(-1), ")")
                        && tok->linkAt(-1)
                        && Token::simpleMatch(tok->linkAt(-1)->tokAt(-1), "requires (") && tok->linkAt(-1)->tokAt(-1)->isKeyword())) {
-            if (tok->str() != "{" && isNestedRequirement(tok->linkAt(-1)->previous()))
+            // "requires (constraint);" in a requirement body is a nested requirement without a body
+            if (tok->str() != "{" && Token::Match(tok->linkAt(-1)->tokAt(-2), "[{;]"))
                 break;
             if (!tok->link())
                 throw InternalError(tok, "Syntax error, token has no link.", InternalError::AST);
