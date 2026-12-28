@@ -3414,6 +3414,12 @@ void TemplateSimplifier::simplifyTemplateArgs(Token *start, const Token *end, st
                  Token::Match(tok->tokAt(-3), "( %bool%|%num% )"))) {
                 const int offset = (tok->strAt(-1) == ")") ? 2 : 1;
 
+                // skip if the number is only a part of the condition: "1 > 0 ? x : y"
+                const Token *before = tok->tokAt(offset == 2 ? -4 : -2);
+                if (before != first && !Token::Match(before, "[,({[=?:;]|return") &&
+                    !(Token::Match(before->previous(), "%name% <") && templateParameters(before)))
+                    continue;
+
                 // Find the token ":" then go to the next token
                 Token *colon = skipTernaryOp(tok, end);
                 if (!colon || colon->strAt(-1) != ":" || !colon->next())

@@ -243,6 +243,7 @@ private:
         TEST_CASE(template185); // braces with a comma in a template argument
         TEST_CASE(template186); // comparisons and ?: that look like template arguments
         TEST_CASE(template187); // '>' and ',' inside braces in a template argument
+        TEST_CASE(template188); // ?: with a comparison as condition inside braces
         TEST_CASE(template_specialization_1);  // #7868 - template specialization template <typename T> struct S<C<T>> {..};
         TEST_CASE(template_specialization_2);  // #7868 - template specialization template <typename T> struct S<C<T>> {..};
         TEST_CASE(template_specialization_3);
@@ -3492,12 +3493,12 @@ private:
                             "template <int a> class b { e<(c > a ? 1 : 0)> d; };\n"
                             "b<0> b0;\n"
                             "b<1> b1;\n";
-        const char exp[] = "class e<(c>0)> ; class e<(c>1)> ; "
+        const char exp[] = "class e<(c>0?1:0)> ; class e<(c>1?1:0)> ; "
                            "class b<0> ; class b<1> ; "
                            "b<0> b0 ; "
                            "b<1> b1 ; "
-                           "class b<0> { e<(c>0)> d ; } ; class b<1> { e<(c>1)> d ; } ; "
-                           "class e<(c>0)> { } ; class e<(c>1)> { } ;";
+                           "class b<0> { e<(c>0?1:0)> d ; } ; class b<1> { e<(c>1?1:0)> d ; } ; "
+                           "class e<(c>0?1:0)> { } ; class e<(c>1?1:0)> { } ;";
         ASSERT_EQUALS(exp, tok(code));
     }
 
@@ -4889,6 +4890,24 @@ private:
         }
     }
 
+    void template188() {
+        const char code[] = "template <int N> struct A { int x[N]; };\n"
+                            "A<int{1 > 0 ? 5 : 0}> a;\n"
+                            "A<int{1 ? 5 : 0}> b;\n"
+                            "A<(1 > 0 ? 5 : 0)> c;\n";
+        const char exp[] = "struct A<int{1>0?5:0}> ; "
+                           "struct A<int{5}> ; "
+                           "struct A<5> ; "
+                           "A<int{1>0?5:0}> a ; "
+                           "A<int{5}> b ; "
+                           "A<5> c ; "
+                           "struct A<int{1>0?5:0}> { int x [ int { 1 > 0 ? 5 : 0 } ] ; } ; "
+                           "struct A<int{5}> { int x [ int { 5 } ] ; } ; "
+                           "struct A<5> { int x [ 5 ] ; } ;";
+        ASSERT_EQUALS(exp, tok(code));
+        ASSERT_EQUALS("", errout_str());
+    }
+
     void template_specialization_1() {  // #7868 - template specialization template <typename T> struct S<C<T>> {..};
         const char code[] = "template <typename T> struct C {};\n"
                             "template <typename T> struct S {a};\n"
@@ -5128,22 +5147,21 @@ private:
                                 "template <typename T, int N>\n"
                                 "inline I<T, N>::I(A<T, N>* a) : p(a) {}\n"
                                 "void f() { A<X> x; }\n";
-            TODO_ASSERT_EQUALS(
-                "Fix template arg",
+            ASSERT_EQUALS(
                 "template < typename T , int N > struct I ; "
-                "struct A<X,(sizeof(X)>8)> ; "
+                "struct A<X,(sizeof(X)>8?8:sizeof(X))> ; "
                 "template < typename T , int N > struct I { "
                 "I ( A < T , N > * a ) ; "
                 "A < T , N > * p ; "
                 "} ; "
-                "I<X,(sizeof(X)>8)> :: I<X,(sizeof(X)>8)> ( A < X , ( sizeof ( X ) > 8 ) > * a ) ; "
+                "I<X,(sizeof(X)>8?8:sizeof(X))> :: I<X,(sizeof(X)>8?8:sizeof(X))> ( A < X , ( sizeof ( X ) > 8 ? 8 : sizeof ( X ) ) > * a ) ; "
                 "void f ( ) { "
-                "A<X,(sizeof(X)>8)> x ; "
+                "A<X,(sizeof(X)>8?8:sizeof(X))> x ; "
                 "} "
-                "struct A<X,(sizeof(X)>8)> { "
-                "I<X,(sizeof(X)>8)> begin ( ) { return I<X,(sizeof(X)>8)> ( this ) ; } "
+                "struct A<X,(sizeof(X)>8?8:sizeof(X))> { "
+                "I<X,(sizeof(X)>8?8:sizeof(X))> begin ( ) { return I<X,(sizeof(X)>8?8:sizeof(X))> ( this ) ; } "
                 "} ; "
-                "I<X,(sizeof(X)>8)> :: I<X,(sizeof(X)>8)> ( A < X , ( sizeof ( X ) > 8 ) > * a ) : p ( a ) { }",
+                "I<X,(sizeof(X)>8?8:sizeof(X))> :: I<X,(sizeof(X)>8?8:sizeof(X))> ( A < X , ( sizeof ( X ) > 8 ? 8 : sizeof ( X ) ) > * a ) : p ( a ) { }",
                 tok(code));
         }
     }
