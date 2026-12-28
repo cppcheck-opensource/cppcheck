@@ -1109,6 +1109,9 @@ static void compilePrecedence2(Token *&tok, AST_state& state)
                    || (Token::simpleMatch(tok->tokAt(-1), ")")
                        && tok->linkAt(-1)
                        && Token::simpleMatch(tok->linkAt(-1)->tokAt(-1), "requires (") && tok->linkAt(-1)->tokAt(-1)->isKeyword())) {
+            // "requires (constraint);" in a requirement body is a nested requirement without a body
+            if (tok->str() != "{" && Token::Match(tok->linkAt(-1)->tokAt(-2), "[{;]"))
+                break;
             if (!tok->link())
                 throw InternalError(tok, "Syntax error, token has no link.", InternalError::AST);
             tok->astOperand1(state.op.top());
