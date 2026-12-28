@@ -4906,6 +4906,18 @@ private:
                            "struct A<5> { int x [ 5 ] ; } ;";
         ASSERT_EQUALS(exp, tok(code));
         ASSERT_EQUALS("", errout_str());
+
+        // the array size has two possible values
+        const char code2[] = "template <int N> struct A { int x[N]; };\n"
+                             "A<(X > 0 ? 5 : 3)> a;\n"
+                             "A<X ? 5 : 3> b;\n";
+        const char exp2[] = "struct A<(X>0?5:3)> ; "
+                            "struct A<X?5:3> ; "
+                            "A<(X>0?5:3)> a ; "
+                            "A<X?5:3> b ; "
+                            "struct A<(X>0?5:3)> { int x [ ( X > 0 ? 5 : 3 ) ] ; } ; "
+                            "struct A<X?5:3> { int x [ X ? 5 : 3 ] ; } ;";
+        ASSERT_EQUALS(exp2, tok(code2));
     }
 
     void template_specialization_1() {  // #7868 - template specialization template <typename T> struct S<C<T>> {..};
