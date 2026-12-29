@@ -183,6 +183,7 @@ private:
         TEST_CASE(array_index_negative8);    // #11651
         TEST_CASE(array_index_negative9);
         TEST_CASE(array_index_negative10);
+        TEST_CASE(array_index_negative11);
         TEST_CASE(array_index_for_decr);
         TEST_CASE(array_index_varnames);     // FP: struct member #1576, FN: #1586
         TEST_CASE(array_index_for_continue); // for,continue
@@ -2510,6 +2511,67 @@ private:
               "    p->a[j-1];\n"
               "}\n");
         ASSERT_EQUALS("", errout_str());
+    }
+
+    // #15000 regression: a negative init value derived from an impossible (type range clipped)
+    // bound must not fabricate a possible loop start value, while non-negative starts (such as 0
+    // from an unsigned type's minimum) remain reachable
+    void array_index_negative11()
+    {
+        check("void f(const char* src) {\n"
+              "    char texto[64];\n"
+              "    int k = (int)strlen(src);\n"
+              "    int m;\n"
+              "    for (m = k; m < 60; m++)\n"
+              "        texto[m] = ' ';\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(int d) {\n"
+              "    char buf[76];\n"
+              "    int w = (int)d + 38;\n"
+              "    int i;\n"
+              "    for (i = w; i < 76; i++)\n"
+              "        buf[i] = 0;\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // a possible init value is still propagated
+        check("void f(int x) {\n"
+              "    int a[10];\n"
+              "    if (x == -1) {}\n"
+              "    int i;\n"
+              "    for (i = x; i < 10; i++)\n"
+              "        a[i] = 0;\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:6:10]: (error) Array 'a[10]' accessed at index -1, which is out of bounds. [negativeIndex]\n",
+                      errout_str());
+
+        // unsigned type minimum (0) is still reachable as a loop start
+        check("void f(const char* s) {\n"
+              "    int a[10];\n"
+              "    for (int i = strlen(s); i < 10; i++)\n"
+              "        a[i - 1] = 0;\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:10]: (error) Array 'a[10]' accessed at index -1, which is out of bounds. [negativeIndex]\n",
+                      errout_str());
+
+        check("void f(unsigned short x) {\n"
+              "    int a[10];\n"
+              "    int i;\n"
+              "    for (i = x; i < 10; i++)\n"
+              "        a[i - 1] = 0;\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:5:10]: (error) Array 'a[10]' accessed at index -1, which is out of bounds. [negativeIndex]\n",
+                      errout_str());
+
+        check("void f(int x) {\n"
+              "    int a[10];\n"
+              "    for (int i = (unsigned char)x; i < 10; i++)\n"
+              "        a[i - 1] = 0;\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:4:10]: (error) Array 'a[10]' accessed at index -1, which is out of bounds. [negativeIndex]\n",
+                      errout_str());
     }
 
     void array_index_for_decr() {
