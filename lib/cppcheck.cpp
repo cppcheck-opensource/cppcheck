@@ -112,15 +112,30 @@ public:
         mLocationMacros.clear();
         for (const Token* tok = startTok; tok; tok = tok->next()) {
             if (!tok->getMacroName().empty())
-                mLocationMacros[Location(files[tok->fileIndex()], tok->linenr())].emplace(tok->getMacroName());
+                mLocationMacros[Location(files[tok->fileIndex()], tok->linenr())][tok->column()].emplace(tok->getMacroName());
         }
         // a token only knows the innermost macro it was expanded from; usages on lines without macro-expanded tokens are skipped
         for (const simplecpp::MacroUsage& usage : macroUsage) {
             const Location loc(files[usage.useLocation.fileIndex], usage.useLocation.line);
             const auto it = mLocationMacros.find(loc);
             if (it != mLocationMacros.end())
-                it->second.emplace(usage.macroName);
+                it->second[usage.useLocation.col].emplace(usage.macroName);
         }
+    }
+
+    // Get the macros that a warning location was expanded from. If it was not expanded from a macro, get all macros on the line.
+    std::set<std::string> getLocationMacros(const ErrorMessage::FileLocation& loc) const
+    {
+        const auto line = mLocationMacros.find(Location(loc.getfile(false), loc.line));
+        if (line == mLocationMacros.cend())
+            return {};
+        const auto column = line->second.find(loc.column);
+        if (column != line->second.cend())
+            return column->second;
+        std::set<std::string> macroNames;
+        for (const auto& macros : line->second)
+            macroNames.insert(macros.second.cbegin(), macros.second.cend());
+        return macroNames;
     }
 
     void resetExitCode()
@@ -131,6 +146,7 @@ public:
     void clear()
     {
         mErrorList.clear();
+        mSuppressedErrorList.clear();
     }
 
     void openPlist(const std::string& filename)
@@ -185,13 +201,8 @@ private:
             return;
 
         std::set<std::string> macroNames;
-        if (!msg.callStack.empty()) {
-            const std::string &file = msg.callStack.back().getfile(false);
-            int lineNumber = msg.callStack.back().line;
-            const auto it = mLocationMacros.find(Location(file, lineNumber));
-            if (it != mLocationMacros.cend())
-                macroNames = it->second;
-        }
+        if (!msg.callStack.empty())
+            macroNames = getLocationMacros(msg.callStack.back());
 
         // TODO: only convert if necessary
         const auto errorMessage = SuppressionList::ErrorMessage::fromErrorMessage(msg, macroNames);
@@ -227,7 +238,8 @@ private:
         // Alert only about unique errors.
         // This makes sure the errors of a single check() call are unique.
         // TODO: get rid of this? This is forwarded to another ErrorLogger which is also doing this
-        if (!mSettings.emitDuplicates && !mErrorList.emplace(std::move(errmsg)).second)
+        // A suppressed error must not hide an unsuppressed error with the same text.
+        if (!mSettings.emitDuplicates && !(suppressed ? mSuppressedErrorList : mErrorList).emplace(std::move(errmsg)).second)
             return;
 
         if (mAnalyzerInformation)
@@ -294,11 +306,12 @@ private:
 
     // TODO: store hashes instead of the full messages
     std::unordered_set<std::string> mErrorList;
+    std::unordered_set<std::string> mSuppressedErrorList;
 
     std::vector<RemarkComment> mRemarkComments;
 
     using Location = std::pair<std::string, int>;
-    std::map<Location, std::set<std::string>> mLocationMacros; // What macros are used on a location?
+    std::map<Location, std::map<unsigned int, std::set<std::string>>> mLocationMacros; // What macros are used on a line, by column?
 
     std::ofstream mPlistFile;
     std::vector<std::string> mPlistFilenames;
