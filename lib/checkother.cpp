@@ -3613,6 +3613,21 @@ void CheckOtherImpl::negativeBitwiseShiftError(const Token *tok, bool isLHS, con
 //---------------------------------------------------------------------------
 // Check for incompletely filled buffers.
 //---------------------------------------------------------------------------
+
+// Is the expression computed from sizeof, so that it is a number of bytes? "sizeof(a) / sizeof(a[0])" is a number of elements.
+static bool isSizeofInBytes(const Token* tok)
+{
+    if (!tok)
+        return false;
+    if (tok->str() == "(" && Token::simpleMatch(tok->previous(), "sizeof ("))
+        return true;
+    if (tok->str() == "/")
+        return isSizeofInBytes(tok->astOperand1()) && !isSizeofInBytes(tok->astOperand2());
+    if (tok->isCast() || tok->isArithmeticalOp())
+        return isSizeofInBytes(tok->astOperand1()) || isSizeofInBytes(tok->astOperand2());
+    return false;
+}
+
 void CheckOtherImpl::checkIncompleteArrayFill()
 {
     if (!mSettings.certainty.isEnabled(Certainty::inconclusive))
@@ -3646,6 +3661,8 @@ void CheckOtherImpl::checkIncompleteArrayFill()
 
                 if (!args[2]->hasKnownIntValue() || args[2]->getKnownIntValue() != var->dimension(0))
                     continue;
+                if (isSizeofInBytes(args[2]))
+                    continue;
                 int size = mTokenizer->sizeOfType(var->typeStartToken());
                 if (size == 0 && var->valueType()->pointer)
                     size = mSettings.platform.sizeof_pointer;
@@ -3655,8 +3672,7 @@ void CheckOtherImpl::checkIncompleteArrayFill()
                 if ((size != 1 && size != 100 && size != 0) || var->isPointer()) {
                     if (printWarning)
                         incompleteArrayFillError(tok, tok3->expressionString(), tok->str(), false);
-                } else if (var->valueType()->type == ValueType::Type::BOOL && printPortability && // sizeof(bool) is not 1 on all platforms
-                           !Token::simpleMatch(args[2]->previous(), "sizeof (")) // sizeof gives the size in bytes
+                } else if (var->valueType()->type == ValueType::Type::BOOL && printPortability) // sizeof(bool) is not 1 on all platforms
                     incompleteArrayFillError(tok, tok3->expressionString(), tok->str(), true);
             }
         }
