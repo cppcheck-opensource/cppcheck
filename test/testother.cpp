@@ -5162,6 +5162,12 @@ private:
               "    return *(p - 1);\n"
               "}\n");
         ASSERT_EQUALS("[test.cpp:5:12]: (style) Parameter 'p' can be declared as pointer to const [constParameterPointer]\n", errout_str());
+
+        check("void f(S* s1, S* s2, int i) {\n"
+              "   g(s1->a + i);\n"
+              "   g(s2->a + i + 1);\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 
     void constArray() {
