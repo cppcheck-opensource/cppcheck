@@ -832,6 +832,15 @@ private:
         pms.addState(tok, getProgramState());
     }
 
+    void resetState(const Analyzer& before, const Token* tok) override
+    {
+        // 'before' is a copy of this analyzer
+        const auto *beforeAnalyzer = dynamic_cast<const ValueFlowAnalyzer*>(&before);
+        assert(beforeAnalyzer);
+        pms = beforeAnalyzer->pms;
+        updateState(tok);
+    }
+
     void update(Token* tok, Action a, Direction d) override {
         ValueFlow::Value* value = getValue(tok);
         if (!value)
