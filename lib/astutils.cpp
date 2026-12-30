@@ -2381,7 +2381,7 @@ static T* getTokenArgumentFunctionImpl(T* tok, int& argn)
             parent = parent->astParent();
         if (Token::Match(parent, "[+-]") && (astIsPointer(parent) ||
                                              (astIsPointer(tok) && !(astIsPointer(parent->astOperand1()) && astIsPointer(parent->astOperand2()))) ||
-                                              (tok->str() == "." && !tok->valueType())))
+                                             (tok->str() == "." && !tok->valueType())))
             parent = parent->astParent();
 
         // passing variable to subfunction?
@@ -2806,7 +2806,7 @@ bool isVariableChanged(const Token *tok, int indirect, const Settings &settings,
         const Token * ptok = tok2;
         while (Token::Match(ptok->astParent(), ".|::"))
             ptok = ptok->astParent();
-        int pindirect = std::max(indirect - derefs, 0);
+        int pindirect = indirect;
         if (indirect == 0 && astIsLHS(tok2) && Token::Match(ptok, ". %var%") && astIsPointer(ptok->next()))
             pindirect = 1;
         bool inconclusive = false;
