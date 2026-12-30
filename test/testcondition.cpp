@@ -7121,6 +7121,81 @@ private:
               "}\n", settingsNormal);
         ASSERT_EQUALS("", errout_str());
 
+        // the then-paths are not forked, but the then-block ends with a loop that doesn't fall through
+        check("int g();\n"
+              "int h();\n"
+              "int k();\n"
+              "void use(int);\n"
+              "void f(const int *p) {\n"
+              "    if (!p) {\n"
+              "        if (g()) use(1);\n"
+              "        if (h()) use(2);\n"
+              "        if (k()) use(3);\n"
+              "        do { use(4); return; } while (false);\n"
+              "    }\n"
+              "    if (p) use(0);\n"
+              "}\n", settingsNormal);
+        ASSERT_EQUALS("[test.cpp:12:9]: (style) Condition 'p' is always true [knownConditionTrueFalse]\n", errout_str());
+
+        check("int g();\n"
+              "int h();\n"
+              "int k();\n"
+              "void use(int);\n"
+              "void f(const int *p) {\n"
+              "    if (!p) {\n"
+              "        if (g()) use(1);\n"
+              "        if (h()) use(2);\n"
+              "        if (k()) use(3);\n"
+              "        while (true) { use(4); return; }\n"
+              "    }\n"
+              "    if (p) use(0);\n"
+              "}\n", settingsNormal);
+        ASSERT_EQUALS("[test.cpp:12:9]: (style) Condition 'p' is always true [knownConditionTrueFalse]\n", errout_str());
+
+        // the loop falls through with break
+        check("bool g();\n"
+              "bool h();\n"
+              "void use();\n"
+              "void f(bool a, bool b) {\n"
+              "    if (a) {\n"
+              "        bool w = false;\n"
+              "        bool v = false;\n"
+              "        if (g())\n"
+              "            w = true;\n"
+              "        if (h())\n"
+              "            v = true;\n"
+              "        do { if (w && v) break; return; } while (false);\n"
+              "    }\n"
+              "    if (b && a)\n"
+              "        use();\n"
+              "}\n", settingsNormal);
+        ASSERT_EQUALS("", errout_str());
+
+        // the fork that assigns 'p' falls through the then-block, 'p' can still be null
+        check("int* get();\n"
+              "void use();\n"
+              "void f(int* p, bool c) {\n"
+              "    if (!p) {\n"
+              "        if (c) p = get();\n"
+              "        if (!c) return;\n"
+              "    }\n"
+              "    if (p) use();\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // TODO: the assigned 'p' is checked again before the then-block falls through
+        check("int* get();\n"
+              "bool ok();\n"
+              "void use();\n"
+              "void f(int* p) {\n"
+              "    if (!p) {\n"
+              "        if (ok()) p = get();\n"
+              "        if (!p) return;\n"
+              "    }\n"
+              "    if (p) use();\n"
+              "}\n");
+        TODO_ASSERT_EQUALS("[test.cpp:9:9]: (style) Condition 'p' is always true [knownConditionTrueFalse]\n", "", errout_str());
+
         // the path that falls through the inner if returns too
         check("bool g();\n"
               "void use();\n"

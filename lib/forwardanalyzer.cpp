@@ -122,7 +122,7 @@ namespace {
                 return Analyzer::Result{actions, terminate};
             // Every path escapes if the range itself ends with an escape
             bool unknown = false;
-            if (Token::simpleMatch(traversalEnd, "}") && traversalEnd->link() && isEscapeScope(traversalEnd, unknown))
+            if (Token::simpleMatch(traversalEnd, "}") && traversalEnd->link() && isEscapeRangeEnd(traversalEnd, unknown))
                 return Analyzer::Result{actions, terminate};
             if (forkFallsThrough)
                 return Analyzer::Result{actions | forkActions, Analyzer::Terminate::None};
@@ -415,6 +415,27 @@ namespace {
             if (!r && ftok)
                 unknown = true;
             return r;
+        }
+
+        // The block ends with an escape, also with a loop at its end that doesn't fall through:
+        // 'do { ...; return; } while (c);' or 'while (true) { ... }' without break
+        bool isEscapeRangeEnd(const Token* endBlock, bool& unknown) const {
+            if (isEscapeScope(endBlock, unknown))
+                return true;
+            const Token* prev = endBlock->previous();
+            if (Token::simpleMatch(prev, ";") && Token::simpleMatch(prev->previous(), ")") &&
+                Token::simpleMatch(prev->linkAt(-1)->tokAt(-2), "} while (")) {
+                const Token* bodyEnd = prev->linkAt(-1)->tokAt(-2);
+                return Token::simpleMatch(bodyEnd->link()->previous(), "do {") && !hasJump(bodyEnd) &&
+                       !Token::findsimplematch(bodyEnd->link(), "continue", bodyEnd) && isEscapeScope(bodyEnd, unknown);
+            }
+            if (Token::simpleMatch(prev, "}") && Token::simpleMatch(prev->link()->previous(), ") {")) {
+                const Token* const condEnd = prev->link()->previous();
+                const Token* const loopTok = condEnd->link()->previous();
+                return (Token::Match(loopTok, "while ( true|1 ) {") || Token::simpleMatch(loopTok, "for ( ; ; ) {")) &&
+                       !hasJump(prev);
+            }
+            return false;
         }
 
         Analyzer::Action analyzeScope(const Token* endBlock) const {
