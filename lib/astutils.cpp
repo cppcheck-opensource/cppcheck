@@ -2379,7 +2379,7 @@ static T* getTokenArgumentFunctionImpl(T* tok, int& argn)
             parent = parent->astParent();
         while (parent && parent->isCast())
             parent = parent->astParent();
-        if (Token::Match(parent, "[+-]") && (astIsPointer(parent) ||
+        while (Token::Match(parent, "[+-]") && (astIsPointer(parent) ||
                                              (astIsPointer(tok) && !(astIsPointer(parent->astOperand1()) && astIsPointer(parent->astOperand2()))) ||
                                              (tok->str() == "." && !tok->valueType())))
             parent = parent->astParent();
