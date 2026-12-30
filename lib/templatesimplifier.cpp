@@ -105,7 +105,7 @@ static bool isTrailingReturnTypeEnd(const Token *tok)
         return opening && !Token::Match(opening->previous(), "static_cast|dynamic_cast|reinterpret_cast|const_cast");
     }
     return Token::Match(beforeParen, "%name%|]") &&
-           !Token::Match(beforeParen, "return|throw|co_return|co_yield|co_await|sizeof|alignof|typeid|delete");
+           !Token::Match(beforeParen, "return|throw|co_return|co_yield|co_await|sizeof|alignof|_Alignof|__alignof|__alignof__|typeid|delete");
 }
 
 namespace {
