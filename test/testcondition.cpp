@@ -6418,6 +6418,33 @@ private:
         ASSERT_EQUALS("[test.cpp:2:9] -> [test.cpp:3:18]: (style) Condition '!b' is always false [knownConditionTrueFalse]\n"
                       "[test.cpp:7:9] -> [test.cpp:8:23]: (style) Condition 'b' is always false [knownConditionTrueFalse]\n",
                       errout_str());
+
+        // one operand of || is not known in the 2nd operand of ?:
+        check("int f(int a, int b) { return (a || b) ? (a ? 1 : 2) : 3; }\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("int f(const int* p, const int* q) { return p || q ? (p ? *p : *q) : 0; }\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("int f(int a, int b) { return (a > 3 || b) ? (a > 3 ? 1 : 2) : 3; }\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("int f(int a, int b) { return (b || a) ? (a ? 1 : 2) : 3; }\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("int f(int a, int b) { return !(a || b) ? 3 : (a ? 1 : 2); }\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // one operand of && is not known in the 3rd operand of ?:
+        check("int f(int a, int b) { return (!a && b) ? 1 : (a ? 2 : 3); }\n");
+        ASSERT_EQUALS("", errout_str());
+
+        // but these are known
+        check("int f(int a, int b) { return (a && b) ? (a ? 1 : 2) : 3; }\n");
+        ASSERT_EQUALS("[test.cpp:1:42]: (style) Condition 'a' is always true [knownConditionTrueFalse]\n", errout_str());
+
+        check("int f(int a, int b) { return (!a || b) ? 1 : (a ? 2 : 3); }\n");
+        ASSERT_EQUALS("[test.cpp:1:47]: (style) Condition 'a' is always true [knownConditionTrueFalse]\n", errout_str());
     }
 
     void pointerAdditionResultNotNull() {
