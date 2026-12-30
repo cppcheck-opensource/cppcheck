@@ -2048,9 +2048,14 @@ void CheckOtherImpl::checkConstPointer()
                 parent = gparent;
                 gparent = gparent ? gparent->astParent() : nullptr;
             }
+            int argn = -1;
+            if (const Token* ftok = getTokenArgumentFunction(parent, argn)) {
+                bool inconclusive{};
+                if (!isVariableChangedByFunctionCall(ftok->next(), vt->pointer, var->declarationId(), mSettings.library, &inconclusive) && !inconclusive)
+                    continue;
+            }
             if (Token::Match(gparent, "%cop%") && !gparent->isUnaryOp("&") && !gparent->isUnaryOp("*"))
                 continue;
-            int argn = -1;
             if (Token::simpleMatch(gparent, "return")) {
                 const Function* function = getEnclosingFunction(var);
                 if (function && (!Function::returnsReference(function, /*unknown*/ true) || Function::returnsConst(function)))
@@ -2072,11 +2077,6 @@ void CheckOtherImpl::checkConstPointer()
                      ((gparent->valueType()->pointer == 0 && gparent->valueType()->reference == Reference::None) ||
                       (var->valueType() && gparent->valueType()->isConst(var->valueType()->pointer))))
                 continue;
-            else if (const Token* ftok = getTokenArgumentFunction(parent, argn)) {
-                bool inconclusive{};
-                if (!isVariableChangedByFunctionCall(ftok->next(), vt->pointer, var->declarationId(), mSettings.library, &inconclusive) && !inconclusive)
-                    continue;
-            }
         } else {
             int argn = -1;
             if (Token::Match(parent, "%oror%|%comp%|&&|?|!|<<|;"))
