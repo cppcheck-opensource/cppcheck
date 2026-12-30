@@ -967,6 +967,30 @@ private:
               "};\n");
         ASSERT_EQUALS("[test.cpp:4:65]: (style) Unused private function: 'S::impl' [unusedPrivateFunction]\n", errout_str());
 
+        check("struct S {\n"
+              "    void set(ns::T& t, int* p) const { t.impl<int>(p); }\n"
+              "private:\n"
+              "    template <typename U> requires (sizeof(U) == 4) static void impl(U* a) { *a = 1; }\n"
+              "    template <typename U> requires (sizeof(U) != 4) static void impl(U* a) { *a = 2; }\n"
+              "};\n");
+        ASSERT_EQUALS("[test.cpp:4:65]: (style) Unused private function: 'S::impl' [unusedPrivateFunction]\n", errout_str());
+
+        check("struct S {\n"
+              "    void set(Tmpl<int>& t, int* p) const { t.impl<int>(p); }\n"
+              "private:\n"
+              "    template <typename U> requires (sizeof(U) == 4) static void impl(U* a) { *a = 1; }\n"
+              "    template <typename U> requires (sizeof(U) != 4) static void impl(U* a) { *a = 2; }\n"
+              "};\n");
+        ASSERT_EQUALS("[test.cpp:4:65]: (style) Unused private function: 'S::impl' [unusedPrivateFunction]\n", errout_str());
+
+        check("struct S {\n"
+              "    void set(const ns::T& t, int* p) const { t.impl<int>(p); }\n"
+              "private:\n"
+              "    template <typename U> requires (sizeof(U) == 4) static void impl(U* a) { *a = 1; }\n"
+              "    template <typename U> requires (sizeof(U) != 4) static void impl(U* a) { *a = 2; }\n"
+              "};\n");
+        ASSERT_EQUALS("[test.cpp:4:65]: (style) Unused private function: 'S::impl' [unusedPrivateFunction]\n", errout_str());
+
         check("struct T { template <typename U> void impl(U* a) { *a = 3; } };\n"
               "T& getT();\n"
               "struct S {\n"

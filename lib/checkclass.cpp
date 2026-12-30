@@ -1506,14 +1506,16 @@ static bool isCallOfScopeFunction(const Token* ftok, const Scope* scope)
             return true;
         if (object->valueType() && object->valueType()->typeScope)
             return object->valueType()->typeScope == scope;
-        // an object of an unknown type, e.g. from a missing header
+        // an object of an unknown type, e.g. from a missing header: compare the last name of its type
         const Variable* var = object->variable();
         if (!var || var->typeScope())
             return true;
-        const Token* typeTok = var->typeStartToken();
-        while (Token::Match(typeTok, "const|volatile|struct|class"))
-            typeTok = typeTok->next();
-        return !Token::Match(typeTok, "%name% *|&|&&|%varid%", var->declarationId()) || typeTok->str() == scope->className;
+        const Token* typeTok = var->typeEndToken();
+        while (Token::Match(typeTok, "*|&|&&|const|volatile"))
+            typeTok = typeTok->previous();
+        if (Token::simpleMatch(typeTok, ">") && typeTok->link())
+            typeTok = typeTok->link()->previous();
+        return !typeTok || !typeTok->isName() || typeTok->str() == "auto" || typeTok->str() == scope->className;
     }
     return !ftok->function() || ftok->function()->nestedIn == scope;
 }
