@@ -1253,6 +1253,13 @@ const Token* CheckUninitVarImpl::isVariableUsage(const Token *vartok, const Libr
             return nullptr;
         if (Token::simpleMatch(valueExpr->astParent(), "return"))
             return nullptr;
+        // Deleting scalars or pointers does not read them. Objects of other types
+        // may have a destructor that does, so only the certain case is accepted.
+        if (Token::simpleMatch(vartok->astParent(), "delete")) {
+            const ValueType* vt = vartok->valueType();
+            if (vt && (vt->pointer > 1 || (vt->pointer == 1 && (vt->isIntegral() || vt->isFloat()))))
+                return nullptr;
+        }
     }
 
     // Passing variable to function..
