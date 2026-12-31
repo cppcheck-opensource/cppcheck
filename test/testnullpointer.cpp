@@ -191,6 +191,8 @@ private:
 
         TEST_CASE(ctuTest);
         TEST_CASE(ctuXml);
+        TEST_CASE(nullpointerUsingDeclaration);
+        TEST_CASE(nullpointerUsingDeclarationQualifiedName);
     }
 
     struct CheckOptions
@@ -229,6 +231,32 @@ private:
     }
 
 
+
+    void nullpointerUsingDeclaration() {
+        // member introduced by a using-declaration, base only visible through using namespace
+        check("namespace ns { struct B { int* p; }; }\n"
+              "using namespace ns;\n"
+              "struct D : B {\n"
+              "    using B::p;\n"
+              "    void f();\n"
+              "};\n"
+              "void D::f() { p = nullptr; *p = 1; }\n");
+        ASSERT_EQUALS("[test.cpp:7:29]: (error) Null pointer dereference: p [nullPointer]\n", errout_str());
+    }
+
+    void nullpointerUsingDeclarationQualifiedName() {
+        // a static member of another class with the same name is used in a member initializer
+        check("namespace ns { struct B { int* p; }; }\n"
+              "using namespace ns;\n"
+              "struct Other { static const int p = 1; };\n"
+              "struct D : B {\n"
+              "    using B::p;\n"
+              "    int x = Other::p;\n"
+              "    void f();\n"
+              "};\n"
+              "void D::f() { p = nullptr; *p = 1; }\n");
+        ASSERT_EQUALS("[test.cpp:9:29]: (error) Null pointer dereference: p [nullPointer]\n", errout_str());
+    }
 
     void nullpointerAfterLoop() {
         // extracttests.start: struct Token { const Token *next() const; std::string str() const; };

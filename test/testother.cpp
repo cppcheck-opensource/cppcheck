@@ -346,6 +346,7 @@ private:
         TEST_CASE(unionZeroInitStructMember);
         TEST_CASE(unionZeroInitUnknownType);
         TEST_CASE(unionZeroInitBitfields);
+        TEST_CASE(redundantVarAssignmentQualifiedName);
     }
 
     struct CheckOptions
@@ -400,6 +401,18 @@ private:
         /*const*/ Settings settings = settingsBuilder().platform(Platform::Type::Win32A).build();
 
         check(code, dinit(CheckOptions, $.inconclusive = false, $.settings = &settings));
+    }
+
+    void redundantVarAssignmentQualifiedName() {
+        // member has the same name as a static member used in a class body initializer
+        check("struct Settings { static const int m = 4; };\n"
+              "class A {\n"
+              "    int m;\n"
+              "    static const int size = 2 * Settings::m;\n"
+              "    void f();\n"
+              "};\n"
+              "void A::f() { m = 1; m = 2; }\n");
+        ASSERT_EQUALS("[test.cpp:7:17] -> [test.cpp:7:24]: (style) Variable 'm' is reassigned a value before the old one has been used. [redundantAssignment]\n", errout_str());
     }
 
     void emptyBrackets() {

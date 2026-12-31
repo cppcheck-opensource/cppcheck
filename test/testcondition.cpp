@@ -133,6 +133,7 @@ private:
         TEST_CASE(knownConditionFloating);
         TEST_CASE(knownConditionTemplateConstPointer); // "const T *" must deduce T without the const
         TEST_CASE(knownConditionRecordedComparison);
+        TEST_CASE(knownConditionQualifiedName);
     }
 
     struct CheckOptions
@@ -810,6 +811,18 @@ private:
                       "[test.cpp:2:13]: note: 'y' is assigned value 'x' here.\n"
                       "[test.cpp:3:9]: note: first condition\n"
                       "[test.cpp:4:14]: note: else if condition is opposite to first condition\n", errout_str());
+    }
+
+    void knownConditionQualifiedName() {
+        // member has the same name as a static member used in a class body initializer
+        check("struct Settings { static const int m = 4; };\n"
+              "class A {\n"
+              "    int m;\n"
+              "    static const int size = 2 * Settings::m;\n"
+              "    void f();\n"
+              "};\n"
+              "void A::f() { m = 1; if (m == 1) {} }\n");
+        ASSERT_EQUALS("[test.cpp:7:28]: (style) Condition 'm==1' is always true [knownConditionTrueFalse]\n", errout_str());
     }
 
     void checkBadBitmaskCheck() {
