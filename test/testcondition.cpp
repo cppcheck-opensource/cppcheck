@@ -6445,6 +6445,10 @@ private:
 
         check("int f(int a, int b) { return (!a || b) ? 1 : (a ? 2 : 3); }\n");
         ASSERT_EQUALS("[test.cpp:1:47]: (style) Condition 'a' is always true [knownConditionTrueFalse]\n", errout_str());
+
+        // known as well, but not detected when there is a ! around the group
+        check("int f(int a, int b, int c) { return (!(a && b) || c) ? 1 : (a ? 2 : 3); }\n");
+        TODO_ASSERT_EQUALS("[test.cpp:1:61]: (style) Condition 'a' is always true [knownConditionTrueFalse]\n", "", errout_str());
     }
 
     void pointerAdditionResultNotNull() {
