@@ -10816,6 +10816,18 @@ private:
               "}\n");
         ASSERT_EQUALS("[test.cpp:3:5]: (warning, inconclusive) Array 'a' is filled incompletely. Did you forget to multiply the size given to 'memcpy()' with 'sizeof(*a)'? [incompleteArrayFill]\n", errout_str());
 
+        check("void f(const short* q) {\n"
+              "    short a[10];\n"
+              "    memcpy(a, q, size_t(sizeof(a) / 2));\n"
+              "}\n");
+        ASSERT_EQUALS("", errout_str());
+
+        check("void f(const short* q) {\n"
+              "    short a[10];\n"
+              "    memcpy(a, q, 10 * sizeof(char));\n"
+              "}\n");
+        ASSERT_EQUALS("[test.cpp:3:5]: (warning, inconclusive) Array 'a' is filled incompletely. Did you forget to multiply the size given to 'memcpy()' with 'sizeof(*a)'? [incompleteArrayFill]\n", errout_str());
+
         check("void f() {\n"
               "    const int n = 5;"
               "    int a[n];\n"

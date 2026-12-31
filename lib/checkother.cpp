@@ -3614,17 +3614,23 @@ void CheckOtherImpl::negativeBitwiseShiftError(const Token *tok, bool isLHS, con
 // Check for incompletely filled buffers.
 //---------------------------------------------------------------------------
 
-// Is the expression computed from sizeof, so that it is a number of bytes? "sizeof(a) / sizeof(a[0])" is a number of elements.
-static bool isSizeofInBytes(const Token* tok)
+// Is the size computed from sizeof, so that it is a number of bytes? "sizeof(a) / sizeof(a[0])" is a number of elements.
+static bool isSizeofInBytes(const Token* tok, const Variable* array)
 {
     if (!tok)
         return false;
-    if (tok->str() == "(" && Token::simpleMatch(tok->previous(), "sizeof ("))
-        return true;
+    if (tok->str() == "(" && Token::simpleMatch(tok->previous(), "sizeof (")) {
+        // sizeof(char) says nothing about the size of the array elements
+        const bool isArray = findAstNode(tok->astOperand2(), [&](const Token* op) {
+            return op->variable() == array;
+        });
+        return isArray || !tok->hasKnownIntValue() || tok->getKnownIntValue() != 1;
+    }
     if (tok->str() == "/")
-        return isSizeofInBytes(tok->astOperand1()) && !isSizeofInBytes(tok->astOperand2());
-    if (tok->isCast() || tok->isArithmeticalOp())
-        return isSizeofInBytes(tok->astOperand1()) || isSizeofInBytes(tok->astOperand2());
+        return isSizeofInBytes(tok->astOperand1(), array) && !isSizeofInBytes(tok->astOperand2(), array);
+    const bool functionalCast = Token::Match(tok->previous(), "%type% (") && tok->previous()->tokType() == Token::eType && astIsPrimitive(tok);
+    if (functionalCast || tok->isCast() || tok->isArithmeticalOp())
+        return isSizeofInBytes(tok->astOperand1(), array) || isSizeofInBytes(tok->astOperand2(), array);
     return false;
 }
 
@@ -3661,7 +3667,7 @@ void CheckOtherImpl::checkIncompleteArrayFill()
 
                 if (!args[2]->hasKnownIntValue() || args[2]->getKnownIntValue() != var->dimension(0))
                     continue;
-                if (isSizeofInBytes(args[2]))
+                if (isSizeofInBytes(args[2], var))
                     continue;
                 int size = mTokenizer->sizeOfType(var->typeStartToken());
                 if (size == 0 && var->valueType()->pointer)
