@@ -116,7 +116,7 @@ namespace ValueFlow
     {
         const Token* tok = var.nameToken() ? var.nameToken()->next() : nullptr;
         if (Token::simpleMatch(tok, ")")) {
-            if (Token::Match(tok->tokAt(-2), "*|const|volatile")) // (*var)[X] is a single pointer
+            if (Token::findsimplematch(tok->link(), "*", tok)) // (*var)[X] is a single pointer
                 return 1;
             tok = tok->next();
         }
@@ -126,6 +126,12 @@ namespace ValueFlow
             count *= (dim && dim->hasKnownIntValue() && dim->getKnownIntValue() > 0) ? dim->getKnownIntValue() : 0;
         }
         return count;
+    }
+
+    // The dimension of "std::array<T, N> var[X]" is N
+    static bool isArrayOfContainer(const Variable* var)
+    {
+        return var && var->valueType() && var->valueType()->container && var->nameToken() && Token::Match(var->nameToken()->next(), ")| [");
     }
 
     static nonneg int getSizeOfType(const Token *typeTok, const Settings &settings)
@@ -246,7 +252,8 @@ namespace ValueFlow
                 setTokenValue(tok, value, settings);
                 setTokenValue(tok->next(), std::move(value), settings);
             } else if (Token::Match(tok, "sizeof ( %var% ) /") && tok->next()->astParent() == tok->tokAt(4) &&
-                       tok->tokAt(4)->astOperand2() && Token::simpleMatch(tok->tokAt(4)->astOperand2()->previous(), "sizeof (")) {
+                       tok->tokAt(4)->astOperand2() && Token::simpleMatch(tok->tokAt(4)->astOperand2()->previous(), "sizeof (") &&
+                       !isArrayOfContainer(tok->tokAt(2)->variable())) {
                 // Get number of elements in array
                 const Token *sz1 = tok->tokAt(2);
                 const Token *sz2 = tok->tokAt(4)->astOperand2(); // left parenthesis of sizeof on rhs
@@ -278,7 +285,10 @@ namespace ValueFlow
                     } else if (var->valueType()) {
                         if (isStdArray && var->valueType()->pointer == 0) {
                             const ValueType vtElement = ValueType::parseDecl(var->valueType()->containerTypeToken, settings);
-                            size = vtElement.getSizeOf(settings, ValueType::Accuracy::ExactOrZero, ValueType::SizeOf::Pointer);
+                            if (vtElement.pointer == 0 && vtElement.isEnum() && vtElement.typeScope && vtElement.typeScope->enumType)
+                                size = getSizeOfType(vtElement.typeScope->enumType, settings);
+                            else if (vtElement.pointer > 0 || !vtElement.container || vtElement.container->startPattern != "std :: array <")
+                                size = vtElement.getSizeOf(settings, ValueType::Accuracy::ExactOrZero, ValueType::SizeOf::Pointer);
                         }
                         else
                             size = var->valueType()->getSizeOf(settings, ValueType::Accuracy::ExactOrZero, ValueType::SizeOf::Pointer);

@@ -1710,6 +1710,31 @@ private:
         ASSERT_EQUALS(1U, values.size());
         ASSERT_EQUALS(24, values.back().intvalue);
 
+        code  = "enum class E : short { e };\n"
+                "void f() {\n"
+                "    std::array<char, 4> (*&a)[3] = b;\n"
+                "    x = sizeof(a);\n"
+                "}\n";
+        values = tokenValues(code, "( a )");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(settings.platform.sizeof_pointer, values.back().intvalue);
+
+        code  = "enum class E : short { e };\n"
+                "void f() {\n"
+                "    std::array<E, 3> a[2];\n"
+                "    x = sizeof(a);\n"
+                "}\n";
+        values = tokenValues(code, "( a )");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(6LL * settings.platform.sizeof_short, values.back().intvalue);
+
+        code  = "void f() {\n"
+                "    std::array<char, 4> a[3];\n"
+                "    x = sizeof(a) / sizeof(a[0]);\n"
+                "}\n";
+        values = tokenValues(code, "/");
+        ASSERT(values.empty() || !values.back().isKnown() || values.back().intvalue == 3);
+
         code  = "void f(int n) {\n"
                 "    std::array<char, 4> a[n];\n"
                 "    x = sizeof(a);\n"
