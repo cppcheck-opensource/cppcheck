@@ -1146,6 +1146,18 @@ private:
                                      ""));
         ASSERT_EQUALS("[test.cpp:5:23]: (error) Division by zero. [zerodiv]\n", errout_str());
 
+        // macros in the argument of another macro all get the location of the outer call
+        TODO_ASSERT_EQUALS(1, 0,
+                           (this->*check)("// cppcheck-suppress-macro zerodiv\n"
+                                          "#define DIV(A,B) A/B\n"
+                                          "#define DIV2(A,B) A/B\n"
+                                          "#define WRAP(X) (X)\n"
+                                          "int f() {\n"
+                                          "    return WRAP(DIV(1,0) + DIV2(1,0));\n"
+                                          "}\n",
+                                          ""));
+        TODO_ASSERT_EQUALS("[test.cpp:6:12]: (error) Division by zero. [zerodiv]\n", "", errout_str());
+
         // warning token is not from a macro => all macros on the line are used
         ASSERT_EQUALS(0,
                       (this->*check)("// cppcheck-suppress-macro zerodiv\n"
