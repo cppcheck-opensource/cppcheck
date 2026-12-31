@@ -115,8 +115,11 @@ namespace ValueFlow
     static size_t getStdArrayCount(const Variable& var)
     {
         const Token* tok = var.nameToken() ? var.nameToken()->next() : nullptr;
-        if (Token::simpleMatch(tok, ")"))
+        if (Token::simpleMatch(tok, ")")) {
+            if (Token::Match(tok->tokAt(-2), "*|const|volatile")) // (*var)[X] is a single pointer
+                return 1;
             tok = tok->next();
+        }
         size_t count = 1;
         for (; Token::simpleMatch(tok, "["); tok = tok->link()->next()) {
             const Token* const dim = tok->astOperand2();

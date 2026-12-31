@@ -1678,6 +1678,38 @@ private:
         ASSERT_EQUALS(1U, values.size());
         ASSERT_EQUALS(3LL * settings.platform.sizeof_pointer, values.back().intvalue);
 
+        code  = "void f() {\n"
+                "    std::array<char, 4> (*a)[3];\n"
+                "    x = sizeof(a);\n"
+                "}\n";
+        values = tokenValues(code, "( a )");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(settings.platform.sizeof_pointer, values.back().intvalue);
+
+        code  = "void f() {\n"
+                "    std::array<char, 4> (*const a)[3] = nullptr;\n"
+                "    x = sizeof(a);\n"
+                "}\n";
+        values = tokenValues(code, "( a )");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(settings.platform.sizeof_pointer, values.back().intvalue);
+
+        code  = "void f() {\n"
+                "    std::array<char, 4> (*a[2])[3];\n"
+                "    x = sizeof(a);\n"
+                "}\n";
+        values = tokenValues(code, "( a )");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(2LL * settings.platform.sizeof_pointer, values.back().intvalue);
+
+        code  = "void f() {\n"
+                "    std::array<char, 4> (&a)[6] = b;\n"
+                "    x = sizeof(a);\n"
+                "}\n";
+        values = tokenValues(code, "( a )");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(24, values.back().intvalue);
+
         code  = "void f(int n) {\n"
                 "    std::array<char, 4> a[n];\n"
                 "    x = sizeof(a);\n"
