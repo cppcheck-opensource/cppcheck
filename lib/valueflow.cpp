@@ -1380,7 +1380,7 @@ static bool isConditionKnown(const Token* tok, bool then)
     const Token* top = tok->astTop();
     if (Token::Match(top->previous(), "if|while|for ("))
         return parent == top || Token::simpleMatch(parent, ";");
-    return parent && parent->str() != op;
+    return parent && !Token::Match(parent, "%oror%|&&");
 }
 
 enum class LifetimeCapture : std::uint8_t { Undefined, ByValue, ByReference };
