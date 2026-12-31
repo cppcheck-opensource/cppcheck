@@ -163,6 +163,14 @@ namespace ValueFlow
             return false;
 
         size = 0;
+        if (pointers > 0) {
+            // char (*(*p)[2])[10]; => the last dimensions are not stored in the variable
+            const Token* end = var->nameToken()->tokAt(2);
+            while (Token::simpleMatch(end, "["))
+                end = end->link()->next();
+            if (Token::simpleMatch(end, ")") && Token::simpleMatch(end->link(), "( *"))
+                return true;
+        }
         ValueType element(*var->valueType());
         if (element.isEnum() || element.pointer < pointers)
             return true;
@@ -253,7 +261,9 @@ namespace ValueFlow
             if (Token::simpleMatch(tok, "sizeof ( *")) {
                 const ValueType *vt = tok->tokAt(2)->valueType();
                 size_t sz = 0;
-                if (!getSizeOfDereferencedArray(tok->next()->astOperand2(), settings, sz) && vt)
+                const Token* const operand = tok->next()->astOperand2();
+                const bool isDereference = operand && operand->isUnaryOp("*"); // not "*p + 1"
+                if (!(isDereference && getSizeOfDereferencedArray(operand, settings, sz)) && vt)
                     sz = vt->getSizeOf(settings, ValueType::Accuracy::ExactOrZero, ValueType::SizeOf::Pointer);
                 if (sz > 0) {
                     Value value(sz);
