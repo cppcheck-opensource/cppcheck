@@ -3614,20 +3614,27 @@ void CheckOtherImpl::negativeBitwiseShiftError(const Token *tok, bool isLHS, con
 // Check for incompletely filled buffers.
 //---------------------------------------------------------------------------
 
+static bool isSizeof(const Token* tok)
+{
+    return tok->str() == "(" && Token::simpleMatch(tok->previous(), "sizeof (");
+}
+
 // Is the size computed from sizeof, so that it is a number of bytes? "sizeof(a) / sizeof(a[0])" is a number of elements.
 static bool isSizeofInBytes(const Token* tok, const Variable* array)
 {
     if (!tok)
         return false;
-    if (tok->str() == "(" && Token::simpleMatch(tok->previous(), "sizeof (")) {
+    if (isSizeof(tok)) {
         // sizeof(char) says nothing about the size of the array elements
         const bool isArray = findAstNode(tok->astOperand2(), [&](const Token* op) {
             return op->variable() == array;
         });
-        return isArray || !tok->hasKnownIntValue() || tok->getKnownIntValue() != 1;
+        const ValueType* const vt = tok->astOperand2() ? tok->astOperand2()->valueType() : nullptr;
+        const bool isBool = Token::simpleMatch(tok, "( bool )") || (vt && vt->type == ValueType::Type::BOOL && vt->pointer == 0);
+        return isArray || isBool || !tok->hasKnownIntValue() || tok->getKnownIntValue() != 1;
     }
     if (tok->str() == "/")
-        return isSizeofInBytes(tok->astOperand1(), array) && !isSizeofInBytes(tok->astOperand2(), array);
+        return isSizeofInBytes(tok->astOperand1(), array) && !findAstNode(tok->astOperand2(), isSizeof);
     const bool functionalCast = Token::Match(tok->previous(), "%type% (") && tok->previous()->tokType() == Token::eType && astIsPrimitive(tok);
     if (functionalCast || tok->isCast() || tok->isArithmeticalOp())
         return isSizeofInBytes(tok->astOperand1(), array) || isSizeofInBytes(tok->astOperand2(), array);
