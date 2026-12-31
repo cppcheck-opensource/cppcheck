@@ -3613,6 +3613,34 @@ void CheckOtherImpl::negativeBitwiseShiftError(const Token *tok, bool isLHS, con
 //---------------------------------------------------------------------------
 // Check for incompletely filled buffers.
 //---------------------------------------------------------------------------
+
+static bool isSizeof(const Token* tok)
+{
+    return tok->str() == "(" && Token::simpleMatch(tok->previous(), "sizeof (");
+}
+
+// Is the size computed from sizeof, so that it is a number of bytes? "sizeof(a) / sizeof(a[0])" is a number of elements.
+static bool isSizeofInBytes(const Token* tok, const Variable* array)
+{
+    if (!tok)
+        return false;
+    if (isSizeof(tok)) {
+        // sizeof(char) says nothing about the size of the array elements
+        const bool isArray = findAstNode(tok->astOperand2(), [&](const Token* op) {
+            return op->variable() == array;
+        });
+        const ValueType* const vt = tok->astOperand2() ? tok->astOperand2()->valueType() : nullptr;
+        const bool isBool = Token::simpleMatch(tok, "( bool )") || (vt && vt->type == ValueType::Type::BOOL && vt->pointer == 0);
+        return isArray || isBool || !tok->hasKnownIntValue() || tok->getKnownIntValue() != 1;
+    }
+    if (tok->str() == "/")
+        return isSizeofInBytes(tok->astOperand1(), array) && !findAstNode(tok->astOperand2(), isSizeof);
+    const bool functionalCast = Token::Match(tok->previous(), "%type% (") && tok->previous()->tokType() == Token::eType && astIsPrimitive(tok);
+    if (functionalCast || tok->isCast() || tok->isArithmeticalOp())
+        return isSizeofInBytes(tok->astOperand1(), array) || isSizeofInBytes(tok->astOperand2(), array);
+    return false;
+}
+
 void CheckOtherImpl::checkIncompleteArrayFill()
 {
     if (!mSettings.certainty.isEnabled(Certainty::inconclusive))
@@ -3646,6 +3674,8 @@ void CheckOtherImpl::checkIncompleteArrayFill()
 
                 if (!args[2]->hasKnownIntValue() || args[2]->getKnownIntValue() != var->dimension(0))
                     continue;
+                if (isSizeofInBytes(args[2], var))
+                    continue;
                 int size = mTokenizer->sizeOfType(var->typeStartToken());
                 if (size == 0 && var->valueType()->pointer)
                     size = mSettings.platform.sizeof_pointer;
@@ -3655,8 +3685,7 @@ void CheckOtherImpl::checkIncompleteArrayFill()
                 if ((size != 1 && size != 100 && size != 0) || var->isPointer()) {
                     if (printWarning)
                         incompleteArrayFillError(tok, tok3->expressionString(), tok->str(), false);
-                } else if (var->valueType()->type == ValueType::Type::BOOL && printPortability && // sizeof(bool) is not 1 on all platforms
-                           !Token::simpleMatch(args[2]->previous(), "sizeof (")) // sizeof gives the size in bytes
+                } else if (var->valueType()->type == ValueType::Type::BOOL && printPortability) // sizeof(bool) is not 1 on all platforms
                     incompleteArrayFillError(tok, tok3->expressionString(), tok->str(), true);
             }
         }
