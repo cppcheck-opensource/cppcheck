@@ -37,6 +37,7 @@
 #include <cstdint>
 #include <exception>
 #include <limits>
+#include <numeric>
 #include <utility>
 #include <vector>
 
@@ -167,10 +168,11 @@ namespace ValueFlow
             return true;
         element.pointer -= pointers;
         element.reference = Reference::None;
-        size_t total = element.getSizeOf(settings, ValueType::Accuracy::ExactOrZero, ValueType::SizeOf::Pointer);
-        for (size_t i = derefs - pointers; i < dimensions.size(); ++i)
-            total *= dimensions[i].known ? dimensions[i].num : 0;
-        size = total;
+        size = std::accumulate(dimensions.cbegin() + (derefs - pointers), dimensions.cend(),
+                               element.getSizeOf(settings, ValueType::Accuracy::ExactOrZero, ValueType::SizeOf::Pointer),
+                               [](size_t total, const Dimension& dimension) {
+            return total * (dimension.known ? dimension.num : 0);
+        });
         return true;
     }
 
