@@ -1122,6 +1122,51 @@ private:
                                      "#undef ALIAS\n",
                                      ""));
         ASSERT_EQUALS("", errout_str());
+
+        // #15247 - the warning comes from another macro on the line
+        ASSERT_EQUALS(1,
+                      (this->*check)("#define DIV(A,B) A/B\n"
+                                     "// cppcheck-suppress-macro zerodiv\n"
+                                     "#define EMPTY\n"
+                                     "void f() {\n"
+                                     "    EMPTY int a = DIV(1,0);\n"
+                                     "}\n",
+                                     ""));
+        ASSERT_EQUALS("[test.cpp:5:19]: (error) Division by zero. [zerodiv]\n"
+                      "[test.cpp:3:1]: (information) Unmatched suppression: zerodiv [unmatchedSuppression]\n", errout_str());
+
+        // only the warning from the suppressed macro is hidden
+        ASSERT_EQUALS(1,
+                      (this->*check)("// cppcheck-suppress-macro zerodiv\n"
+                                     "#define DIV(A,B) A/B\n"
+                                     "#define DIV2(A,B) A/B\n"
+                                     "int f() {\n"
+                                     "    return DIV(1,0) + DIV2(1,0);\n"
+                                     "}\n",
+                                     ""));
+        ASSERT_EQUALS("[test.cpp:5:23]: (error) Division by zero. [zerodiv]\n", errout_str());
+
+        // macros in the argument of another macro all get the location of the outer call
+        TODO_ASSERT_EQUALS(1, 0,
+                           (this->*check)("// cppcheck-suppress-macro zerodiv\n"
+                                          "#define DIV(A,B) A/B\n"
+                                          "#define DIV2(A,B) A/B\n"
+                                          "#define WRAP(X) (X)\n"
+                                          "int f() {\n"
+                                          "    return WRAP(DIV(1,0) + DIV2(1,0));\n"
+                                          "}\n",
+                                          ""));
+        TODO_ASSERT_EQUALS("[test.cpp:6:12]: (error) Division by zero. [zerodiv]\n", "", errout_str());
+
+        // warning token is not from a macro => all macros on the line are used
+        ASSERT_EQUALS(0,
+                      (this->*check)("// cppcheck-suppress-macro zerodiv\n"
+                                     "#define ZERO 0\n"
+                                     "void f() {\n"
+                                     "    int a = 1 / ZERO;\n"
+                                     "}\n",
+                                     ""));
+        ASSERT_EQUALS("", errout_str());
     }
 
     void suppressionsSettingsFiles() {
