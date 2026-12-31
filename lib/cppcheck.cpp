@@ -134,6 +134,7 @@ public:
             return column->second;
         std::set<std::string> macroNames;
         for (const auto& macros : line->second)
+            // cppcheck-suppress useStlAlgorithm
             macroNames.insert(macros.second.cbegin(), macros.second.cend());
         return macroNames;
     }
