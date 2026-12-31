@@ -1657,6 +1657,95 @@ private:
         ASSERT_EQUALS(1U, values.size());
         ASSERT_EQUALS(settings.platform.sizeof_pointer, values.back().intvalue);
 
+        // #15249 - dereferenced expression is an array
+        code  = "void f() {\n"
+                "    char (*p)[10];\n"
+                "    x = sizeof(*p);\n"
+                "}\n";
+        values = tokenValues(code, "( * p ) ;");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(10, values.back().intvalue);
+
+        code  = "void f() {\n"
+                "    char (*p)[3][4];\n"
+                "    x = sizeof(*p);\n"
+                "}\n";
+        values = tokenValues(code, "( * p ) ;");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(12, values.back().intvalue);
+
+        code  = "void f() {\n"
+                "    char (*p)[3][4];\n"
+                "    x = sizeof(**p);\n"
+                "}\n";
+        values = tokenValues(code, "( * * p ) ;");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(4, values.back().intvalue);
+
+        code  = "void f() {\n"
+                "    char *(*p)[5];\n"
+                "    x = sizeof(*p);\n"
+                "}\n";
+        values = tokenValues(code, "( * p ) ;");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(5LL * settings.platform.sizeof_pointer, values.back().intvalue);
+
+        code  = "void f() {\n"
+                "    char (**p)[10];\n"
+                "    x = sizeof(*p);\n"
+                "}\n";
+        values = tokenValues(code, "( * p ) ;");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(settings.platform.sizeof_pointer, values.back().intvalue);
+
+        code  = "void f() {\n"
+                "    char a[3][4];\n"
+                "    x = sizeof(*a);\n"
+                "}\n";
+        values = tokenValues(code, "( * a ) ;");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(4, values.back().intvalue);
+
+        code  = "void f() {\n"
+                "    char *a[5];\n"
+                "    x = sizeof(*a);\n"
+                "}\n";
+        values = tokenValues(code, "( * a ) ;");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(settings.platform.sizeof_pointer, values.back().intvalue);
+
+        code  = "void f() {\n"
+                "    char (*p)[10];\n"
+                "    x = sizeof(*p + 1);\n"
+                "}\n";
+        values = tokenValues(code, "( * p + 1 ) ;");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(settings.platform.sizeof_pointer, values.back().intvalue);
+
+        code  = "void f() {\n"
+                "    int a[2][3][4];\n"
+                "    x = sizeof(*a + 1);\n"
+                "}\n";
+        values = tokenValues(code, "( * a + 1 ) ;");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(settings.platform.sizeof_pointer, values.back().intvalue);
+
+        code  = "void f() {\n"
+                "    char (*p)[10];\n"
+                "    x = sizeof(*(p + 1));\n"
+                "}\n";
+        values = tokenValues(code, "( * ( p + 1 ) ) ;");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(10, values.back().intvalue);
+
+        code  = "void f() {\n"
+                "    char a[2][3][4];\n"
+                "    x = sizeof(*a[1]);\n"
+                "}\n";
+        values = tokenValues(code, "( * a [ 1 ] ) ;");
+        ASSERT_EQUALS(1U, values.size());
+        ASSERT_EQUALS(4, values.back().intvalue);
+
 #define CHECK(A, B, C, D)                         \
     do {                                      \
         code = "enum " A " E " B " { E0, E1 };\n" \

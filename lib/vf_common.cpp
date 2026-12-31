@@ -37,6 +37,7 @@
 #include <cstdint>
 #include <exception>
 #include <limits>
+#include <numeric>
 #include <utility>
 #include <vector>
 
@@ -118,6 +119,71 @@ namespace ValueFlow
         return valueType.getSizeOf(settings, ValueType::Accuracy::ExactOrZero, ValueType::SizeOf::Pointer);
     }
 
+    // Get the array variable that is dereferenced in "*var", "**var", "*(var + 1)", ..
+    static const Variable* getDereferencedArray(const Token* tok, size_t& derefs)
+    {
+        derefs = 0;
+        while (tok && !tok->variable()) {
+            if (tok->isUnaryOp("*")) {
+                ++derefs;
+                tok = tok->astOperand1();
+            } else if (Token::simpleMatch(tok, "[") && tok->astOperand2()) {
+                ++derefs;
+                tok = tok->astOperand1();
+            } else if (Token::Match(tok, "+|-") && tok->astOperand2()) {
+                const bool lhs = tok->astOperand1()->valueType() && tok->astOperand1()->valueType()->pointer > 0;
+                tok = lhs ? tok->astOperand1() : tok->astOperand2();
+            } else if (Token::simpleMatch(tok, ".")) {
+                tok = tok->astOperand2();
+            } else
+                return nullptr;
+        }
+        const Variable* const var = tok ? tok->variable() : nullptr;
+        return (var && !var->dimensions().empty() && var->nameToken() && var->valueType() && !var->valueType()->container) ? var : nullptr;
+    }
+
+    // Is the dereferenced expression an array? Then size is set to the size of that array, or 0 if it is not known.
+    static bool getSizeOfDereferencedArray(const Token* expr, const Settings& settings, size_t& size)
+    {
+        size_t derefs;
+        const Variable* const var = getDereferencedArray(expr, derefs);
+        if (!var)
+            return false;
+
+        // char (*p)[10]; => the pointers are dereferenced before the array dimensions
+        size_t pointers = 0;
+        if (Token::simpleMatch(var->nameToken()->next(), ")")) {
+            for (const Token* tok = var->nameToken()->previous(); Token::Match(tok, "*|const|volatile"); tok = tok->previous()) {
+                if (tok->str() == "*")
+                    ++pointers;
+            }
+        }
+        const std::vector<Dimension>& dimensions = var->dimensions();
+        if (derefs < pointers || derefs >= pointers + dimensions.size())
+            return false;
+
+        size = 0;
+        if (pointers > 0) {
+            // char (*(*p)[2])[10]; => the last dimensions are not stored in the variable
+            const Token* end = var->nameToken()->tokAt(2);
+            while (Token::simpleMatch(end, "["))
+                end = end->link()->next();
+            if (Token::simpleMatch(end, ")") && Token::simpleMatch(end->link(), "( *"))
+                return true;
+        }
+        ValueType element(*var->valueType());
+        if (element.isEnum() || element.pointer < pointers)
+            return true;
+        element.pointer -= pointers;
+        element.reference = Reference::None;
+        size = std::accumulate(dimensions.cbegin() + (derefs - pointers), dimensions.cend(),
+                               element.getSizeOf(settings, ValueType::Accuracy::ExactOrZero, ValueType::SizeOf::Pointer),
+                               [](size_t total, const Dimension& dimension) {
+            return total * (dimension.known ? dimension.num : 0);
+        });
+        return true;
+    }
+
     // Handle various constants..
     Token * valueFlowSetConstantValue(Token *tok, const Settings &settings)
     {
@@ -194,8 +260,11 @@ namespace ValueFlow
             }
             if (Token::simpleMatch(tok, "sizeof ( *")) {
                 const ValueType *vt = tok->tokAt(2)->valueType();
-                const size_t sz = vt ? vt->getSizeOf(settings, ValueType::Accuracy::ExactOrZero, ValueType::SizeOf::Pointer)
-                                     : 0;
+                size_t sz = 0;
+                const Token* const operand = tok->next()->astOperand2();
+                const bool isDereference = operand && operand->isUnaryOp("*"); // not "*p + 1"
+                if (!(isDereference && getSizeOfDereferencedArray(operand, settings, sz)) && vt)
+                    sz = vt->getSizeOf(settings, ValueType::Accuracy::ExactOrZero, ValueType::SizeOf::Pointer);
                 if (sz > 0) {
                     Value value(sz);
                     if (!tok2->isTemplateArg() && settings.platform.type != Platform::Type::Unspecified)
