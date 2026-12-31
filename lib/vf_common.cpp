@@ -111,6 +111,29 @@ namespace ValueFlow
         return value;
     }
 
+    // Get the number of std::array elements in "std::array<T, N> var[X][Y]", 0 if it is not known
+    static size_t getStdArrayCount(const Variable& var)
+    {
+        const Token* tok = var.nameToken() ? var.nameToken()->next() : nullptr;
+        if (Token::simpleMatch(tok, ")")) {
+            if (Token::findsimplematch(tok->link(), "*", tok)) // (*var)[X] is a single pointer
+                return 1;
+            tok = tok->next();
+        }
+        size_t count = 1;
+        for (; Token::simpleMatch(tok, "["); tok = tok->link()->next()) {
+            const Token* const dim = tok->astOperand2();
+            count *= (dim && dim->hasKnownIntValue() && dim->getKnownIntValue() > 0) ? dim->getKnownIntValue() : 0;
+        }
+        return count;
+    }
+
+    // The dimension of "std::array<T, N> var[X]" is N
+    static bool isArrayOfContainer(const Variable* var)
+    {
+        return var && var->valueType() && var->valueType()->container && var->nameToken() && Token::Match(var->nameToken()->next(), ")| [");
+    }
+
     static nonneg int getSizeOfType(const Token *typeTok, const Settings &settings)
     {
         const ValueType &valueType = ValueType::parseDecl(typeTok, settings);
@@ -229,7 +252,8 @@ namespace ValueFlow
                 setTokenValue(tok, value, settings);
                 setTokenValue(tok->next(), std::move(value), settings);
             } else if (Token::Match(tok, "sizeof ( %var% ) /") && tok->next()->astParent() == tok->tokAt(4) &&
-                       tok->tokAt(4)->astOperand2() && Token::simpleMatch(tok->tokAt(4)->astOperand2()->previous(), "sizeof (")) {
+                       tok->tokAt(4)->astOperand2() && Token::simpleMatch(tok->tokAt(4)->astOperand2()->previous(), "sizeof (") &&
+                       !isArrayOfContainer(tok->tokAt(2)->variable())) {
                 // Get number of elements in array
                 const Token *sz1 = tok->tokAt(2);
                 const Token *sz2 = tok->tokAt(4)->astOperand2(); // left parenthesis of sizeof on rhs
@@ -250,6 +274,7 @@ namespace ValueFlow
                 if (const Variable *var = tok2->variable()) {
                     // find the size of the type
                     const bool isPointer = var->isDecayedArrayArgument();
+                    const bool isStdArray = var->valueType() && var->valueType()->container && var->valueType()->container->startPattern == "std :: array <";
                     size_t size = 0;
                     if (isPointer) {
                         size = settings.platform.sizeof_pointer;
@@ -258,9 +283,12 @@ namespace ValueFlow
                         if (var->type()->classScope && var->type()->classScope->enumType)
                             size = getSizeOfType(var->type()->classScope->enumType, settings);
                     } else if (var->valueType()) {
-                        if (var->valueType()->container && var->valueType()->container->startPattern == "std :: array <") {
+                        if (isStdArray && var->valueType()->pointer == 0) {
                             const ValueType vtElement = ValueType::parseDecl(var->valueType()->containerTypeToken, settings);
-                            size = vtElement.getSizeOf(settings, ValueType::Accuracy::ExactOrZero, ValueType::SizeOf::Pointer);
+                            if (vtElement.pointer == 0 && vtElement.isEnum() && vtElement.typeScope && vtElement.typeScope->enumType)
+                                size = getSizeOfType(vtElement.typeScope->enumType, settings);
+                            else if (vtElement.pointer > 0 || !vtElement.container || vtElement.container->startPattern != "std :: array <")
+                                size = vtElement.getSizeOf(settings, ValueType::Accuracy::ExactOrZero, ValueType::SizeOf::Pointer);
                         }
                         else
                             size = var->valueType()->getSizeOf(settings, ValueType::Accuracy::ExactOrZero, ValueType::SizeOf::Pointer);
@@ -268,8 +296,9 @@ namespace ValueFlow
                         size = getSizeOfType(var->typeStartToken(), settings);
                     }
                     // find the number of elements
-                    size_t count = 1;
-                    for (size_t i = 0; !isPointer && i < var->dimensions().size(); ++i) {
+                    size_t count = (isStdArray && !isPointer) ? getStdArrayCount(*var) : 1;
+                    const bool isStdArrayPointer = isStdArray && var->valueType()->pointer > 0; // the dimension belongs to the pointee
+                    for (size_t i = 0; !isPointer && !isStdArrayPointer && i < var->dimensions().size(); ++i) {
                         if (var->dimensionKnown(i))
                             count *= var->dimension(i);
                         else
