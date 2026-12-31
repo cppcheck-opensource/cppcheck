@@ -5622,6 +5622,18 @@ static T* skipInitializerList(T* tok)
     return tok;
 }
 
+// Is tok the last name in the right-hand side of a simplified using-declaration,
+// i.e. the second "x" in "using x = B :: x ;" (or "using x = ns :: B :: x ;")?
+static bool isUsingDeclarationTarget(const Token *tok)
+{
+    const Token *start = tok;
+    while (Token::Match(start->tokAt(-2), "%name% ::"))
+        start = start->tokAt(-2);
+    if (Token::simpleMatch(start->previous(), "::"))
+        start = start->previous();
+    return start != tok && Token::Match(start->tokAt(-3), "using %name% =") && start->strAt(-2) == tok->str();
+}
+
 void Tokenizer::setVarIdPass2()
 {
     std::map<nonneg int, std::map<std::string, nonneg int>> structMembers;
@@ -5809,7 +5821,13 @@ void Tokenizer::setVarIdPass2()
             }
 
             // Found a member variable..
-            else if (tok2->varId() > 0)
+            // In a class body a name after "::" or "." (e.g. "Other::var" in a default
+            // member initializer) can have a varid already, but it does not belong to this
+            // class. The exception is a using-declaration "using B::x;" which is simplified
+            // to "using x = B :: x ;" and makes x a member of this class.
+            // In a namespace body a qualified name can be the declarator of an out-of-line
+            // variable definition ("int ns::x;") so nothing is filtered there.
+            else if (tok2->varId() > 0 && (tok->str() == "namespace" || !Token::Match(tok2->previous(), "::|.") || isUsingDeclarationTarget(tok2)))
                 thisClassVars[tok2->str()] = tok2->varId();
         }
 

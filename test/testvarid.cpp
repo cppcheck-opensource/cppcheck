@@ -156,6 +156,22 @@ private:
         TEST_CASE(varid_in_class28);
         TEST_CASE(varid_in_class29);
         TEST_CASE(varid_in_class30);
+        TEST_CASE(varid_in_class31);
+        TEST_CASE(varid_in_class32);
+        TEST_CASE(varid_in_class33);
+        TEST_CASE(varid_in_class34);
+        TEST_CASE(varid_in_class35);
+        TEST_CASE(varid_in_class36);
+        TEST_CASE(varid_in_class37);
+        TEST_CASE(varid_in_class38);
+        TEST_CASE(varid_in_class39);
+        TEST_CASE(varid_in_class40);
+        TEST_CASE(varid_namespace_qualified_initializer);
+        TEST_CASE(varid_namespace_qualified_declarators);
+        TEST_CASE(varid_in_class42);
+        TEST_CASE(varid_in_class43);
+        TEST_CASE(varid_in_class44);
+        TEST_CASE(varid_in_class45);
         TEST_CASE(varid_namespace_1);   // #7272
         TEST_CASE(varid_namespace_2);   // #7000
         TEST_CASE(varid_namespace_3);   // #8627
@@ -2510,6 +2526,396 @@ private:
                                 "3: void p ( ) ;\n"
                                 "4: } ;\n";
         ASSERT_EQUALS(expected, tokenize(code));
+    }
+
+    void varid_in_class31() {
+        // qualified name (or member access) in a default member initializer must not
+        // replace the class' own member of the same name
+        const char code[] = "struct Settings {\n"
+                            "    static const int rate = 38400;\n"
+                            "};\n"
+                            "class Sink {\n"
+                            "public:\n"
+                            "    Sink();\n"
+                            "private:\n"
+                            "    int rate;\n"
+                            "    static const int size = Settings::rate / 20;\n"
+                            "};\n"
+                            "Sink::Sink() : rate(Settings::rate) {}\n";
+        const char expected[] = "1: struct Settings {\n"
+                                "2: static const int rate@1 = 38400 ;\n"
+                                "3: } ;\n"
+                                "4: class Sink {\n"
+                                "5: public:\n"
+                                "6: Sink ( ) ;\n"
+                                "7: private:\n"
+                                "8: int rate@2 ;\n"
+                                "9: static const int size@3 = Settings :: rate@1 / 20 ;\n"
+                                "10: } ;\n"
+                                "11: Sink :: Sink ( ) : rate@2 ( Settings :: rate@1 ) { }\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+    }
+
+    void varid_in_class32() { // member access in default member initializer
+        const char code[] = "struct Settings { int rate; };\n"
+                            "Settings g;\n"
+                            "class Sink {\n"
+                            "    int rate;\n"
+                            "    int copy = g.rate;\n"
+                            "    Sink();\n"
+                            "};\n"
+                            "Sink::Sink() : rate(0) {}\n";
+        const char expected[] = "1: struct Settings { int rate@1 ; } ;\n"
+                                "2: Settings g@2 ;\n"
+                                "3: class Sink {\n"
+                                "4: int rate@3 ;\n"
+                                "5: int copy@4 ; copy@4 = g@2 . rate@5 ;\n"
+                                "6: Sink ( ) ;\n"
+                                "7: } ;\n"
+                                "8: Sink :: Sink ( ) : rate@3 ( 0 ) { }\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+    }
+
+    void varid_in_class33() { // namespace qualified name
+        const char code[] = "namespace ns { struct S { static const int rate = 1; }; }\n"
+                            "class Sink {\n"
+                            "    Sink();\n"
+                            "    static const int size = ns::S::rate;\n"
+                            "    int rate;\n"
+                            "};\n"
+                            "Sink::Sink() : rate(ns::S::rate) {}\n";
+        const char expected[] = "1: namespace ns { struct S { static const int rate@1 = 1 ; } ; }\n"
+                                "2: class Sink {\n"
+                                "3: Sink ( ) ;\n"
+                                "4: static const int size@2 = ns :: S :: rate@1 ;\n"
+                                "5: int rate@3 ;\n"
+                                "6: } ;\n"
+                                "7: Sink :: Sink ( ) : rate@3 ( ns :: S :: rate@1 ) { }\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+    }
+
+    void varid_in_class34() { // qualified name before the member declaration
+        const char code[] = "struct Settings { static const int rate = 1; };\n"
+                            "class Sink {\n"
+                            "    static const int size = Settings::rate / 2;\n"
+                            "    int rate;\n"
+                            "    Sink();\n"
+                            "};\n"
+                            "Sink::Sink() : rate(0) {}\n";
+        const char expected[] = "1: struct Settings { static const int rate@1 = 1 ; } ;\n"
+                                "2: class Sink {\n"
+                                "3: static const int size@2 = Settings :: rate@1 / 2 ;\n"
+                                "4: int rate@3 ;\n"
+                                "5: Sink ( ) ;\n"
+                                "6: } ;\n"
+                                "7: Sink :: Sink ( ) : rate@3 ( 0 ) { }\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+    }
+
+    void varid_in_class35() { // inline constructor and member function body
+        const char code[] = "struct Settings { static const int rate = 1; };\n"
+                            "class Sink {\n"
+                            "    int rate;\n"
+                            "    static const int size = Settings::rate / 2;\n"
+                            "public:\n"
+                            "    Sink() : rate(Settings::rate) {}\n"
+                            "    int get() const { return rate + Settings::rate; }\n"
+                            "};\n";
+        const char expected[] = "1: struct Settings { static const int rate@1 = 1 ; } ;\n"
+                                "2: class Sink {\n"
+                                "3: int rate@2 ;\n"
+                                "4: static const int size@3 = Settings :: rate@1 / 2 ;\n"
+                                "5: public:\n"
+                                "6: Sink ( ) : rate@2 ( Settings :: rate@1 ) { }\n"
+                                "7: int get ( ) const { return rate@2 + Settings :: rate@1 ; }\n"
+                                "8: } ;\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+    }
+
+    void varid_in_class36() { // using-declaration of a base member, base only visible through using namespace
+        const char code[] = "namespace ns { struct B { int* p; }; }\n"
+                            "using namespace ns;\n"
+                            "struct D : B {\n"
+                            "    using B::p;\n"
+                            "    void f();\n"
+                            "};\n"
+                            "void D::f() { p = nullptr; *p = 1; }\n";
+        const char expected[] = "1: namespace ns { struct B { int * p@1 ; } ; }\n"
+                                "2: using namespace ns ;\n"
+                                "3: struct D : B {\n"
+                                "4: using p = B :: p@1 ;\n"
+                                "5: void f ( ) ;\n"
+                                "6: } ;\n"
+                                "7: void D :: f ( ) { p@1 = nullptr ; * p@1 = 1 ; }\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+    }
+
+    void varid_in_class37() { // using-declaration with namespace-qualified base
+        const char code[] = "namespace ns { struct B { int* p; }; }\n"
+                            "struct D : ns::B {\n"
+                            "    using ns::B::p;\n"
+                            "    void f();\n"
+                            "};\n"
+                            "void D::f() { p = nullptr; }\n";
+        const char expected[] = "1: namespace ns { struct B { int * p@1 ; } ; }\n"
+                                "2: struct D : ns :: B {\n"
+                                "3: using p = ns :: B :: p@1 ;\n"
+                                "4: void f ( ) ;\n"
+                                "5: } ;\n"
+                                "6: void D :: f ( ) { p@1 = nullptr ; }\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+    }
+
+    void varid_in_class38() { // out-of-line definition of a namespace variable must keep its varid in function bodies
+        const char code[] = "namespace cmtk { namespace Threads { extern int NumberOfThreads; void Set(int n); } }\n"
+                            "namespace cmtk {\n"
+                            "int Threads::NumberOfThreads = 0;\n"
+                            "void Threads::Set(int n) { NumberOfThreads = n; }\n"
+                            "}\n";
+        const char expected[] = "1: namespace cmtk { namespace Threads { extern int NumberOfThreads@1 ; void Set ( int n@2 ) ; } }\n"
+                                "2: namespace cmtk {\n"
+                                "3: int Threads :: NumberOfThreads@1 = 0 ;\n"
+                                "4: void Threads :: Set ( int n@3 ) { NumberOfThreads@1 = n@3 ; }\n"
+                                "5: }\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+    }
+
+    void varid_in_class39() { // qualified definition and qualified initializer expression in the same scope
+        const char code[] = "namespace ns { namespace icon { extern int GoToStart; void LoadAll(); } }\n"
+                            "namespace ns {\n"
+                            "struct Settings { static const int rate = 1; };\n"
+                            "class Sink {\n"
+                            "    int rate;\n"
+                            "    static const int size = Settings::rate / 2;\n"
+                            "    Sink();\n"
+                            "};\n"
+                            "int icon::GoToStart;\n"
+                            "void icon::LoadAll() { GoToStart = 1; }\n"
+                            "Sink::Sink() : rate(Settings::rate) {}\n"
+                            "}\n";
+        const char expected[] = "1: namespace ns { namespace icon { extern int GoToStart@1 ; void LoadAll ( ) ; } }\n"
+                                "2: namespace ns {\n"
+                                "3: struct Settings { static const int rate@2 = 1 ; } ;\n"
+                                "4: class Sink {\n"
+                                "5: int rate@3 ;\n"
+                                "6: static const int size@4 = Settings :: rate@2 / 2 ;\n"
+                                "7: Sink ( ) ;\n"
+                                "8: } ;\n"
+                                "9: int icon :: GoToStart@1 ;\n"
+                                "10: void icon :: LoadAll ( ) { GoToStart@1 = 1 ; }\n"
+                                "11: Sink :: Sink ( ) : rate@3 ( Settings :: rate@2 ) { }\n"
+                                "12: }\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+    }
+
+    void varid_in_class40() { // qualified name after a binary operator is an expression, not a declarator
+        const char code[] = "struct Settings { static const int rate = 1; };\n"
+                            "class A {\n"
+                            "    int rate;\n"
+                            "    static const int a = 2 * Settings::rate;\n"
+                            "    A();\n"
+                            "};\n"
+                            "A::A() : rate(Settings::rate) {}\n"
+                            "class B {\n"
+                            "    int rate;\n"
+                            "    static const bool b = true && Settings::rate;\n"
+                            "    B();\n"
+                            "};\n"
+                            "B::B() : rate(Settings::rate) {}\n"
+                            "class C {\n"
+                            "    int rate;\n"
+                            "    int c = 5 & Settings::rate;\n"
+                            "    C();\n"
+                            "};\n"
+                            "C::C() : rate(Settings::rate) {}\n"
+                            "class D {\n"
+                            "    int rate;\n"
+                            "    static const bool d = 3 > Settings::rate;\n"
+                            "    D();\n"
+                            "};\n"
+                            "D::D() : rate(Settings::rate) {}\n";
+        const char expected[] = "1: struct Settings { static const int rate@1 = 1 ; } ;\n"
+                                "2: class A {\n"
+                                "3: int rate@2 ;\n"
+                                "4: static const int a@3 = 2 * Settings :: rate@1 ;\n"
+                                "5: A ( ) ;\n"
+                                "6: } ;\n"
+                                "7: A :: A ( ) : rate@2 ( Settings :: rate@1 ) { }\n"
+                                "8: class B {\n"
+                                "9: int rate@4 ;\n"
+                                "10: static const bool b@5 = true && Settings :: rate@1 ;\n"
+                                "11: B ( ) ;\n"
+                                "12: } ;\n"
+                                "13: B :: B ( ) : rate@4 ( Settings :: rate@1 ) { }\n"
+                                "14: class C {\n"
+                                "15: int rate@6 ;\n"
+                                "16: int c@7 ; c@7 = 5 & Settings :: rate@1 ;\n"
+                                "17: C ( ) ;\n"
+                                "18: } ;\n"
+                                "19: C :: C ( ) : rate@6 ( Settings :: rate@1 ) { }\n"
+                                "20: class D {\n"
+                                "21: int rate@8 ;\n"
+                                "22: static const bool d@9 = 3 > Settings :: rate@1 ;\n"
+                                "23: D ( ) ;\n"
+                                "24: } ;\n"
+                                "25: D :: D ( ) : rate@8 ( Settings :: rate@1 ) { }\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+    }
+
+    void varid_namespace_qualified_initializer() {
+        // the filtering of qualified names is only done in class bodies, in a namespace body
+        // the name of an out-of-line variable definition ("int ns::x;") is a qualified name too
+        const char code[] = "struct Other { static const int m = 4; };\n"
+                            "namespace ns {\n"
+                            "int m;\n"
+                            "const int k = 2 * Other::m;\n"
+                            "void fn();\n"
+                            "}\n"
+                            "namespace ns { void fn() { m = 0; } }\n";
+        const char current[] = "1: struct Other { static const int m@1 = 4 ; } ;\n"
+                               "2: namespace ns {\n"
+                               "3: int m@2 ;\n"
+                               "4: const int k@3 = 2 * Other :: m@1 ;\n"
+                               "5: void fn ( ) ;\n"
+                               "6: }\n"
+                               "7: namespace ns { void fn ( ) { m@1 = 0 ; } }\n";
+        const char wanted[] = "1: struct Other { static const int m@1 = 4 ; } ;\n"
+                              "2: namespace ns {\n"
+                              "3: int m@2 ;\n"
+                              "4: const int k@3 = 2 * Other :: m@1 ;\n"
+                              "5: void fn ( ) ;\n"
+                              "6: }\n"
+                              "7: namespace ns { void fn ( ) { m@2 = 0 ; } }\n";
+        TODO_ASSERT_EQUALS(wanted, current, tokenize(code));
+    }
+
+    void varid_namespace_qualified_declarators() { // out-of-line definitions with various declarator syntaxes keep their varid
+        const char code[] = "namespace app { namespace ns { extern std::vector<int> v; extern int (*pa)[3]; extern void (*fp)(int); extern int a; extern int b; void fn(); } }\n"
+                            "namespace app {\n"
+                            "std::vector<int> ns::v;\n"
+                            "int (*ns::pa)[3];\n"
+                            "void (*ns::fp)(int);\n"
+                            "int ns::a = 1, ns::b = 2;\n"
+                            "void ns::fn() { v.clear(); pa = nullptr; fp = nullptr; a = b; }\n"
+                            "}\n";
+        const char expected[] = "1: namespace app { namespace ns { extern std :: vector < int > v@1 ; extern int ( * pa@2 ) [ 3 ] ; extern void ( * fp@3 ) ( int ) ; extern int a@4 ; extern int b@5 ; void fn ( ) ; } }\n"
+                                "2: namespace app {\n"
+                                "3: std :: vector < int > ns :: v@1 ;\n"
+                                "4: int ( * ns :: pa@2 ) [ 3 ] ;\n"
+                                "5: void ( * ns :: fp@3 ) ( int ) ;\n"
+                                "6: int ns :: a@4 = 1 , ns :: b@5 = 2 ;\n"
+                                "7: void ns :: fn ( ) { v@1 . clear ( ) ; pa@2 = nullptr ; fp@3 = nullptr ; a@4 = b@5 ; }\n"
+                                "8: }\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+    }
+
+    void varid_in_class42() { // template class
+        const char code[] = "struct Settings { static const int rate = 1; };\n"
+                            "template<class T> class Sink {\n"
+                            "    int rate;\n"
+                            "    static const int size = 2 * Settings::rate;\n"
+                            "    Sink();\n"
+                            "};\n"
+                            "template<class T> Sink<T>::Sink() : rate(Settings::rate) {}\n"
+                            "template class Sink<int>;\n";
+        const char expected[] = "1: struct Settings { static const int rate@1 = 1 ; } ;\n"
+                                "2: class Sink<int> ; class Sink<int> {\n"
+                                "3: int rate@2 ;\n"
+                                "4: static const int size@3 = 2 * Settings :: rate@1 ;\n"
+                                "5: Sink<int> ( ) ;\n"
+                                "6: } ;\n"
+                                "7: Sink<int> :: Sink<int> ( ) : rate@2 ( Settings :: rate@1 ) { }\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+    }
+
+    void varid_in_class43() { // nested class referencing the member of the outer class
+        const char code[] = "struct Outer {\n"
+                            "    int rate;\n"
+                            "    struct Inner {\n"
+                            "        int rate;\n"
+                            "        int size = sizeof(Outer::rate);\n"
+                            "        Inner();\n"
+                            "    };\n"
+                            "};\n"
+                            "Outer::Inner::Inner() : rate(0) {}\n";
+        const char expected[] = "1: struct Outer {\n"
+                                "2: int rate@1 ;\n"
+                                "3: struct Inner {\n"
+                                "4: int rate@2 ;\n"
+                                "5: int size@3 ; size@3 = sizeof ( Outer :: rate@1 ) ;\n"
+                                "6: Inner ( ) ;\n"
+                                "7: } ;\n"
+                                "8: } ;\n"
+                                "9: Outer :: Inner :: Inner ( ) : rate@2 ( 0 ) { }\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+    }
+
+    void varid_in_class44() { // anonymous namespace and derived class
+        const char code[] = "struct Base { static const int rate = 1; };\n"
+                            "namespace {\n"
+                            "class Sink : public Base {\n"
+                            "    int rate;\n"
+                            "    static const int size = 2 * Base::rate;\n"
+                            "    void f();\n"
+                            "};\n"
+                            "void Sink::f() { rate = Base::rate; }\n"
+                            "}\n";
+        const char expected[] = "1: struct Base { static const int rate@1 = 1 ; } ;\n"
+                                "2: namespace {\n"
+                                "3: class Sink : public Base {\n"
+                                "4: int rate@2 ;\n"
+                                "5: static const int size@3 = 2 * Base :: rate@1 ;\n"
+                                "6: void f ( ) ;\n"
+                                "7: } ;\n"
+                                "8: void Sink :: f ( ) { rate@2 = Base :: rate@1 ; }\n"
+                                "9: }\n";
+        ASSERT_EQUALS(expected, tokenize(code));
+    }
+
+    static std::string ctorLine(const std::string &tokens) {
+        const std::string::size_type pos = tokens.find("Sink :: Sink ( ) :");
+        return pos == std::string::npos ? tokens : tokens.substr(pos, tokens.find('\n', pos) - pos);
+    }
+
+    void varid_in_class45() { // qualified names and member accesses in a class body must not change the constructor
+#define CHECK_CTOR_INITIALIZER(CONSTRUCT) \
+    ASSERT_EQUALS_MSG("Sink :: Sink ( ) : rate@8 ( Settings :: rate@1 ) { }", \
+                      ctorLine(tokenize("struct Settings { static const int rate = 38400; static const int n = 2; struct Inner { static const int rate = 1; }; };\n" \
+                                        "template<class T> struct TS { static const int rate = 3; }; Settings g; Settings *gp = &g; int f(int x);\n" \
+                                        "class Sink {\n" \
+                                        "public:\n" \
+                                        "    Sink();\n" \
+                                        "private:\n" \
+                                        "    int rate;\n" \
+                                        "    " CONSTRUCT "\n" \
+                                        "};\n" \
+                                        "Sink::Sink() : rate(Settings::rate) {}\n")), \
+                      CONSTRUCT)
+        CHECK_CTOR_INITIALIZER("static const int pad = 2 * Settings::rate;");
+        CHECK_CTOR_INITIALIZER("static const int pad = Settings::rate / 20;");
+        CHECK_CTOR_INITIALIZER("int pad = g.rate;");
+        CHECK_CTOR_INITIALIZER("int pad = gp->rate;");
+        CHECK_CTOR_INITIALIZER("int pad[Settings::rate];");
+        CHECK_CTOR_INITIALIZER("int pad = Settings::rate ? 1 : 2;");
+        CHECK_CTOR_INITIALIZER("decltype(Settings::rate) pad;");
+        CHECK_CTOR_INITIALIZER("int pad = sizeof(Settings::rate);");
+        CHECK_CTOR_INITIALIZER("int pad{Settings::rate};");
+        CHECK_CTOR_INITIALIZER("int pad = static_cast<int>(Settings::rate);");
+        CHECK_CTOR_INITIALIZER("int pad = f(Settings::rate);");
+        CHECK_CTOR_INITIALIZER("enum { pad = Settings::rate };");
+        CHECK_CTOR_INITIALIZER("static_assert(Settings::rate > 0, \"x\");");
+        CHECK_CTOR_INITIALIZER("int pad : Settings::rate;");
+        CHECK_CTOR_INITIALIZER("std::array<int, Settings::rate> pad;");
+        CHECK_CTOR_INITIALIZER("int pad = Settings::Inner::rate;");
+        CHECK_CTOR_INITIALIZER("int pad = ::Settings::rate;");
+        CHECK_CTOR_INITIALIZER("static const bool pad = true && Settings::rate;");
+        CHECK_CTOR_INITIALIZER("int pad = 5 & Settings::rate;");
+        CHECK_CTOR_INITIALIZER("static const bool pad = 3 > Settings::rate;");
+        CHECK_CTOR_INITIALIZER("int pad = Settings::rate, pad2 = Settings::rate;");
+        CHECK_CTOR_INITIALIZER("typedef int pad_t[Settings::rate];");
+        CHECK_CTOR_INITIALIZER("using pad_t = int[Settings::rate];");
+        CHECK_CTOR_INITIALIZER("void pad(int x = Settings::rate);");
+#undef CHECK_CTOR_INITIALIZER
     }
 
     void varid_namespace_1() { // #7272

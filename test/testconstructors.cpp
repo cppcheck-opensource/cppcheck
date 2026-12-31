@@ -179,6 +179,12 @@ private:
         TEST_CASE(uninitVar35);
         TEST_CASE(uninitVar36);
         TEST_CASE(uninitVar37);
+        TEST_CASE(uninitVar38);
+        TEST_CASE(uninitVar39);
+        TEST_CASE(uninitVar40);
+        TEST_CASE(uninitVar41);
+        TEST_CASE(uninitVar42);
+        TEST_CASE(uninitVar43);
         TEST_CASE(uninitVarEnum1);
         TEST_CASE(uninitVarEnum2); // ticket #8146
         TEST_CASE(uninitVarStream);
@@ -3290,6 +3296,144 @@ private:
               "    std::list<int>::const_iterator it;\n"
               "};\n", s);
         ASSERT_EQUALS("[test.cpp:2:5]: (warning) Member variable 'C::it' is not initialized in the constructor. [uninitMemberVar]\n", errout_str());
+    }
+
+    void uninitVar38() {
+        // member has same name as a static member of another class which is used in a
+        // default member initializer
+        check("struct Settings {\n"
+              "    static const int m_rate = 38400;\n"
+              "};\n"
+              "class Sink {\n"
+              "public:\n"
+              "    Sink();\n"
+              "private:\n"
+              "    int m_rate;\n"
+              "    static const int m_size = Settings::m_rate / 20;\n"
+              "};\n"
+              "Sink::Sink() : m_rate(Settings::m_rate) {}\n");
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void uninitVar39() {
+        // negative: member really is uninitialized, must still be reported
+        check("struct Settings {\n"
+              "    static const int m_rate = 38400;\n"
+              "};\n"
+              "class Sink {\n"
+              "public:\n"
+              "    Sink();\n"
+              "private:\n"
+              "    int m_rate;\n"
+              "    static const int m_size = Settings::m_rate / 20;\n"
+              "};\n"
+              "Sink::Sink() {}\n");
+        ASSERT_EQUALS("[test.cpp:11:7]: (warning) Member variable 'Sink::m_rate' is not initialized in the constructor. [uninitMemberVar]\n", errout_str());
+    }
+
+    void uninitVar40() {
+        // negative: initializing the other member must not hide the uninitialized one
+        check("struct Settings {\n"
+              "    static const int m_rate = 38400;\n"
+              "};\n"
+              "class Sink {\n"
+              "public:\n"
+              "    Sink();\n"
+              "private:\n"
+              "    int m_rate;\n"
+              "    int m_other;\n"
+              "    static const int m_size = Settings::m_rate / 20;\n"
+              "};\n"
+              "Sink::Sink() : m_other(Settings::m_rate) {}\n");
+        ASSERT_EQUALS("[test.cpp:12:7]: (warning) Member variable 'Sink::m_rate' is not initialized in the constructor. [uninitMemberVar]\n", errout_str());
+    }
+
+    void uninitVar41() {
+        // positive: namespace-qualified, member access and inline constructor are not reported
+        check("namespace ns { struct S { static const int m_rate = 1; }; }\n"
+              "struct Other { int m_rate; };\n"
+              "Other g;\n"
+              "class A {\n"
+              "public:\n"
+              "    A();\n"
+              "private:\n"
+              "    static const int m_size = ns::S::m_rate;\n"
+              "    int m_rate;\n"
+              "};\n"
+              "A::A() : m_rate(ns::S::m_rate) {}\n"
+              "class B {\n"
+              "public:\n"
+              "    B() : m_rate(0) {}\n"
+              "private:\n"
+              "    int m_rate;\n"
+              "    int m_copy = g.m_rate;\n"
+              "};\n"
+              "class C {\n"
+              "public:\n"
+              "    C() : m_rate(ns::S::m_rate) {}\n"
+              "private:\n"
+              "    int m_rate;\n"
+              "    static const int m_size = ns::S::m_rate;\n"
+              "};\n");
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void uninitVar42() {
+        // using-declaration of a base member must not be confused with a
+        // qualified name used in a default member initializer
+        check("namespace ns { struct B { int m_rate; }; }\n"
+              "using namespace ns;\n"
+              "struct Settings { static const int m_rate = 1; };\n"
+              "class D : public B {\n"
+              "public:\n"
+              "    D();\n"
+              "private:\n"
+              "    using B::m_rate;\n"
+              "    int m_x;\n"
+              "    static const int m_size = Settings::m_rate / 2;\n"
+              "};\n"
+              "D::D() : m_x(Settings::m_rate) { m_rate = 0; }\n");
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void uninitVar43() {
+        // qualified name after a binary operator in a class-body initializer
+        check("struct Settings {\n"
+              "    static const int m_rate = 38400;\n"
+              "};\n"
+              "class Sink {\n"
+              "public:\n"
+              "    Sink();\n"
+              "private:\n"
+              "    int m_rate;\n"
+              "    static const int m_bufSize = 2 * Settings::m_rate;\n"
+              "};\n"
+              "Sink::Sink() : m_rate(Settings::m_rate) {}\n"
+              "class Sink2 {\n"
+              "public:\n"
+              "    Sink2();\n"
+              "private:\n"
+              "    int m_rate;\n"
+              "    static const bool m_b = true && Settings::m_rate;\n"
+              "};\n"
+              "Sink2::Sink2() : m_rate(Settings::m_rate) {}\n"
+              "class Sink3 {\n"
+              "public:\n"
+              "    Sink3();\n"
+              "private:\n"
+              "    int m_rate;\n"
+              "    int m_x = 5 & Settings::m_rate;\n"
+              "};\n"
+              "Sink3::Sink3() : m_rate(Settings::m_rate) {}\n"
+              "class Sink4 {\n"
+              "public:\n"
+              "    Sink4();\n"
+              "private:\n"
+              "    int m_rate;\n"
+              "    static const bool m_b = 3 > Settings::m_rate;\n"
+              "};\n"
+              "Sink4::Sink4() : m_rate(Settings::m_rate) {}\n");
+        ASSERT_EQUALS("", errout_str());
     }
 
     void uninitVarArray1() {
