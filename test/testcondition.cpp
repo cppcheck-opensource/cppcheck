@@ -7152,6 +7152,52 @@ private:
               "}\n", settingsNormal);
         ASSERT_EQUALS("[test.cpp:12:9]: (style) Condition 'p' is always true [knownConditionTrueFalse]\n", errout_str());
 
+        check("int g();\n"
+              "int h();\n"
+              "int k();\n"
+              "void use(int);\n"
+              "void f(const int *p) {\n"
+              "    if (!p) {\n"
+              "        if (g()) use(1);\n"
+              "        if (h()) use(2);\n"
+              "        if (k()) use(3);\n"
+              "        while (1 == 1) { use(4); return; }\n"
+              "    }\n"
+              "    if (p) use(0);\n"
+              "}\n", settingsNormal);
+        ASSERT_EQUALS("[test.cpp:12:9]: (style) Condition 'p' is always true [knownConditionTrueFalse]\n", errout_str());
+
+        check("int g();\n"
+              "int h();\n"
+              "int k();\n"
+              "void use(int);\n"
+              "void f(const int *p) {\n"
+              "    if (!p) {\n"
+              "        if (g()) use(1);\n"
+              "        if (h()) use(2);\n"
+              "        if (k()) use(3);\n"
+              "        for (int i = 0;; ++i) { use(4); return; }\n"
+              "    }\n"
+              "    if (p) use(0);\n"
+              "}\n", settingsNormal);
+        ASSERT_EQUALS("[test.cpp:12:9]: (style) Condition 'p' is always true [knownConditionTrueFalse]\n", errout_str());
+
+        // the loop condition is not always true
+        check("int g();\n"
+              "int h();\n"
+              "int k();\n"
+              "void use(int);\n"
+              "void f(const int *p) {\n"
+              "    if (!p) {\n"
+              "        if (g()) use(1);\n"
+              "        if (h()) use(2);\n"
+              "        if (k()) use(3);\n"
+              "        while (g()) { use(4); return; }\n"
+              "    }\n"
+              "    if (p) use(0);\n"
+              "}\n", settingsNormal);
+        ASSERT_EQUALS("", errout_str());
+
         // the loop falls through with break
         check("bool g();\n"
               "bool h();\n"

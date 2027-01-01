@@ -430,10 +430,14 @@ namespace {
                        !Token::findsimplematch(bodyEnd->link(), "continue", bodyEnd) && isEscapeScope(bodyEnd, unknown);
             }
             if (Token::simpleMatch(prev, "}") && Token::simpleMatch(prev->link()->previous(), ") {")) {
-                const Token* const condEnd = prev->link()->previous();
-                const Token* const loopTok = condEnd->link()->previous();
-                return (Token::Match(loopTok, "while ( true|1 ) {") || Token::simpleMatch(loopTok, "for ( ; ; ) {")) &&
-                       !hasJump(prev);
+                const Token* const loopTok = prev->link()->linkAt(-1)->previous();
+                if (!Token::Match(loopTok, "while|for (") || hasJump(prev))
+                    return false;
+                // a loop without a condition or with an always true condition
+                const Token* const condTok = getCondTokFromEnd(prev);
+                if (!condTok)
+                    return loopTok->str() == "for" && Token::simpleMatch(loopTok->next()->astOperand2(), ";");
+                return condTok->hasKnownIntValue() && condTok->getKnownIntValue() != 0;
             }
             return false;
         }
