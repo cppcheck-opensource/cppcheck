@@ -150,37 +150,109 @@ void findAndReplace(std::string &source, const std::string &searchFor, const std
     }
 }
 
+static int hexDigitValue(char c)
+{
+    if (c >= '0' && c <= '9')
+        return c - '0';
+    if (c >= 'a' && c <= 'f')
+        return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F')
+        return c - 'A' + 10;
+    return -1;
+}
+
+static void appendUtf8(std::string &result, unsigned int cp)
+{
+    if (cp < 0x80U) {
+        result += static_cast<char>(cp);
+    } else if (cp < 0x800U) {
+        result += static_cast<char>(0xC0U | (cp >> 6U));
+        result += static_cast<char>(0x80U | (cp & 0x3FU));
+    } else if (cp < 0x10000U) {
+        result += static_cast<char>(0xE0U | (cp >> 12U));
+        result += static_cast<char>(0x80U | ((cp >> 6U) & 0x3FU));
+        result += static_cast<char>(0x80U | (cp & 0x3FU));
+    } else {
+        result += static_cast<char>(0xF0U | (cp >> 18U));
+        result += static_cast<char>(0x80U | ((cp >> 12U) & 0x3FU));
+        result += static_cast<char>(0x80U | ((cp >> 6U) & 0x3FU));
+        result += static_cast<char>(0x80U | (cp & 0x3FU));
+    }
+}
+
 std::string replaceEscapeSequences(const std::string &source) {
     std::string result;
     result.reserve(source.size());
     for (std::size_t i = 0; i < source.size(); ++i) {
-        if (source[i] != '\\' || i + 1 >= source.size())
+        if (source[i] != '\\' || i + 1 >= source.size()) {
             result += source[i];
-        else {
-            ++i;
-            if (source[i] == 'n') {
-                result += '\n';
-            } else if (source[i] == 'r') {
-                result += '\r';
-            } else if (source[i] == 't') {
-                result += '\t';
-            } else if (source[i] == 'x') {
-                std::string value = "0";
-                if (i + 1 < source.size() && std::isxdigit(source[i+1]))
-                    value += source[i++ + 1];
-                if (i + 1 < source.size() && std::isxdigit(source[i+1]))
-                    value += source[i++ + 1];
-                result += static_cast<char>(std::stoi(value, nullptr, 16));
-            } else if (source[i] == '0') {
-                std::string value = "0";
-                if (i + 1 < source.size() && source[i+1] >= '0' && source[i+1] <= '7')
-                    value += source[i++ + 1];
-                if (i + 1 < source.size() && source[i+1] >= '0' && source[i+1] <= '7')
-                    value += source[i++ + 1];
-                result += static_cast<char>(std::stoi(value, nullptr, 8));
+            continue;
+        }
+        ++i;
+        switch (source[i]) {
+        case 'a':
+            result += '\a';
+            break;
+        case 'b':
+            result += '\b';
+            break;
+        case 'f':
+            result += '\f';
+            break;
+        case 'n':
+            result += '\n';
+            break;
+        case 'r':
+            result += '\r';
+            break;
+        case 't':
+            result += '\t';
+            break;
+        case 'v':
+            result += '\v';
+            break;
+        case 'x': {
+            // A hexadecimal escape sequence consumes all following hex
+            // digits; the resulting value is converted to char.
+            unsigned int value = 0;
+            bool any = false;
+            while (i + 1 < source.size() && hexDigitValue(source[i + 1]) >= 0) {
+                value = (value << 4U) | static_cast<unsigned int>(hexDigitValue(source[++i]));
+                any = true;
+            }
+            result += any ? static_cast<char>(value & 0xFFU) : '\0';
+            break;
+        }
+        case 'u':
+        case 'U': {
+            const std::size_t digits = (source[i] == 'u') ? 4U : 8U;
+            unsigned int cp = 0;
+            bool valid = true;
+            for (std::size_t d = 1; valid && d <= digits; ++d) {
+                if (i + d >= source.size() || hexDigitValue(source[i + d]) < 0)
+                    valid = false;
+                else
+                    cp = (cp << 4U) | static_cast<unsigned int>(hexDigitValue(source[i + d]));
+            }
+            if (valid && cp <= 0x10FFFFU && !(cp >= 0xD800U && cp <= 0xDFFFU)) {
+                appendUtf8(result, cp);
+                i += digits;
             } else {
                 result += source[i];
             }
+            break;
+        }
+        default:
+            if (source[i] >= '0' && source[i] <= '7') {
+                // An octal escape sequence is one to three octal digits.
+                unsigned int value = static_cast<unsigned int>(source[i] - '0');
+                for (int d = 0; d < 2 && i + 1 < source.size() && source[i + 1] >= '0' && source[i + 1] <= '7'; ++d)
+                    value = (value << 3U) | static_cast<unsigned int>(source[++i] - '0');
+                result += static_cast<char>(value & 0xFFU);
+            } else {
+                result += source[i];
+            }
+            break;
         }
     }
     return result;

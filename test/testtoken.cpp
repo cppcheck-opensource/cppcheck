@@ -485,6 +485,18 @@ private:
 
         tok.str("u\"a\\0\"");
         ASSERT_EQUALS(1, Token::getStrLength(&tok));
+
+        tok.str("\"\\u0041\"");
+        ASSERT_EQUALS(1, Token::getStrLength(&tok));
+
+        tok.str("u8\"\\u00e9\"");
+        ASSERT_EQUALS(2, Token::getStrLength(&tok));
+
+        tok.str("L\"\\u00e9\"");
+        ASSERT_EQUALS(1, Token::getStrLength(&tok));
+
+        tok.str("\"\\a\\101\\x42\"");
+        ASSERT_EQUALS(3, Token::getStrLength(&tok));
     }
 
     void getStrSize() const {
@@ -502,6 +514,12 @@ private:
 
         tok.str("\"\\\\\"");
         ASSERT_EQUALS(sizeof("\\"), Token::getStrSize(&tok, settingsDefault));
+
+        tok.str("\"\\u0041\"");
+        ASSERT_EQUALS(sizeof("A"), Token::getStrSize(&tok, settingsDefault));
+
+        tok.str("\"\\101\\x42\"");
+        ASSERT_EQUALS(sizeof("AB"), Token::getStrSize(&tok, settingsDefault));
     }
 
     void strValue() const {
@@ -533,6 +551,12 @@ private:
         ASSERT_EQUALS("a\t", tok.strValue());
 
         tok.str("U\"a\\0\"");
+        ASSERT_EQUALS("a", tok.strValue());
+
+        tok.str("\"\\u0041\\101\\x42\\a\"");
+        ASSERT_EQUALS("AAB\a", tok.strValue());
+
+        tok.str("\"a\\0b\"");
         ASSERT_EQUALS("a", tok.strValue());
     }
 
