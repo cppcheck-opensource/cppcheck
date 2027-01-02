@@ -4212,7 +4212,8 @@ private:
         ASSERT_EQUALS("\"abc\"", tokenizer.simplifyString("\"abc\""));
         ASSERT_EQUALS("\"\n\"", tokenizer.simplifyString("\"\\xa\""));
         ASSERT_EQUALS("\"3\"", tokenizer.simplifyString("\"\\x33\""));
-        ASSERT_EQUALS("\"33\"", tokenizer.simplifyString("\"\\x333\""));
+        ASSERT_EQUALS("\"3\"", tokenizer.simplifyString("\"\\x333\""));
+        ASSERT_EQUALS("\"B\"", tokenizer.simplifyString("\"\\x4142\""));
 
         ASSERT_EQUALS("\"a\"", tokenizer.simplifyString("\"\\x61\""));
         ASSERT_EQUALS("\"\n1\"", tokenizer.simplifyString("\"\\0121\""));

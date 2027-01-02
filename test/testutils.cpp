@@ -508,6 +508,14 @@ private:
         ASSERT_EQUALS("\t", ::replaceEscapeSequences("\\t"));
         ASSERT_EQUALS("\\", ::replaceEscapeSequences("\\\\"));
         ASSERT_EQUALS("\"", ::replaceEscapeSequences("\\\""));
+        ASSERT_EQUALS("\a\b\f\v", ::replaceEscapeSequences("\\a\\b\\f\\v"));
+        ASSERT_EQUALS("A", ::replaceEscapeSequences("\\101"));
+        ASSERT_EQUALS("B", ::replaceEscapeSequences("\\x4142"));
+        ASSERT_EQUALS("A", ::replaceEscapeSequences("\\u0041"));
+        ASSERT_EQUALS("\xc3\xa9", ::replaceEscapeSequences("\\u00e9"));
+        ASSERT_EQUALS("\xf0\x9f\x98\x80", ::replaceEscapeSequences("\\U0001F600"));
+        ASSERT_EQUALS("u12", ::replaceEscapeSequences("\\u12"));
+        ASSERT_EQUALS("uD800", ::replaceEscapeSequences("\\uD800"));
     }
 
     void splitString() const {

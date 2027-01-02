@@ -250,22 +250,10 @@ void Token::concatStr(std::string const& b)
 std::string Token::strValue() const
 {
     assert(mTokType == eString);
-    std::string ret(getStringLiteral(mStr));
-    std::string::size_type pos = 0U;
-    while ((pos = ret.find('\\', pos)) != std::string::npos) {
-        ret.erase(pos,1U);
-        if (ret[pos] >= 'a') {
-            if (ret[pos] == 'n')
-                ret[pos] = '\n';
-            else if (ret[pos] == 'r')
-                ret[pos] = '\r';
-            else if (ret[pos] == 't')
-                ret[pos] = '\t';
-        }
-        if (ret[pos] == '0')
-            return ret.substr(0,pos);
-        pos++;
-    }
+    std::string ret(replaceEscapeSequences(getStringLiteral(mStr)));
+    const std::string::size_type pos = ret.find('\0');
+    if (pos != std::string::npos)
+        ret.erase(pos);
     return ret;
 }
 
@@ -753,6 +741,61 @@ bool Token::Match(const Token *tok, const char pattern[], nonneg int varid)
     return true;
 }
 
+// replaceEscapeSequences() decodes a universal character name to its UTF-8
+// encoding. In a wide/UTF-16/UTF-32 literal it is a single element instead,
+// so subtract the extra UTF-8 bytes for such literals. Scanning stops at an
+// embedded null character when stopAtNul is set (for getStrLength()).
+static nonneg int wideUcnAdjustment(const Token *tok, bool stopAtNul)
+{
+    if (!tok->isLong() && !tok->isUtf16() && !tok->isUtf32())
+        return 0;
+    const std::string str(getStringLiteral(tok->str()));
+    nonneg int adjustment = 0;
+    for (std::size_t i = 0; i < str.size(); ++i) {
+        if (stopAtNul && str[i] == '\0')
+            break;
+        if (str[i] != '\\' || i + 1 >= str.size())
+            continue;
+        const char esc = str[++i];
+        if (esc == 'u' || esc == 'U') {
+            const std::size_t digits = (esc == 'u') ? 4U : 8U;
+            unsigned int cp = 0;
+            bool valid = true;
+            for (std::size_t d = 1; d <= digits; ++d) {
+                if (i + d >= str.size() || !std::isxdigit(static_cast<unsigned char>(str[i + d]))) {
+                    valid = false;
+                    break;
+                }
+                cp = (cp << 4U) + static_cast<unsigned int>(std::isdigit(static_cast<unsigned char>(str[i + d])) ? str[i + d] - '0' : (std::tolower(static_cast<unsigned char>(str[i + d])) - 'a' + 10));
+            }
+            if (valid && cp <= 0x10FFFFU && !(cp >= 0xD800U && cp <= 0xDFFFU)) {
+                if (stopAtNul && cp == 0)
+                    break;
+                if (cp >= 0x80U)
+                    adjustment += (cp < 0x800U) ? 1 : (cp < 0x10000U) ? 2 : 3;
+                i += digits;
+            }
+        } else if (stopAtNul && esc >= '0' && esc <= '7') {
+            unsigned int value = static_cast<unsigned int>(esc - '0');
+            for (int d = 0; d < 2 && i + 1 < str.size() && str[i + 1] >= '0' && str[i + 1] <= '7'; ++d)
+                value = (value << 3U) | static_cast<unsigned int>(str[++i] - '0');
+            if ((value & 0xFFU) == 0)
+                break;
+        } else if (stopAtNul && esc == 'x') {
+            unsigned int value = 0;
+            bool any = false;
+            while (i + 1 < str.size() && std::isxdigit(static_cast<unsigned char>(str[i + 1]))) {
+                const char c = str[++i];
+                value = (value << 4U) + static_cast<unsigned int>(std::isdigit(static_cast<unsigned char>(c)) ? c - '0' : (std::tolower(static_cast<unsigned char>(c)) - 'a' + 10));
+                any = true;
+            }
+            if (!any || (value & 0xFFU) == 0)
+                break;
+        }
+    }
+    return adjustment;
+}
+
 nonneg int Token::getStrLength(const Token *tok)
 {
     assert(tok != nullptr);
@@ -761,21 +804,16 @@ nonneg int Token::getStrLength(const Token *tok)
     const std::string s(replaceEscapeSequences(getStringLiteral(tok->str())));
 
     const auto pos = s.find('\0');
-    return pos < s.size() ? pos : s.size();
+    const nonneg int length = static_cast<nonneg int>(pos < s.size() ? pos : s.size());
+    return length - wideUcnAdjustment(tok, true);
 }
 
 nonneg int Token::getStrArraySize(const Token *tok)
 {
     assert(tok != nullptr);
     assert(tok->tokType() == eString);
-    const std::string str(getStringLiteral(tok->str()));
-    int sizeofstring = 1;
-    for (int i = 0; i < static_cast<int>(str.size()); i++) {
-        if (str[i] == '\\')
-            ++i;
-        ++sizeofstring;
-    }
-    return sizeofstring;
+    const std::string s(replaceEscapeSequences(getStringLiteral(tok->str())));
+    return static_cast<nonneg int>(s.size()) + 1 - wideUcnAdjustment(tok, false);
 }
 
 nonneg int Token::getStrSize(const Token *tok, const Settings &settings)

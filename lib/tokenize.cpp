@@ -9771,13 +9771,17 @@ std::string Tokenizer::simplifyString(const std::string &source)
         int c = 'a';   // char
         int sz = 0;    // size of stringdata
         if (str[i+1] == 'x') {
+            // A hexadecimal escape sequence consumes all following hex digits.
             sz = 2;
-            while (sz < 4 && std::isxdigit(static_cast<unsigned char>(str[i+sz])))
+            c = 0;
+            while (i + sz < str.size() && std::isxdigit(static_cast<unsigned char>(str[i+sz]))) {
+                const char digit = str[i+sz];
+                const int value = std::isdigit(static_cast<unsigned char>(digit)) ? digit - '0' : (std::tolower(static_cast<unsigned char>(digit)) - 'a' + 10);
+                c = ((c << 4) | value) & 0xFF;
                 sz++;
-            if (sz > 2) {
-                std::istringstream istr(str.substr(i+2, sz-2));
-                istr >> std::hex >> c;
             }
+            if (sz == 2)
+                c = 'a';
         } else if (MathLib::isOctalDigit(str[i+1])) {
             sz = 2;
             while (sz < 4 && MathLib::isOctalDigit(str[i+sz]))
